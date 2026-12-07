@@ -3,3 +3,4 @@ firmware/.pio/
 mac/build/
 __pycache__/
 *.ppm
+case/badge/
