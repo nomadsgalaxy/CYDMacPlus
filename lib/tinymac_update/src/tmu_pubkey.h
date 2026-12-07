@@ -3,7 +3,7 @@
 #pragma once
 static const char TMU_PUBKEY_PEM[] =
     "-----BEGIN PUBLIC KEY-----\n"
-    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEWSmPB1SFDi8kl+u0rE8eshOQpOXD\n"
-    "9ITIgQfBl5g+iKkqUcftKZA397HZk5OrwqnA8rOB6olYPVf1xAkP9wWxjw==\n"
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiB5a/9ofQVkXKA5SFOVMQbOWESQ8\n"
+    "bH/Z+o3J843HDI/lHlilC57ViZFR0mOJfFj726K7lwp5N8VrKvj83Xd0Kw==\n"
     "-----END PUBLIC KEY-----\n"
     ;
