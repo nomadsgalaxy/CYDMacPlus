@@ -1,0 +1,7 @@
+# Tiny Mac Classic, 4 MB flash. The Mac ROM and the boot disk live in their
+# own raw partitions and are memory-mapped, so they cost no RAM.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000
+app0,     app,  factory, 0x10000,  0x190000
+macrom,   data, 0x40,    0x1A0000, 0x30000
+macdisk,  data, 0x41,    0x1D0000, 0x220000

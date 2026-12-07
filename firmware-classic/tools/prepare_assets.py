@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Check, patch and flash the Mac ROM and boot disk for Tiny Mac Classic.
+
+Neither file is in the repo. Put them in firmware-classic/vendor/ (gitignored)
+or pass paths:
+
+  tools/prepare_assets.py --env classic                    # check + build images
+  tools/prepare_assets.py --env classic --flash /dev/ttyUSB0
+
+  --rom   Mac Plus ROM, revision 3: 131072 bytes, checksum 4D1F8172
+          (default vendor/MacPlus.rom)
+  --disk  raw 400K/800K/1.4MB HFS or MFS boot floppy image, starting "LK"
+          (default vendor/System.dsk)
+          Use --disk none to boot the ROM alone (the Mac asks for a disk).
+  --add   a MacBinary app to copy onto (a copy of) the disk, e.g.
+          guest/build/NowPlaying/NowPlaying.bin (needs Docker: it uses the
+          hfsutils in the Retro68 image). Repeatable.
+
+The ROM is patched on this computer with umac's own rom.c (screen size, RAM
+size, the paravirtual floppy driver), so the board runs it straight from flash.
+Output goes to build/assets-<env>/: macrom.bin and macdisk.bin, each with a
+small header the firmware checks (magic, size, CRC-32) before it boots.
+"""
+import argparse
+import hashlib
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+ENVS = {  # must match platformio.ini
+    "classic": (320, 240, 128),
+    "classic512": (512, 342, 128),
+}
+ROM_SIZE = 0x20000
+PLUS_V3 = 0x4D1F8172
+PLUS_V2 = 0x4D1EEAE1  # same patch sites as v3 (checked byte for byte), so umac's patches apply
+MACROM_OFFSET = 0x1A0000  # partitions.csv
+MACDISK_OFFSET = 0x1D0000
+MACDISK_SIZE = 0x220000
+
+
+def mac_rom_checksum(rom):
+    """The 68000 ROM checksum: 32-bit sum of the big-endian words after the first 4 bytes."""
+    words = struct.unpack(">%dH" % ((len(rom) - 4) // 2), rom[4:])
+    return sum(words) & 0xFFFFFFFF
+
+
+def check_rom(path):
+    rom = open(path, "rb").read()
+    if len(rom) != ROM_SIZE:
+        sys.exit(f"{path}: {len(rom)} bytes, a Mac Plus ROM is exactly {ROM_SIZE}")
+    stored = struct.unpack(">I", rom[:4])[0]
+    computed = mac_rom_checksum(rom)
+    print(f"ROM {path}: stored checksum {stored:08X}, computed {computed:08X}, sha256 {hashlib.sha256(rom).hexdigest()}")
+    if stored not in (PLUS_V3, PLUS_V2):
+        sys.exit(f"not a Mac Plus v3 ({PLUS_V3:08X}) or v2 ({PLUS_V2:08X}) ROM; those are the ones umac can patch")
+    if stored == PLUS_V2:
+        print("note: v2 ROM; v3 (4D1F8172) is the one umac is tested with")
+    if computed != stored:
+        sys.exit("checksum mismatch: the ROM dump is damaged (or byte-swapped)")
+    return rom
+
+
+def patch_rom(rom_path, w, h, mem, workdir):
+    tool = os.path.join(workdir, "romtool")
+    src = os.path.join(HERE, "romtool")
+    inc = [f"-I{ROOT}/lib/umac/include", f"-I{ROOT}/lib/umac/src/musashi"]
+    subprocess.run(["cc", "-O1", f"-DDISP_WIDTH={w}", f"-DDISP_HEIGHT={h}", f"-DUMAC_MEMSIZE={mem}", *inc,
+                    f"{src}/romtool.c", f"{src}/rom.c", "-o", tool], check=True)
+    out = os.path.join(workdir, "patched.rom")
+    subprocess.run([tool, rom_path, out], check=True)
+    return open(out, "rb").read()
+
+
+def check_disk(path):
+    disk = open(path, "rb").read()
+    if disk[:2] != b"LK":
+        sys.exit(f"{path}: doesn't start with boot blocks ('LK'); strip any emulator header (DiskCopy 4.2 has 84 bytes)")
+    if len(disk) % 512 or len(disk) > MACDISK_SIZE - 0x1000:
+        sys.exit(f"{path}: {len(disk)} bytes; want a multiple of 512, at most {MACDISK_SIZE - 0x1000}")
+    sig = disk[1024:1026]
+    kind = {b"BD": "HFS", b"\xd2\xd7": "MFS"}.get(sig, "unknown")
+    print(f"disk {path}: {len(disk)} bytes, {kind} volume, sha256 {hashlib.sha256(disk).hexdigest()}")
+    return disk
+
+
+def add_apps(disk, apps, workdir):
+    """Copy MacBinary apps onto an HFS disk image with hfsutils from the Retro68 image."""
+    img = os.path.join(workdir, "disk.img")
+    open(img, "wb").write(disk)
+    cmds = ["set -e", "hmount /w/disk.img"]
+    for i, app in enumerate(apps):
+        shutil.copy(app, os.path.join(workdir, f"app{i}.bin"))
+        cmds.append(f"hcopy -m /w/app{i}.bin :")
+    cmds += ["hls -l", "humount"]
+    subprocess.run(["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{workdir}:/w",
+                    "-e", "HOME=/w", "ghcr.io/autc04/retro68", "sh", "-c", "; ".join(cmds)], check=True)
+    return open(img, "rb").read()
+
+
+def self_test():
+    rom = bytearray(ROM_SIZE)
+    rom[4:8] = b"\x12\x34\xff\xff"
+    assert mac_rom_checksum(bytes(rom)) == 0x1234 + 0xFFFF
+    hdr = struct.pack("<8sII", b"TMACDSK1", 3, zlib.crc32(b"abc"))
+    assert len(hdr) == 16 and zlib.crc32(b"abc") == 0x352441C2
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--env", choices=ENVS, default="classic")
+    ap.add_argument("--rom", default=os.path.join(ROOT, "vendor", "MacPlus.rom"))
+    ap.add_argument("--disk", default=os.path.join(ROOT, "vendor", "System.dsk"))
+    ap.add_argument("--add", action="append", default=[], metavar="APP.bin")
+    ap.add_argument("--flash", metavar="PORT", help="write both partitions with esptool")
+    ap.add_argument("--baud", default="460800")
+    a = ap.parse_args()
+    self_test()
+
+    w, h, mem = ENVS[a.env]
+    rom = check_rom(a.rom)
+    disk = check_disk(a.disk) if a.disk != "none" else None
+    out_dir = os.path.join(ROOT, "build", f"assets-{a.env}")
+    os.makedirs(out_dir, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        patched = patch_rom(a.rom, w, h, mem, tmp)
+    if a.add and disk is not None:
+        with tempfile.TemporaryDirectory() as tmp:
+            disk = add_apps(disk, a.add, tmp)
+    changed = sum(1 for x, y in zip(rom, patched) if x != y)
+    print(f"patched for {w}x{h}, {mem}K: {changed} bytes changed")
+
+    rom_img = patched + struct.pack("<8sIIHHHH", b"TMACROM1", struct.unpack(">I", rom[:4])[0], zlib.crc32(patched), w, h, mem, 0)
+    if disk is None:  # an erased header: the firmware boots to the "insert a disk" screen
+        disk_img = b"\xff" * 0x1000
+    else:
+        disk_img = struct.pack("<8sII", b"TMACDSK1", len(disk), zlib.crc32(disk)).ljust(0x1000, b"\xff") + disk
+    rom_bin, disk_bin = os.path.join(out_dir, "macrom.bin"), os.path.join(out_dir, "macdisk.bin")
+    open(rom_bin, "wb").write(rom_img)
+    open(disk_bin, "wb").write(disk_img)
+    print(f"wrote {rom_bin} ({len(rom_img)} B) and {disk_bin} ({len(disk_img)} B)")
+
+    if a.flash:
+        # PlatformIO's own esptool, so no separate install is needed.
+        subprocess.run(["pio", "pkg", "exec", "--package", "platformio/tool-esptoolpy", "--", "esptool.py", "--chip", "esp32", "--port", a.flash, "--baud", a.baud, "write_flash",
+                              hex(MACROM_OFFSET), rom_bin, hex(MACDISK_OFFSET), disk_bin], check=True)
+
+
+if __name__ == "__main__":
+    main()

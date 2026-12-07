@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Talk to Tiny Mac Classic over USB serial: screenshots, touch, stats, host data.
+
+  classic_ctl.py --port /dev/ttyUSB0 shot out.png [--view native|pan|fit]
+  classic_ctl.py --port /dev/ttyUSB0 tap X Y          # LCD coordinates
+  classic_ctl.py --port /dev/ttyUSB0 script steps.txt # one command per line, see below
+  classic_ctl.py --port /dev/ttyUSB0 log SECONDS
+  classic_ctl.py --port /dev/ttyUSB0 feed             # play the fake Mac: time, weather, a track
+
+Script lines (blank and # lines are skipped):
+  tap X Y | doubletap X Y | drag X1 Y1 X2 Y2 | wait SECONDS | shot FILE.png | stats
+  reset (pulse EN, wait for boot) | feed (send time/weather/now once) | send {json}
+
+Opening the serial port resets the board, so every run starts from a fresh boot.
+Touch is injected at the touch layer, after calibration: the same gesture code
+handles it as a real finger (debounce, double-tap snap, drag, edge panning).
+`shot` renders the guest framebuffer the way the panel shows it in that view.
+Needs pyserial and Pillow. Every line from the board is echoed to stderr and
+to --log if given, so a run leaves a complete serial log.
+"""
+import argparse
+import base64
+import json
+import sys
+import time
+
+import serial
+from PIL import Image
+
+LCD_W, LCD_H = 320, 240
+
+
+class Board:
+    def __init__(self, port, logfile=None):
+        # Opening the port resets the board through the CH340's auto-reset
+        # lines, so each run is one boot: wait for the emulator to start.
+        self.s = serial.Serial(port, 115200, timeout=0.05)
+        self.log = open(logfile, "a") if logfile else None
+        self.t0 = time.time()
+        self.reset()
+
+    def _emit(self, line):
+        stamp = f"{time.time() - self.t0:8.2f} {line}"
+        print(stamp, file=sys.stderr, flush=True)
+        if self.log:
+            self.log.write(stamp + "\n")
+            self.log.flush()
+
+    def readline(self):
+        raw = self.s.readline()
+        if not raw:
+            return None
+        return raw.decode(errors="replace").rstrip("\r\n")
+
+    def pump(self, seconds, until=None):
+        end = time.time() + seconds
+        while time.time() < end:
+            line = self.readline()
+            if line is None:
+                continue
+            self._emit(line)
+            if until and until in line:
+                return line
+        return None
+
+    def send(self, obj):
+        self.s.write((json.dumps(obj, separators=(",", ":")) + "\n").encode())
+
+    def reset(self):
+        self.s.dtr = False  # GPIO0 high: normal boot
+        self.s.rts = True   # EN low
+        time.sleep(0.1)
+        self.s.rts = False
+        if not self.pump(6, until="emulator started"):
+            raise SystemExit("the board didn't start the emulator (see the log above)")
+
+    def touch(self, x, y, down):
+        self.send({"type": "_touch", "x": x, "y": y, "down": down})
+
+    def tap(self, x, y, hold=0.12):
+        self.touch(x, y, True)
+        self.pump(hold)
+        self.touch(x, y, False)
+        self.pump(0.1)
+
+    def doubletap(self, x, y):
+        self.tap(x, y)
+        self.pump(0.12)
+        self.tap(x + 2, y + 1)  # a real finger never lands twice on the same pixel
+
+    def drag(self, x1, y1, x2, y2, steps=12):
+        self.touch(x1, y1, True)
+        self.pump(0.15)
+        for i in range(1, steps + 1):
+            self.touch(x1 + (x2 - x1) * i // steps, y1 + (y2 - y1) * i // steps, True)
+            self.pump(0.05)
+        self.pump(0.15)
+        self.touch(x2, y2, False)
+        self.pump(0.1)
+
+    def fbdump(self):
+        self.send({"type": "_fbdump"})
+        end = time.time() + 30
+        header, chunks = None, []
+        while time.time() < end:
+            line = self.readline()
+            if line is None:
+                continue
+            if line.startswith("FBDUMP"):
+                header = line
+                self._emit(line)
+                continue
+            if header and line == "FBEND":
+                self._emit("FBEND")
+                break
+            if header and line.startswith("F") and line[1:5].isdigit() and line[5:6] == " ":
+                chunks.append((int(line[1:5]), line[6:]))
+            else:
+                self._emit(line)
+        if not header:
+            raise RuntimeError("no FBDUMP from the board")
+        f = header.split()
+        meta = dict(kv.split("=", 1) for kv in f[3:])
+        w, h = int(f[1]), int(f[2])
+        want = (w * h // 8 + 47) // 48
+        got = dict(chunks)
+        if sorted(got) != list(range(want)):
+            raise RuntimeError(f"framebuffer dump incomplete: {len(got)} of {want} lines")
+        data = b"".join(base64.b64decode(got[i]) for i in range(want))
+        if len(data) != w * h // 8:
+            raise RuntimeError(f"framebuffer dump is {len(data)} bytes, want {w * h // 8}")
+        return w, h, data, meta
+
+    def feed(self):
+        now = int(time.time())
+        self.send({"type": "hello"})
+        self.send({"type": "time", "epoch": now, "offset": -time.timezone if not time.daylight else -time.altzone})
+        self.send({"type": "weather", "place": "Philadelphia", "temp": 54, "hi": 61, "lo": 44, "code": 2, "day": True})
+        self.send({"type": "now", "title": "Café del Mar – Energy 52", "artist": "Energy 52",
+                   "album": "Café del Mar Volumen Cuatro", "pos": 83, "dur": 245, "playing": True, "art": ""})
+
+
+def render(w, h, data, view, vx=0, vy=0):
+    """The guest framebuffer as the panel shows it (mirrors render_row in main.cpp)."""
+    src = Image.frombytes("1", (w, h), bytes(b ^ 0xFF for b in data))  # Mac 1 = black
+    if view == "native" or (w, h) == (LCD_W, LCD_H):
+        return src.convert("RGB")
+    if view == "pan":
+        return src.crop((vx, vy, vx + LCD_W, vy + LCD_H)).convert("RGB")
+    fit_h = h * LCD_W // w
+    top = (LCD_H - fit_h) // 2
+    out = Image.new("RGB", (LCD_W, LCD_H))
+    px = src.load()
+    for oy in range(fit_h):
+        sa, sb = (oy * h + h // 4) // fit_h, min(h - 1, (oy * h + h * 3 // 4) // fit_h)
+        for x in range(LCD_W):
+            xa, xb = (x * w + w // 4) // LCD_W, (x * w + w * 3 // 4) // LCD_W
+            k = sum(1 for (a, b) in ((xa, sa), (xb, sa), (xa, sb), (xb, sb)) if px[a, b] == 0)
+            g = 255 - k * 255 // 4
+            out.putpixel((x, top + oy), (g, g, g))
+    return out
+
+
+def shot(board, path, view=None, scale=2):
+    w, h, data, meta = board.fbdump()
+    views = {"0": "native", "1": "pan", "2": "fit"}
+    v = view or views.get(meta.get("view", "0"), "native")
+    img = render(w, h, data, v, int(meta.get("vx", 0)), int(meta.get("vy", 0)))
+    img.resize((img.width * scale, img.height * scale), Image.NEAREST).save(path)
+    if (w, h) != (LCD_W, LCD_H):  # also keep the whole guest screen
+        full = render(w, h, data, "native")
+        full.resize((w * scale, h * scale), Image.NEAREST).save(path.replace(".png", "-full.png"))
+    board._emit(f"[ctl] saved {path} ({v}, guest {w}x{h}, cursor {meta.get('cursor')})")
+
+
+def run_script(board, path):
+    for raw in open(path):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        board._emit(f"[ctl] {line}")
+        cmd, *a = line.split(None, 1)
+        args = a[0].split() if a else []
+        if cmd == "tap":
+            board.tap(int(args[0]), int(args[1]))
+        elif cmd == "doubletap":
+            board.doubletap(int(args[0]), int(args[1]))
+        elif cmd == "drag":
+            board.drag(*map(int, args[:4]))
+        elif cmd == "wait":
+            board.pump(float(args[0]))
+        elif cmd == "shot":
+            shot(board, args[0], args[1] if len(args) > 1 else None)
+        elif cmd == "stats":
+            board.send({"type": "_stats"})
+            board.pump(0.5)
+        elif cmd == "reset":
+            board.reset()
+        elif cmd == "feed":
+            board.feed()
+            board.pump(0.5)
+        elif cmd == "send":
+            board.send(json.loads(a[0]))
+            board.pump(0.3)
+        else:
+            raise SystemExit(f"unknown script command: {line}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", default="/dev/ttyUSB0")
+    ap.add_argument("--log")
+    ap.add_argument("cmd", choices=["shot", "tap", "script", "log", "feed"])
+    ap.add_argument("args", nargs="*")
+    ap.add_argument("--view", choices=["native", "pan", "fit"])
+    a = ap.parse_args()
+    b = Board(a.port, a.log)
+    if a.cmd == "shot":
+        shot(b, a.args[0], a.view)
+    elif a.cmd == "tap":
+        b.tap(int(a.args[0]), int(a.args[1]))
+    elif a.cmd == "script":
+        run_script(b, a.args[0])
+    elif a.cmd == "log":
+        b.pump(float(a.args[0]))
+    elif a.cmd == "feed":
+        b.feed()
+        b.pump(2)
+
+
+if __name__ == "__main__":
+    main()

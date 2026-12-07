@@ -1,0 +1,11 @@
+{
+  "name": "umac",
+  "version": "0.22.0-tinymac",
+  "description": "Micro Mac (umac) Mac Plus emulator with the Musashi 68000 core, paged RAM for the ESP32",
+  "license": "MIT AND GPL-2.0-only",
+  "build": {
+    "flags": ["-Isrc/musashi", "-DMUSASHI_CNF=\\\"m68kconf.h\\\"", "-DENABLE_DASM=0", "-O2", "-Wno-unused-variable", "-Wno-unused-function", "-Wno-discarded-qualifiers"],
+    "includeDir": "include",
+    "srcFilter": ["+<*.c>", "+<musashi/m68kcpu.c>", "+<musashi/m68kops.c>", "+<musashi/m68kdasm.c>", "+<musashi/softfloat/softfloat.c>"]
+  }
+}

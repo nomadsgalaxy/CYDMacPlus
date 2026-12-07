@@ -1,0 +1,273 @@
+// Host bridge: the same JSON-lines protocol as the Tiny Mac app
+// (docs/protocol.md), over USB serial, plus the guest mailbox at 0xF00000
+// that 68k programs use to read it.
+#include <ArduinoJson.h>
+#include "classic.h"
+#include "umac_ipc.h"
+
+NowPlaying g_now;
+Weather g_weather;
+portMUX_TYPE g_state_lock = portMUX_INITIALIZER_UNLOCKED;
+volatile uint8_t g_host_cmd = 0;
+volatile bool g_host_seen = false;
+
+static int64_t clock_epoch = 0;  // unix seconds + offset, as of clock_ms
+static uint32_t clock_ms = 0;
+static bool have_time = false;
+
+// ---------------------------------------------------------------- text
+
+// Latin-1 0xA0..0xFF to MacRoman; '?' where MacRoman has no match.
+static const uint8_t latin1_to_mac[96] = {
+    0xCA, 0xC1, 0xA2, 0xA3, 0xDB, 0xB4, '|',  0xA4, 0xAC, 0xA9, 0xBB, 0xC7, 0xC2, '-',  0xA8, 0xF8,
+    0xA1, 0xB1, '2',  '3',  0xAB, 0xB5, 0xA6, 0xE1, 0xFC, '1',  0xBC, 0xC8, '?',  '?',  '?',  0xC0,
+    0xCB, 0xE7, 0xE5, 0xCC, 0x80, 0x81, 0xAE, 0x82, 0xE9, 0x83, 0xE6, 0xE8, 0xED, 0xEA, 0xEB, 0xEC,
+    'D',  0x84, 0xF1, 0xEE, 0xEF, 0xCD, 0x85, 'x',  0xAF, 0xF4, 0xF2, 0xF3, 0x86, 'Y',  '?',  0xA7,
+    0x88, 0x87, 0x89, 0x8B, 0x8A, 0x8C, 0xBE, 0x8D, 0x8F, 0x8E, 0x90, 0x91, 0x93, 0x92, 0x94, 0x95,
+    'd',  0x96, 0x98, 0x97, 0x99, 0x9B, 0x9A, 0xD6, 0xBF, 0x9D, 0x9C, 0x9E, 0x9F, 'y',  '?',  0xD8,
+};
+
+static uint8_t to_mac(uint32_t cp)
+{
+    if (cp < 0x80) return cp;
+    if (cp >= 0xA0 && cp <= 0xFF) return latin1_to_mac[cp - 0xA0];
+    switch (cp) {
+    case 0x2018: return 0xD4;
+    case 0x2019: return 0xD5;
+    case 0x201C: return 0xD2;
+    case 0x201D: return 0xD3;
+    case 0x2013: return 0xD0;
+    case 0x2014: return 0xD1;
+    case 0x2026: return 0xC9;
+    case 0x2022: return 0xA5;
+    case 0x2122: return 0xAA;
+    }
+    return '?';
+}
+
+// UTF-8 to a MacRoman Pascal string of at most n-1 characters.
+static void utf8_to_pstr(uint8_t *dst, size_t n, const char *s)
+{
+    size_t len = 0;
+    const uint8_t *p = (const uint8_t *)(s ? s : "");
+    while (*p && len < n - 1) {
+        uint32_t cp = *p++;
+        int extra = cp >= 0xF0 ? 3 : cp >= 0xE0 ? 2 : cp >= 0xC0 ? 1 : 0;
+        if (extra) cp &= 0x3F >> extra;
+        while (extra-- && (*p & 0xC0) == 0x80) cp = (cp << 6) | (*p++ & 0x3F);
+        dst[1 + len++] = to_mac(cp);
+    }
+    dst[0] = len;
+}
+
+// ---------------------------------------------------------------- serial
+
+void bridge_send_line(const char *json)
+{
+    Serial.print(json);
+    Serial.print('\n');
+}
+
+static void send_hello()
+{
+    char buf[200];
+    snprintf(buf, sizeof(buf),
+             "{\"type\":\"hello\",\"name\":\"Tiny Mac Classic\",\"fw\":\"" CLASSIC_FW_VERSION
+             "\",\"heap\":%u,\"min_heap\":%u,\"lv_free\":0,\"art\":\"\"}",
+             (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
+    bridge_send_line(buf);
+}
+
+static void handle_line(char *line, size_t len)
+{
+    JsonDocument doc;
+    if (deserializeJson(doc, line, len)) return;
+    const char *type = doc["type"] | "";
+    if (!strcmp(type, "hello")) {
+        g_host_seen = true;
+        send_hello();
+    } else if (!strcmp(type, "time")) {
+        portENTER_CRITICAL(&g_state_lock);
+        clock_epoch = doc["epoch"].as<int64_t>() + (int32_t)(doc["offset"] | 0);
+        clock_ms = millis();
+        have_time = true;
+        portEXIT_CRITICAL(&g_state_lock);
+    } else if (!strcmp(type, "now")) {
+        static NowPlaying n;  // parse outside the lock, then swap in
+        utf8_to_pstr(n.title, sizeof(n.title), doc["title"]);
+        utf8_to_pstr(n.artist, sizeof(n.artist), doc["artist"]);
+        utf8_to_pstr(n.album, sizeof(n.album), doc["album"]);
+        n.playing = doc["playing"] | false;
+        n.pos = doc["pos"] | 0;
+        n.dur = doc["dur"] | 0;
+        n.pos_ms = millis();
+        g_host_seen = true;
+        portENTER_CRITICAL(&g_state_lock);
+        bool changed = n.playing != g_now.playing || memcmp(n.title, g_now.title, sizeof(n.title)) ||
+                       memcmp(n.artist, g_now.artist, sizeof(n.artist)) || n.dur != g_now.dur;
+        n.seq = g_now.seq + (changed ? 1 : 0);
+        g_now = n;
+        portEXIT_CRITICAL(&g_state_lock);
+    } else if (!strcmp(type, "weather")) {
+        Weather w = {};
+        w.valid = true;
+        w.day = doc["day"] | true;
+        w.temp = doc["temp"] | 0;
+        w.hi = doc["hi"] | 0;
+        w.lo = doc["lo"] | 0;
+        w.code = doc["code"] | 0;
+        utf8_to_pstr(w.place, sizeof(w.place), doc["place"]);
+        portENTER_CRITICAL(&g_state_lock);
+        w.seq = g_weather.seq + 1;
+        g_weather = w;
+        portEXIT_CRITICAL(&g_state_lock);
+    } else if (!strcmp(type, "wifi")) {
+        bridge_send_line("{\"type\":\"wifi\",\"ok\":false}");  // this firmware is USB-only for now
+    }
+    // Debug/test hooks; the Mac app never sends these.
+    else if (!strcmp(type, "_fbdump")) classic_fbdump();
+    else if (!strcmp(type, "_view")) classic_set_view(doc["mode"] | "");
+    else if (!strcmp(type, "_touch")) classic_inject_touch(doc["x"] | 0, doc["y"] | 0, doc["down"] | false);
+    else if (!strcmp(type, "_stats")) classic_print_stats();
+    else if (!strcmp(type, "_touchraw")) classic_touch_raw(doc["on"] | false);
+    else if (!strcmp(type, "_cal"))
+        classic_set_touch_cal(doc["x0"] | 0, doc["x1"] | 0, doc["y0"] | 0, doc["y1"] | 0);
+    // "config" and "art" are for the LVGL app; art lines are dropped by size anyway.
+}
+
+void bridge_poll()
+{
+    static char line[1024];
+    static size_t len = 0;
+    static bool overflow = false;
+    while (Serial.available()) {
+        char c = Serial.read();
+        if (c == '\r') continue;
+        if (c == '\n') {
+            if (!overflow && len && line[0] == '{') handle_line(line, len);
+            len = 0;
+            overflow = false;
+        } else if (len < sizeof(line) - 1) {
+            line[len++] = c;
+        } else {
+            overflow = true;  // album art and other big lines: skip the whole line
+        }
+    }
+    static const char *names[] = {"", "playpause", "next", "prev"};
+    uint8_t cmd = g_host_cmd;
+    if (cmd) {
+        g_host_cmd = 0;
+        char buf[64];
+        snprintf(buf, sizeof(buf), "{\"type\":\"cmd\",\"cmd\":\"%s\"}", names[cmd <= 3 ? cmd : 0]);
+        if (cmd <= 3) bridge_send_line(buf);
+    }
+}
+
+// ---------------------------------------------------------------- mailbox
+//
+// Guest writes cmd to +0, request bytes to +2.., then the length to +1,
+// which runs the command. Status is read back at +0, length at +1, data at +2.
+
+enum {
+    MB_PING = 0x00,
+    MB_INFO = 0x01,
+    MB_GET_NOW = 0x50,
+    MB_GET_WEATHER = 0x51,
+    MB_GET_TIME = 0x52,
+    MB_HOST_CMD = 0x58,
+};
+
+static uint8_t req_cmd, req_len, req_data[254];
+static uint8_t resp_status, resp_len, resp_data[254];
+
+static void put16(uint8_t *&p, int v)
+{
+    *p++ = v >> 8;
+    *p++ = v;
+}
+
+static void put_pstr(uint8_t *&p, const uint8_t *s)
+{
+    memcpy(p, s, s[0] + 1);
+    p += s[0] + 1;
+}
+
+static void mailbox_run()
+{
+    uint8_t *p = resp_data;
+    resp_status = 0;
+    switch (req_cmd) {
+    case MB_PING:
+        *p++ = req_len ? req_data[0] : 0;
+        break;
+    case MB_INFO:
+        *p++ = 'T';
+        *p++ = 'M';
+        *p++ = 1;  // mailbox version
+        *p++ = g_host_seen;
+        break;
+    case MB_GET_NOW: {
+        portENTER_CRITICAL(&g_state_lock);
+        NowPlaying n = g_now;
+        portEXIT_CRITICAL(&g_state_lock);
+        uint32_t pos = n.pos + (n.playing ? (millis() - n.pos_ms) / 1000 : 0);
+        if (n.dur && pos > n.dur) pos = n.dur;
+        *p++ = n.seq;
+        *p++ = n.playing;
+        put16(p, pos);
+        put16(p, n.dur);
+        put_pstr(p, n.title);
+        put_pstr(p, n.artist);
+        put_pstr(p, n.album);
+        break;
+    }
+    case MB_GET_WEATHER: {
+        portENTER_CRITICAL(&g_state_lock);
+        Weather w = g_weather;
+        portEXIT_CRITICAL(&g_state_lock);
+        *p++ = w.seq;
+        *p++ = w.valid;
+        *p++ = w.day;
+        *p++ = w.code;
+        put16(p, w.temp);
+        put16(p, w.hi);
+        put16(p, w.lo);
+        put_pstr(p, w.place);
+        break;
+    }
+    case MB_GET_TIME: {
+        portENTER_CRITICAL(&g_state_lock);
+        bool ok = have_time;
+        int64_t now = clock_epoch + (millis() - clock_ms) / 1000;
+        portEXIT_CRITICAL(&g_state_lock);
+        uint32_t mac = ok ? (uint32_t)(now + 2082844800LL) : 0;  // seconds since 1904, local time
+        *p++ = ok;
+        put16(p, mac >> 16);
+        put16(p, mac & 0xffff);
+        break;
+    }
+    case MB_HOST_CMD:
+        if (req_len >= 1 && req_data[0] >= 1 && req_data[0] <= 3) g_host_cmd = req_data[0];
+        else resp_status = 0xFF;
+        break;
+    default:
+        resp_status = 0xFF;
+    }
+    resp_len = p - resp_data;
+}
+
+uint8_t umac_ipc_read(uint8_t offset)
+{
+    if (offset == 0) return resp_status;
+    if (offset == 1) return resp_len;
+    return resp_data[offset - 2];
+}
+
+void umac_ipc_write(uint8_t offset, uint8_t value)
+{
+    if (offset == 0) req_cmd = value;
+    else if (offset == 1) {
+        req_len = value;
+        mailbox_run();
+    } else req_data[offset - 2] = value;
+}
