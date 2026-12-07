@@ -143,7 +143,8 @@ One table of keys (`src/config.cpp`) shared by `tinymac.cfg`, NVS and the `confi
 | Key | Values | Default |
 |---|---|---|
 | `name` | text | `Tiny Mac` |
-| `wifi_ssid`, `wifi_pass` | text; the password is never shown or logged | |
+| `wifi` | `on` or `off` (no Wi-Fi and no setup screen) | `on` |
+| `wifi_ssid`, `wifi_pass` | text; the password is never shown or logged. Empty in `tinymac.cfg` means not set | |
 | `place`, `lat`, `lon` | the weather location | |
 | `units` | `f` or `c` | `f` |
 | `disk` | `real` or `fast` floppy timing | `real` |

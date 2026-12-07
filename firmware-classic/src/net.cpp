@@ -80,9 +80,15 @@ void net_forget()
 }
 
 // Decides at power-up whether this is a setup boot.
+static bool wifi_off() { return config_get("wifi") == "off"; }
+
 bool net_wants_setup(bool boot_held)
 {
     net_load_config();
+    if (wifi_off() && !boot_held) {
+        Serial.println("[net] wifi=off: no Wi-Fi");
+        return false;
+    }
     Preferences p;
     p.begin("net", false);
     bool flag = p.getBool("setup", false), skip = p.getBool("skip", false);
@@ -98,7 +104,7 @@ bool net_wants_setup(bool boot_held)
 
 void net_begin()
 {
-    if (cfg.ssid.isEmpty()) {
+    if (cfg.ssid.isEmpty() || wifi_off()) {
         WiFi.mode(WIFI_OFF);
         Serial.println("[net] no network saved, USB only");
         return;

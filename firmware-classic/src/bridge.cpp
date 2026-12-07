@@ -407,6 +407,44 @@ static void apply_config_message(JsonObject in)
     }
 }
 
+// USB only (trusted, like the cable itself): write a file onto the card in
+// acknowledged chunks, {"type":"_sdput","path":..,"off":..,"data":base64}.
+// off 0 starts the file over. For loading updates and disks without moving
+// the card.
+static void sd_put(JsonDocument &doc)
+{
+    const char *path = doc["path"] | "";
+    size_t off = doc["off"] | 0;
+    const char *data = doc["data"] | "";
+    uint8_t *buf = (uint8_t *)malloc(1600);  // only while a chunk is being written
+    size_t n = 0;
+    const char *why = !buf ? "no memory" : !card ? "no card" : (*path != '/' || strstr(path, "..")) ? "bad path"
+                    : mbedtls_base64_decode(buf, 1600, &n, (const unsigned char *)data, strlen(data)) ? "bad data" : nullptr;
+    bool ok = !why;
+    if (!ok) n = 0;
+    if (ok) {
+        classic_pause(true);  // the card allows one open file: the disk steps aside
+        card_disk_suspend();
+        if (off == 0) {
+            String dir = String(path).substring(0, String(path).lastIndexOf('/'));
+            if (dir.length()) card->mkdir(dir);
+        }
+        File f = card->open(path, off == 0 ? FILE_WRITE : FILE_APPEND);
+        // off 0 skips the size check: a file just truncated by "w" can still report its old size.
+        why = !f ? "can't open" : (off && f.size() != off) ? "wrong offset" : f.write(buf, n) != n ? "write failed" : nullptr;
+        ok = !why;
+        if (f && off && !ok) off = f.size(), n = 0;  // tell the sender where the file really ends
+        f.close();
+        card_disk_resume();
+        classic_pause(false);
+    }
+    free(buf);
+    char reply[128];
+    snprintf(reply, sizeof(reply), "{\"type\":\"_sdput\",\"ok\":%s,\"next\":%u,\"why\":\"%s\"}", ok ? "true" : "false",
+             (unsigned)(off + n), why ? why : "");
+    bridge_send_line(reply);
+}
+
 static void handle_line(char *line, size_t len)
 {
     JsonDocument doc;
@@ -490,6 +528,8 @@ static void handle_line(char *line, size_t len)
 #ifdef TINYMAC_TEST_CARD
     else if (!strcmp(type, "_card")) card_test_set_out(doc["out"] | false);
 #endif
+    else if (!strcmp(type, "_ota") && reply_link == LINK_USB) tmu_request_update();  // check GitHub at the next boot
+    else if (!strcmp(type, "_sdput") && reply_link == LINK_USB) sd_put(doc);
     else if (!strcmp(type, "_token") && reply_link == LINK_USB) {  // USB is trusted: a LAN token without the on-screen code
         String t = lan_new_token();
         char buf[96];

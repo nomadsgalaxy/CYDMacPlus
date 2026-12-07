@@ -19,7 +19,8 @@ struct Key {
 // docs/protocol.md, Config. Defaults are applied by the readers.
 static const Key KEYS[] = {
     {"name", "net", "name", TEXT, nullptr, "shown in mDNS and to hosts (default Tiny Mac)", "Tiny Mac"},
-    {"wifi_ssid", "net", "ssid", TEXT, nullptr, "Wi-Fi network name; empty turns Wi-Fi off", ""},
+    {"wifi", "net", "wifi", CHOICE, "on|off", "off: no Wi-Fi at all, and no setup wizard", "on"},
+    {"wifi_ssid", "net", "ssid", TEXT, nullptr, "Wi-Fi network name", ""},
     {"wifi_pass", "net", "pass", SECRET, nullptr, "Wi-Fi password (stored only, never shown or logged)", ""},
     {"place", "net", "place", TEXT, nullptr, "town name shown with the weather", ""},
     {"lat", "net", "lat", NUMBER, "-90|90", "latitude for the weather", ""},
@@ -106,6 +107,7 @@ static bool apply(Stream &f, const char *where)
         k.trim();
         v.trim();
         if (k == "location") k = "place";  // also accepted
+        if (v.isEmpty()) continue;           // an empty value means "not set here": NVS or the wizard decide
         if (config_set(k.c_str(), v.c_str())) n++, network |= k == "wifi_ssid" && v.length();
         else bad++, Serial.printf("[config] %s: ignored \"%s\"\n", where, k.c_str());
     }

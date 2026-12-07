@@ -58,6 +58,7 @@ void bridge_set_net_weather(Weather w, const char *place);
 bool classic_touch_sample(int *sx, int *sy);  // one filtered reading (or an injected touch)
 void classic_paneldump();
 void classic_settings_changed();
+void classic_pause(bool p);  // holds core 1 (the 68000) at the top of its loop
 void classic_stop_mac_for_update();  // frees the Mac's RAM; restart afterwards       // re-read brightness etc. after a config change
 const char *bridge_device_id();
 String bridge_device_name();

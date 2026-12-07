@@ -24,7 +24,7 @@ esptool.py --chip esp32 --port /dev/ttyUSB0 write_flash 0x0 tinymac-classic512-f
 
 ## Over Wi-Fi, from GitHub
 
-Once the board is on Wi-Fi, it checks the latest release's `manifest.json` on GitHub. When there's a newer version for its build, it offers the update on the screen with the release notes. Say yes and it restarts, downloads the new firmware before the Mac starts (the download needs memory the emulator is otherwise using), checks it, writes it to the spare slot and restarts into it.
+Once the board is on Wi-Fi, it checks the `manifest.json` on the repo's `update-channel` release, which every tagged release overwrites with its own (GitHub's "latest release" link skips pre-releases, so it can't be used while versions are 0.x). When there's a newer version for its build, it offers the update on the screen with the release notes. Say yes and it restarts, downloads the new firmware before the Mac starts (the download needs memory the emulator is otherwise using), checks it, writes it to the spare slot and restarts into it.
 
 The download is HTTPS only, and the board only trusts the certificate authorities GitHub actually uses (pinned in `lib/tinymac_update/src/tmu_roots.h`). Automatic updates only ever go forward. Going back to an older version is something you do on purpose, from the card or over the network.
 

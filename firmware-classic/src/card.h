@@ -27,6 +27,8 @@ bool card_begin();  // mounts the card if one is in; call again to poll
 void card_test_set_out(bool out);  // test build only: pretend the card is out
 void rom_install_from_card();                  // copies a good /tinymac/macplus.rom into flash
 const char *card_open_disk(disc_descr_t *d);   // nullptr when the disk is ready, else the hint to show
+void card_disk_suspend();  // close the disk file (Mac paused) so another file can be opened
+void card_disk_resume();
 
 #define LOGO_SMALL 16
 #define LOGO_BIG 48

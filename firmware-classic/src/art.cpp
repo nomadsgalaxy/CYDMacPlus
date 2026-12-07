@@ -106,10 +106,9 @@ bool art_load_jpeg(const char *id, uint8_t *jpg, size_t jlen)
         if (!s.grey) goto out;
         int h = (jd.height + (1 << scale) - 1) >> scale;
         int side = s.w < h ? s.w : h, ox = (s.w - side) / 2, oy = (h - side) / 2;
-        static uint8_t bits[ART_ROWBYTES * ART_SIZE];
-        dither(s, side, ox, oy, bits);
+        g_art.valid = false;  // dithered in place (no 2 KB copy): the guest shows the placeholder meanwhile
+        dither(s, side, ox, oy, g_art.bits);
         portENTER_CRITICAL(&g_state_lock);
-        memcpy(g_art.bits, bits, sizeof(bits));
         snprintf(g_art.id, sizeof(g_art.id), "%s", id);
         g_art.valid = true;
         g_art.seq++;

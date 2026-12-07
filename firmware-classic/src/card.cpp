@@ -53,7 +53,10 @@ bool card_begin()
     if (!test_card_out() && test_card.begin(false, "/card", 5, "testcard")) card = &test_card;
 #else
     sd_spi.begin(18, 19, 23, 5);
-    if (SD.begin(5, sd_spi, 20000000)) card = &SD;
+    // One file open at a time (the disk): each file the SD driver allows costs
+    // a 4 KB sector buffer, and the Mac needs that heap. Anything else that
+    // opens a file while the Mac runs goes through card_disk_suspend().
+    if (SD.begin(5, sd_spi, 10000000, "/sd", 1)) card = &SD;
     else SD.end();
 #endif
     if (card || !said_none) Serial.printf("[card] %s\n", card ? "card mounted" : "no card");
@@ -97,15 +100,24 @@ void rom_install_from_card()
         rom_problem = rom_problem_buf;
         return;
     }
-    uint8_t *h[ROM_PIECES];
+    uint8_t *h[ROM_PIECES] = {};
     bool ok = true;
+    int bad = -1;
+    size_t bad_got = 0;
     for (auto &p : h) {
         p = (uint8_t *)malloc(ROM_PIECE);
-        ok = ok && p && f.read(p, ROM_PIECE) == ROM_PIECE;
+        size_t got = 0;  // a card read can come back short: keep going
+        while (ok && p && got < ROM_PIECE) {
+            int n = f.read(p + got, ROM_PIECE - got);
+            if (n <= 0) break;
+            got += n;
+        }
+        if (ok && (!p || got != ROM_PIECE)) bad = &p - h, bad_got = p ? got : (size_t)-1;
+        ok = ok && p && got == ROM_PIECE;
     }
     if (!ok) {
-        snprintf(rom_problem_buf, sizeof(rom_problem_buf), "couldn't read macplus.rom (largest free block %u)",
-                 (unsigned)ESP.getMaxAllocHeap());
+        snprintf(rom_problem_buf, sizeof(rom_problem_buf), "couldn't read macplus.rom (piece %d: %d bytes, largest block %u)",
+                 bad, (int)bad_got, (unsigned)ESP.getMaxAllocHeap());
         rom_problem = rom_problem_buf;
     } else {
         uint32_t stored, sum = mac_sum(h, &stored);
@@ -148,6 +160,20 @@ void rom_install_from_card()
 // ---------------------------------------------------------------- disk
 
 static File disk_file;
+static String disk_path;
+static bool disk_ro;
+
+// Closes the disk so another file can be opened (the card allows one at a
+// time); the caller has the Mac paused. card_disk_resume() reopens it.
+void card_disk_suspend()
+{
+    if (disk_file) disk_file.close();
+}
+
+void card_disk_resume()
+{
+    if (disk_path.length()) disk_file = card->open(disk_path, disk_ro ? FILE_READ : "r+");
+}
 
 static int disk_read(void *, uint8_t *data, unsigned int offset, unsigned int len)
 {
@@ -182,6 +208,8 @@ const char *card_open_disk(disc_descr_t *d)
         return "No disk: system.dsk isn't a boot floppy";
     }
     Serial.printf("[disk] %s: %u KB, %s\n", path, (unsigned)(size / 1024), ro ? "read-only" : "writable");
+    disk_path = path;
+    disk_ro = ro;
     d->size = size;
     d->read_only = ro;
     d->op_read = disk_read;

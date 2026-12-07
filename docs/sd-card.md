@@ -46,7 +46,7 @@ This is for the Tiny Mac's own screens (start-up, Wi-Fi setup, the insert-disk s
 
 ### Settings
 
-`/tinymac.cfg` holds `key=value` lines; `#` starts a comment. The keys and their defaults are in `firmware-classic/README.md` ("Settings"). The card's file wins over what the board has saved, so it's the zero-typing way to set up Wi-Fi:
+`/tinymac.cfg` holds `key=value` lines; `#` starts a comment. The keys and their defaults are in `firmware-classic/README.md` ("Settings"). A key in the card's file wins over what the board has saved, and a key left empty (`wifi_ssid=`) counts as not set, so the board's saved value or the setup screen decides. `wifi=off` turns Wi-Fi off. It's the zero-typing way to set up Wi-Fi:
 
 ```
 wifi_ssid=Home

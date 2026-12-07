@@ -323,13 +323,24 @@ static void handle_update(WiFiClient &c, Request &r)
 
 static void handle(WiFiClient &c)
 {
-    static Request r;  // static: core 0's task stack is only 6 KB
-    r = {};
+    // Heap only while a request is handled (core 0's task stack is small).
+    struct Work {
+        Request r;
+        char line[1100];
+    };
+    Work *w = (Work *)calloc(1, sizeof(Work));
+    if (!w) return;
+    Request &r = w->r;
+    char *line = w->line;
+    const size_t LINE = sizeof(w->line);
+    struct Free {
+        Work *w;
+        ~Free() { free(w); }
+    } guard{w};
     uint32_t deadline = millis() + 3000;
-    static char line[1100];
-    if (!read_line(c, line, sizeof(line), deadline)) return;
+    if (!read_line(c, line, LINE, deadline)) return;
     sscanf(line, "%7s %47s", r.method, r.path);
-    while (read_line(c, line, sizeof(line), deadline) && line[0]) {
+    while (read_line(c, line, LINE, deadline) && line[0]) {
         char v[16] = "";
         header_value(line, "Authorization", r.auth, sizeof(r.auth));
         header_value(line, "Sec-WebSocket-Key", r.key, sizeof(r.key));

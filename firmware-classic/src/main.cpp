@@ -24,6 +24,9 @@
 #include "wizard.h"
 #include "tinymac_update.h"
 #include "card.h"
+
+// The 68000 runs in loop(); it needs little stack, and the heap needs the 2 KB.
+SET_LOOP_TASK_STACK_SIZE(6 * 1024);
 extern "C" {
 #include "umac.h"
 }
@@ -43,7 +46,7 @@ static_assert(FB_START % 256 == 0, "framebuffer must start on a RAM page");
 static const uint32_t FB_PAGES = (FB_SIZE + 255) >> RAM_PAGE_SHIFT;
 static const int FB_ROW = DISP_WIDTH / 8;
 static const uint32_t CAPS = MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL;
-static const size_t HEAP_RESERVE = 16 * 1024;  // left for serial, JSON and the core-0 task
+static const size_t HEAP_RESERVE = 12 * 1024;  // left for Wi-Fi buffers, mDNS, JSON and art (the card costs 15 KB, so 16 KB no longer fit)
 
 static TFT_eSPI tft;
 static Preferences prefs;
@@ -762,18 +765,20 @@ void classic_paneldump() { want_paneldump = true; }
 
 static void do_paneldump()
 {
-    static uint16_t row[LCD_W];
+    uint16_t *row = (uint16_t *)malloc(LCD_W * 2);
+    if (!row) return;
     Serial.printf("PANELDUMP %d %d\n", LCD_W, LCD_H);
     for (int y = 0; y < LCD_H; y++) {
         tft.readRect(0, y, LCD_W, 1, row);
         unsigned char out[880];
         size_t olen = 0;
-        mbedtls_base64_encode(out, sizeof(out), &olen, (const unsigned char *)row, sizeof(row));
+        mbedtls_base64_encode(out, sizeof(out), &olen, (const unsigned char *)row, LCD_W * 2);
         Serial.printf("P%04d ", y);
         Serial.write(out, olen);
         Serial.write('\n');
     }
     Serial.println("PANELEND");
+    free(row);
 }
 
 void wizard_service()
@@ -1061,9 +1066,17 @@ void setup()
     uc.progress = update_progress;
     uc.pause = [](bool p) { emu_paused = p; };
     tmu_begin(uc);  // installs /update/tinymac.bin from the card if it's there, and restarts
+    auto heap = [](const char *what) {
+        Serial.printf("[heap] %s: free %u largest %u\n", what, (unsigned)heap_caps_get_free_size(CAPS),
+                      (unsigned)heap_caps_get_largest_free_block(CAPS));
+    };
+    heap("before the card");
     card_begin();
-    rom_install_from_card();  // needs four 32 KB blocks: before Wi-Fi and the Mac take the heap
+    heap("card mounted");
+    rom_install_from_card();  // needs 128 KB in 16 KB blocks: before Wi-Fi and the Mac take the heap
+    heap("after the ROM");
     logo_load();
+    heap("after the logo");
     if (!load_rom()) insert_disk_screen();  // the card is the floppy: wait for one with a ROM
     splash();
     net_load_config();
@@ -1102,10 +1115,15 @@ void setup()
     // Wi-Fi driver's buffers are in place before guest RAM takes the rest.
     uint32_t t_net = millis();
     if (net_wants_setup(boot_held && !have_file)) wizard_run(tft);
-    else if (!cfg.ssid.isEmpty() && !wizard_join_saved(tft)) wizard_run(tft);
+    else if (!cfg.ssid.isEmpty() && config_get("wifi") != "off" && !wizard_join_saved(tft)) wizard_run(tft);
     if (tmu_take_request() && WiFi.status() == WL_CONNECTED) {  // asked for last boot, before guest RAM exists
-        tmu_err e = tmu_install();                                 // restarts on success
-        Serial.printf("[update] install from GitHub: %s\n", tmu_err_str(e));
+        tmu_err e = tmu_check();
+        const tmu_status &st = tmu_get_status();
+        Serial.printf("[update] GitHub check: %s, latest %s, this is %s\n", tmu_err_str(e), st.latest, TINYMAC_FW_VERSION);
+        if (e == TMU_OK && st.state == TMU_AVAILABLE) {
+            e = tmu_install();  // restarts on success
+            Serial.printf("[update] install from GitHub: %s\n", tmu_err_str(e));
+        }
     }
     net_begin();
     Serial.printf("[boot] Wi-Fi done after %u ms (%u ms in this step), heap free %u largest %u\n",
@@ -1129,7 +1147,7 @@ void setup()
                   (unsigned)heap_caps_get_free_size(CAPS), (unsigned)heap_caps_get_largest_free_block(CAPS));
 
     umac_init(umac_ram_pages[0], (void *)rom, fb, discs);
-    xTaskCreatePinnedToCore(io_task, "io", 6144, nullptr, 2, nullptr, 0);
+    xTaskCreatePinnedToCore(io_task, "io", 5120, nullptr, 2, nullptr, 0);
     mac_start_ms = millis();
     Serial.printf("[boot] Mac powered on at %u ms (disk timing: %s)\n", (unsigned)(mac_start_ms - boot_ms),
                   disk_fast ? "fast" : "real 800K floppy");
@@ -1183,4 +1201,10 @@ void classic_stop_mac_for_update()
     tft.drawCentreString("Don't unplug it. It restarts by itself.", LCD_W / 2, LCD_H / 2 + 14, 2);
     Serial.printf("[update] the Mac is stopped for the update; heap free %u, largest %u\n", (unsigned)ESP.getFreeHeap(),
                   (unsigned)ESP.getMaxAllocHeap());
+}
+
+void classic_pause(bool p)
+{
+    emu_paused = p;
+    if (p) delay(15);  // core 1 finishes its current slice
 }
