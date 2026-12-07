@@ -16,8 +16,12 @@ panel_back = D - 2.7
 panel_front = panel_back - 2.4
 top_col_z = (rear_top(panel_front) - t) + 0.5 - 4.0
 low_col_z = t + 4.0 - 0.5
-btn_z = zs + 19.3
-btn_x = (-26.4, -30.5)
+# RESET and BOOT: top-pressed 3x6 mm tact switches on the PCB back (Anthony's photo). Tune these against the real board.
+btn_z = zs + 19.0                          # switch actuator centre height
+btn_x = {"Reset": -30.2, "Boot": -25.9}    # actuator centres
+sw_h = 2.5                                 # switch height above the PCB back, actuator included
+gap = 0.4                                  # plunger tip to actuator at rest
+sw_travel, stop_extra = 0.25, 0.2          # switch travel, extra travel before the head bottoms out
 bx, bz = -(W / 2) + 13.5, 13.5                              # badge centre
 
 C = []
@@ -210,12 +214,43 @@ def jack(p, body, JX, JZ, y_back, y_front):
     return rear_y
 JX, JZ = 35.0, round(zs - 1.8, 3)
 rear_y = jack("Jack", "BackPanel", JX, JZ, panel_back, panel_front)
-g0 = pcb_y + 1.5 + 4.95 + 0.75
-c("solid.box", length=12.5, width=round(panel_front + 0.4 - g0, 3), height=12, center=[-28.45, round((g0 + panel_front + 0.4) / 2, 3), round(btn_z, 3)],
+pillar_end = pcb_y + 1.5 + 4.95 + 3.0      # guide block stops clear of the board's back-side parts
+c("solid.box", length=18, width=round(panel_front + 0.4 - pillar_end, 3), height=10, center=[-28.5, round((pillar_end + panel_front + 0.4) / 2, 3), round(btn_z, 3)],
   operation="join", targets=["BackPanel"], name="ButtonGuide")
-for i, x in enumerate(btn_x):
-    c("solid.box", length=2.4, width=round(panel_back - g0 + 4, 3), height=4.4, center=[x, round((g0 - 2 + panel_back + 2) / 2, 3), round(btn_z, 3)],
-      operation="cut", targets=["BackPanel"], name=f"ButtonSlot{'AB'[i]}")
+def buttons(p, panel, dx, y_back, y_end, tip_y):
+    """Two captive plungers: recessed eccentric head (round = RESET, square = BOOT), shaft in a 0.2 mm/side bore,
+    neck for a snap clip that bears on the guide block's inner end. Head bottoms out after gap + travel + stop_extra."""
+    head_top = y_back - 0.5
+    head_bot = head_top - 1.2
+    floor = head_bot - (gap + sw_travel + stop_extra)
+    for nm, d, rnd in (("Reset", -1, True), ("Boot", 1, False)):
+        xs = btn_x[nm] + dx
+        xh = xs + d * (1.6 if rnd else 1.4)          # off-centre heads so the two pockets keep a wall
+        if rnd:
+            c("solid.cylinder", diameter=6.4, height=round(y_back + 1 - floor, 3), base=[xh, round(floor, 3), btn_z], axis="Y", operation="cut", targets=[panel], name=f"{p}{nm}Pocket")
+            c("solid.cylinder", diameter=3.4, height=round(y_back + 1 - y_end + 1, 3), base=[xs, round(y_end - 1, 3), btn_z], axis="Y", operation="cut", targets=[panel], name=f"{p}{nm}Bore")
+            c("solid.cylinder", diameter=6.0, height=1.2, base=[xh, round(head_bot, 3), btn_z], axis="Y", operation="new", body_name=f"{p}Plunger{nm}", name=f"{p}{nm}Head")
+            c("solid.cylinder", diameter=3.0, height=round(head_bot + 0.1 - y_end, 3), base=[xs, round(y_end, 3), btn_z], axis="Y", operation="join", targets=[f"{p}Plunger{nm}"], name=f"{p}{nm}Shaft")
+            c("solid.cylinder", diameter=3.0, height=round(y_end - 1.3 - tip_y, 3), base=[xs, round(tip_y, 3), btn_z], axis="Y", operation="join", targets=[f"{p}Plunger{nm}"], touching="one_body", name=f"{p}{nm}Tip")
+        else:
+            c("solid.box", length=5.9, width=round(y_back + 1 - floor, 3), height=5.9, center=[xh, round((y_back + 1 + floor) / 2, 3), btn_z], operation="cut", targets=[panel], name=f"{p}{nm}Pocket")
+            c("solid.box", length=3.4, width=round(y_back + 1 - y_end + 1, 3), height=3.4, center=[xs, round((y_back + 1 + y_end - 1) / 2, 3), btn_z], operation="cut", targets=[panel], name=f"{p}{nm}Bore")
+            c("solid.box", length=5.5, width=1.2, height=5.5, center=[xh, round(head_bot + 0.6, 3), btn_z], operation="new", body_name=f"{p}Plunger{nm}", name=f"{p}{nm}Head")
+            c("solid.box", length=3.0, width=round(head_bot + 0.1 - y_end, 3), height=3.0, center=[xs, round((head_bot + 0.1 + y_end) / 2, 3), btn_z], operation="join", targets=[f"{p}Plunger{nm}"], name=f"{p}{nm}Shaft")
+            c("solid.box", length=3.0, width=round(y_end - 1.3 - tip_y, 3), height=3.0, center=[xs, round((y_end - 1.3 + tip_y) / 2, 3), btn_z], operation="join", targets=[f"{p}Plunger{nm}"], touching="one_body", name=f"{p}{nm}Tip")
+        # neck for the snap clip, right inside the guide block's end
+        c("solid.cylinder", diameter=2.0, height=1.3, base=[xs, round(y_end - 1.3, 3), btn_z], axis="Y", operation="join", targets=[f"{p}Plunger{nm}"], name=f"{p}{nm}Neck")
+        # snap clip: a fork that slides onto the neck from the outside edge
+        x0, x1 = xs - d * 1.9, xs + d * 4.6
+        c("solid.box", length=round(abs(x1 - x0), 3), width=1.2, height=6, center=[round((x0 + x1) / 2, 3), round(y_end - 0.65, 3), btn_z], operation="new", body_name=f"{p}Clip{nm}", name=f"{p}{nm}ClipPlate")
+        c("solid.cylinder", diameter=2.05, height=2, base=[xs, round(y_end - 1.65, 3), btn_z], axis="Y", operation="cut", targets=[f"{p}Clip{nm}"], name=f"{p}{nm}ClipHole")
+        c("solid.box", length=5, width=2, height=1.7, center=[round(xs + d * 2.5, 3), round(y_end - 0.65, 3), btn_z], operation="cut", targets=[f"{p}Clip{nm}"], name=f"{p}{nm}ClipSlot")
+        # label above the head, sunk 0.6 mm, reading right way round from the back
+        c("sketch.create", plane={"origin": [0, y_back, 0], "x_dir": [-1, 0, 0], "y_dir": [0, 0, 1]}, name=f"{p}{nm}LabelSketch")
+        c("sketch.text", text=nm[0], at=[round(-xh, 3), round(btn_z + 4.2, 3)], height=2.8, align="center")
+        c("sketch.finish")
+        c("solid.extrude", sketch=f"{p}{nm}LabelSketch", distance=0.6, direction="negative", operation="cut", targets=[panel], name=f"{p}{nm}Label")
+buttons("", "BackPanel", 0, panel_back, pillar_end, pcb_y + 1.5 + sw_h + gap)
 
 # Dark screen mask between the well and the LCD, located on the bosses
 mz0 = wd + t
@@ -243,6 +278,12 @@ c("solid.extrude", sketch="CouponStopSketch", distance=6, operation="join", targ
 
 c("solid.box", length=30, width=2.4, height=22, center=[200, pc, JZ], operation="new", body_name="CouponJack", name="CouponJackPlate")
 jack("CpJack", "CouponJack", 200.0, JZ, panel_back, panel_front)
+
+# Button test: a scrap of back panel with 15 mm of guide, and short plungers and clips
+BX = 270
+c("solid.box", length=24, width=2.4, height=16, center=[BX - 28.5, pc, btn_z], operation="new", body_name="CouponButtons", name="CouponButtonPlate")
+c("solid.box", length=18, width=15.4, height=10, center=[BX - 28.5, panel_front + 0.4 - 7.7, btn_z], operation="join", targets=["CouponButtons"], name="CouponButtonGuide")
+buttons("Cp", "CouponButtons", BX, panel_back, panel_front + 0.4 - 15.4, panel_front + 0.4 - 15.4 - 4)
 
 json.dump({"commands": C}, open(sys.argv[1], "w"), indent=1)
 print(f"phw={phw} JX={JX} JZ={JZ} rear_y={rear_y:.2f} zs={zs:.3f} pcb_y={pcb_y} panel y {panel_front:.2f}..{panel_back:.2f} top {ptop:.3f} btn_z={btn_z:.3f} steps={len(C)}")
