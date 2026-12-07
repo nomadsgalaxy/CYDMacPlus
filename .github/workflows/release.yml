@@ -62,7 +62,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Tiny Mac ${GITHUB_REF_NAME#v}" \
+          pre=""
+          case "$GITHUB_REF_NAME" in v0.*|*-*) pre="--prerelease";; esac  # 0.x and -rc/-beta tags are pre-releases
+          gh release create "$GITHUB_REF_NAME" --verify-tag $pre --title "Tiny Mac ${GITHUB_REF_NAME#v}" \
             --notes "${notes:-Tiny Mac ${GITHUB_REF_NAME#v}}" \
             dist/tinymac-*.bin dist/tinymac-*.sig dist/manifest.json dist/SHA256SUMS dist/tinymac-web-flasher.zip
 
