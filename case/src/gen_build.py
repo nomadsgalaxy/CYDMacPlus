@@ -1,5 +1,6 @@
 """Emit the SolidCraft batch that builds the Tiny Mac case v2 (2USB board, landscape)."""
 import json, math, sys
+from pathlib import Path
 
 a = math.tan(math.radians(2))
 W, H, D, bez, step, t = 103.0, 142.1, 115.8, 22.0, 0.8, 2.0
@@ -18,7 +19,6 @@ low_col_z = t + 4.0 - 0.5
 btn_z = zs + 19.3
 btn_x = (-26.4, -30.5)
 bx, bz = -(W / 2) + 13.5, 13.5                              # badge centre
-s = 1.0
 
 C = []
 def c(cmd, **p): C.append({"command": cmd, "params": p})
@@ -63,27 +63,15 @@ c("solid.box", length="aa_w + 2*margin", width=3, height="aa_h + 2*margin", cent
 
 # Front details
 c("solid.box", length=26, width=2.4, height=2.4, center=[17, 0.2, 39], operation="cut", name="FloppySlot")
-def badge(prefix, op, y0, depth, shrink, target=None):
-    lob, low, stw, sth, leaf = 4.42 * s - shrink, 3.64 * s - shrink, 1.04 * s - 2 * shrink, 3.12 * s - 2 * shrink, 1.43 * s - shrink
-    parts = [("LobeL", (bx - 2.34 * s, bz), lob), ("LobeR", (bx + 2.34 * s, bz), lob),
-             ("LowL", (bx - 2.08 * s, bz - 2.72 * s), low), ("LowR", (bx + 2.08 * s, bz - 2.72 * s), low)]
-    for i, (nm, (x, z), r) in enumerate(parts):
-        o = op if (op == "cut" or i > 0 or target is None) else "new"
-        kw = dict(radius=round(r, 3), height=depth, base=[round(x, 3), y0, round(z, 3)], axis="Y", name=prefix + nm)
-        if op == "cut": kw["operation"] = "cut"
-        elif i == 0: kw.update(operation="new", body_name=target)
-        else: kw.update(operation="join", targets=[target])
-        c("solid.cylinder", **kw)
-    kw = dict(length=round(stw, 3), width=depth, height=round(sth, 3), center=[round(bx + 0.39 * s, 3), y0 + depth / 2, round(bz + 5.2 * s, 3)], name=prefix + "Stem")
-    kw.update(operation="cut") if op == "cut" else kw.update(operation="join", targets=[target]); c("solid.box", **kw)
-    kw = dict(radius=round(leaf, 3), height=depth, base=[round(bx + 2.08 * s, 3), y0, round(bz + 6.5 * s, 3)], axis="Y", name=prefix + "Leaf")
-    kw.update(operation="cut") if op == "cut" else kw.update(operation="join", targets=[target]); c("solid.cylinder", **kw)
-    flat = bz - 6.24 * s + shrink
-    if op == "cut":
-        c("solid.box", length=16, width=1, height=2, center=[bx, 0.5, round(flat - 1, 3)], operation="join", name=prefix + "Flat")
-    else:
-        c("solid.box", length=16, width=depth + 1, height=2, center=[bx, y0 + depth / 2, round(flat - 1, 3)], operation="cut", targets=[target], name=prefix + "Flat")
-badge("Badge", "cut", -0.5, 1.5, 0)
+# Badge: Anthony's own logo from case/badge/logo.svg (never committed), else a blank plate. 9 mm tall, 0.6 mm inset.
+logo = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "badge" / "logo.svg"   # optional 2nd arg: logo path
+c("sketch.create", plane={"origin": [0, 0.6, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, name="BadgeSketch")   # normal -Y, out of the face
+if logo.exists():
+    c("sketch.insert_svg", text=logo.read_text(), at=[bx, bz], height=9, align="center")
+else:
+    c("sketch.line", points=[[bx - 3.75, bz - 4.5], [bx + 3.75, bz - 4.5], [bx + 3.75, bz + 4.5], [bx - 3.75, bz + 4.5]], closed=True)
+c("sketch.finish")
+c("solid.extrude", sketch="BadgeSketch", distance=1.1, operation="cut", targets=["Housing"], name="BadgePocket")
 
 # Board ledges (USB-C revision spacing) with locating pins into the PCB's 3.2 mm corner holes
 c("solid.cylinder", radius=3.0, height="pcb_y - t", base=[bc - hx, "t", f"zs - {hz}"], axis="Y", operation="join", name="BoardBoss")
@@ -238,9 +226,8 @@ c("solid.pattern.rectangular", features=["MaskBossHole"], dir1=[1, 0, 0], count1
 for nm, xc, zc, h in [("Up", left_edge - 0.7, zs + 14, 4.4), ("Down", left_edge - 0.7, zs - 14, 4.4), ("Ports", right_edge + 0.85, zs + 15.7, 3.4)]:
     c("solid.box", length=1.9, width=2, height=h, center=[round(xc, 3), mz0 + 0.4, round(zc, 3)], operation="cut", targets=["ScreenMask"], name=f"MaskClipNotch{nm}")
 
-# Badge bodies: exact fill (two-colour print) and a 0.1 mm smaller press-fit inlay (single-colour printers)
-badge("Acc", "new", 0, 1.0, 0, target="BadgeAccent")
-badge("Inl", "new", -20, 1.0, 0.1, target="BadgeInlay")
+# Badge accent body: the same outline, filling the 0.6 mm pocket
+c("solid.extrude", sketch="BadgeSketch", distance=0.6, operation="new", touching="one_body", body_name="BadgeAccent", name="BadgeAccentFill")
 
 # Test-fit coupon: one hook on a strip of panel, and its catch (a piece of floor with the groove and a stop)
 CX = 150
