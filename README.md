@@ -32,9 +32,12 @@ pio device monitor     # optional: boot log and heap numbers
 
 If the upload can't find the board, hold the BOOT button while it starts. On a Mac the board shows up as `/dev/cu.usbserial-*`, since macOS 14 has the CH340 driver built in.
 
-Two settings in `firmware/platformio.ini` depend on the case:
+That builds for the board I bought: the two-port "2USB" revision (USB-C and micro-USB side by side), which uses an ST7789 panel. If you've got the original micro-USB-only board with the ILI9341 panel, use `pio run -e esp32dev-ili9341 -t upload` instead.
+
+A few settings in `firmware/platformio.ini` depend on the board and the case:
 
 - `TINYMAC_ROTATION` is `1` or `3`. Both are landscape and they're 180° apart, so pick whichever puts the picture the right way up for where the USB port ends up. Touch follows automatically.
+- `TINYMAC_INVERT` is `0` or `1`. Flip it if black and white come out swapped.
 - `CHIME_VOLUME` (percent, default 45) if the startup chime is too loud or too quiet. Add it as `-D CHIME_VOLUME=30`.
 
 ## Building the Mac app
@@ -109,7 +112,7 @@ So the app takes about 86 KB of heap on top of its static RAM. I expect around 1
 None of this has run on hardware yet. Here's what to check when the boards arrive:
 
 1. **Orientation.** Which of `TINYMAC_ROTATION` 1 or 3 is right side up in the case, and which side the USB port ends up on.
-2. **Colours.** The panel settings (no inversion, byte swap on) come from esp32-ai-monitor's ILI9341 build. If black and white come out swapped, this board is the variant that needs `tft.invertDisplay(true)`.
+2. **Panel and colours.** The default build is for the ST7789 panel on the 2USB board, with the settings esp32-ai-monitor confirmed on its ST7789 board (no inversion, BGR order). If the picture is garbled, try the `esp32dev-ili9341` build. If black and white are swapped, set `TINYMAC_INVERT=1`. If red and blue are swapped in colour album art, remove `TFT_RGB_ORDER=TFT_BGR`.
 3. **Touch.** The calibration (`TOUCH_MIN/MAX_*` in `main.cpp`) and axis directions are from the reference project. Check that taps land on the buttons, that swipes register, and that holding the art for a second switches colour.
 4. **Chime.** Volume, and whether the amp pops at the start or end. It plays through the DAC on GPIO 26 at 16 kHz.
 5. **Backlight.** Whether 8% is comfortable at night and 80% is bright enough in the day. Both can be changed from the Mac (`config` frame) without reflashing.

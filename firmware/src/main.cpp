@@ -19,6 +19,9 @@
 #ifndef TINYMAC_ROTATION
 #define TINYMAC_ROTATION 1
 #endif
+#ifndef TINYMAC_INVERT
+#define TINYMAC_INVERT 0
+#endif
 #ifndef CHIME_VOLUME
 #define CHIME_VOLUME 45  // percent of the DAC range; the onboard amp is loud
 #endif
@@ -243,7 +246,7 @@ void setup()
     }
 
     tft.init();
-    tft.invertDisplay(false);
+    tft.invertDisplay(TINYMAC_INVERT);
     tft.setRotation(TINYMAC_ROTATION);
     tft.fillScreen(TFT_BLACK);
     ledcSetup(BL_CHANNEL, 5000, 8);
