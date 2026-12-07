@@ -25,3 +25,4 @@ NetState net_state();
 void net_status(char *ssid, size_t n, uint32_t *ip, int *rssi);
 bool net_client_connected();
 void net_send_line(const char *json);
+void net_forget_tokens();  // clears every LAN pairing

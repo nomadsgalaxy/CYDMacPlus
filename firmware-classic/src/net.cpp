@@ -246,3 +246,12 @@ void net_save_place(const char *place, float lat, float lon, bool fahrenheit)
     config_set("lon", buf);
     config_set("units", fahrenheit ? "f" : "c");
 }
+
+void net_forget_tokens()
+{
+    Preferences p;
+    p.begin("pair", false);
+    p.clear();
+    p.end();
+    Serial.println("[net] all LAN pairings forgotten");
+}

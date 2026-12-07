@@ -13,22 +13,25 @@ struct Key {
     Kind kind;
     const char *choices;  // CHOICE: '|'-separated; NUMBER: "min|max"
     const char *help;
+    const char *def;  // what an unset key means (docs/protocol.md)
 };
 
+// docs/protocol.md, Config. Defaults are applied by the readers.
 static const Key KEYS[] = {
-    {"wifi_ssid", "net", "ssid", TEXT, nullptr, "Wi-Fi network name"},
-    {"wifi_pass", "net", "pass", SECRET, nullptr, "Wi-Fi password (stored only, never shown or logged)"},
-    {"place", "net", "place", TEXT, nullptr, "town name shown with the weather"},
-    {"lat", "net", "lat", NUMBER, "-90|90", "latitude for the weather"},
-    {"lon", "net", "lon", NUMBER, "-180|180", "longitude for the weather"},
-    {"units", "net", "units", CHOICE, "f|c", "temperature units"},
-    {"disk", "tmclassic", "disk", CHOICE, "real|fast", "floppy timing: like a real 800K drive, or no waiting"},
+    {"name", "net", "name", TEXT, nullptr, "shown in mDNS and to hosts (default Tiny Mac)", "Tiny Mac"},
+    {"wifi_ssid", "net", "ssid", TEXT, nullptr, "Wi-Fi network name; empty turns Wi-Fi off", ""},
+    {"wifi_pass", "net", "pass", SECRET, nullptr, "Wi-Fi password (stored only, never shown or logged)", ""},
+    {"place", "net", "place", TEXT, nullptr, "town name shown with the weather", ""},
+    {"lat", "net", "lat", NUMBER, "-90|90", "latitude for the weather", ""},
+    {"lon", "net", "lon", NUMBER, "-180|180", "longitude for the weather", ""},
+    {"units", "net", "units", CHOICE, "f|c", "temperature units", "f"},
+    {"disk", "tmclassic", "disk", CHOICE, "real|fast", "floppy timing: like a real 800K drive, or no waiting", "real"},
     {"brightness_mode", "disp", "bmode", CHOICE, "host|auto|fixed",
-     "host: follow the Mac's brightness; auto: the light sensor; fixed: brightness"},
-    {"brightness", "disp", "blevel", NUMBER, "0|100", "fixed brightness, percent"},
-    {"brightness_offset", "disp", "boff", NUMBER, "-50|50", "added to the host or sensor level, percent"},
-    {"brightness_min", "disp", "bmin", NUMBER, "0|50", "never dimmer than this unless the host sleeps, percent"},
-    {"night_dim", "disp", "night", CHOICE, "on|off", "dim from 22:00 to 7:00 when nothing else sets brightness"},
+     "host: follow the host's display (default); auto: the light sensor; fixed: brightness", "host"},
+    {"brightness", "disp", "blevel", NUMBER, "0|1", "the level in fixed mode, and the fallback (default 0.6)", "0.6"},
+    {"brightness_offset", "disp", "boff", NUMBER, "-1|1", "added to the host's level (default 0)", "0"},
+    {"brightness_min", "disp", "bmin", NUMBER, "0|1", "floor; 0 lets it turn the backlight off (default 0.05)", "0.05"},
+    {"night_dim", "disp", "night", CHOICE, "on|off", "halve the backlight 22:00-7:00 with no host (default on)", "on"},
 };
 
 static const Key *find(const char *key)
@@ -38,7 +41,7 @@ static const Key *find(const char *key)
     return nullptr;
 }
 
-bool config_set(const char *key, const char *value)
+bool config_check(const char *key, const char *value)
 {
     const Key *k = find(key);
     if (!k || strlen(value) > 63) return false;
@@ -50,6 +53,13 @@ bool config_set(const char *key, const char *value)
         String opts = String("|") + k->choices + "|";
         if (opts.indexOf(String("|") + value + "|") < 0) return false;
     }
+    return true;
+}
+
+bool config_set(const char *key, const char *value)
+{
+    if (!config_check(key, value)) return false;
+    const Key *k = find(key);
     Preferences p;
     p.begin(k->ns, false);
     p.putString(k->nvs, value);
@@ -64,7 +74,7 @@ String config_get(const char *key)
     if (!k || k->kind == SECRET) return "";
     Preferences p;
     p.begin(k->ns, true);
-    String v = p.getString(k->nvs, "");
+    String v = p.getString(k->nvs, k->def);
     p.end();
     return v;
 }

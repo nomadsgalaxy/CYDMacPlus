@@ -813,6 +813,7 @@ static void io_task(void *)
             emu_paused = false;
         }
         net_poll();
+        backlight_poll(bridge_local_hour());
         if (now - last_draw >= 30) {
             last_draw = now;
             render();
@@ -847,7 +848,7 @@ static void halt(const char *why)
 void setup()
 {
     boot_ms = millis();
-    Serial.setRxBufferSize(2048);
+    Serial.setRxBufferSize(2560);  // one art chunk fits while core 0 is drawing (protocol v1)
     Serial.begin(115200);
     for (int p : {PIN_LED_R, PIN_LED_G, PIN_LED_B}) {
         pinMode(p, OUTPUT);
@@ -864,8 +865,7 @@ void setup()
     tft.invertDisplay(TINYMAC_INVERT);
     tft.setRotation(TINYMAC_ROTATION);
     tft.fillScreen(TFT_BLACK);
-    pinMode(PIN_BL, OUTPUT);
-    digitalWrite(PIN_BL, HIGH);
+    backlight_begin();
 
     bridge_begin();  // the 18 KB line buffer, while the heap is still in one piece
     bool have_file = config_read_file();  // before the touch SPI starts: the microSD borrows it
@@ -960,3 +960,5 @@ void loop()
         umac_1hz_event();
     }
 }
+
+void classic_settings_changed() { backlight_reload(); }

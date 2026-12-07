@@ -21,6 +21,7 @@ to --log if given, so a run leaves a complete serial log.
 import argparse
 import base64
 import json
+import zlib
 import os
 import sys
 import time
@@ -63,9 +64,19 @@ class Board:
             if line is None:
                 continue
             self._emit(line)
+            if line.startswith('{"type":"need_art"'):
+                self.serve_art(json.loads(line))
             if until and any(u in line for u in ([until] if isinstance(until, str) else until)):
                 return line
         return None
+
+    def serve_art(self, msg):
+        """Protocol v1 art: one 1,536-byte chunk per need_art, with size and CRC."""
+        if msg.get("id") != ART_ID or "off" not in msg:
+            return
+        off = int(msg["off"])
+        self.send({"type": "art", "id": ART_ID, "size": len(ART), "crc": "%08x" % zlib.crc32(ART), "off": off,
+                   "data": base64.b64encode(ART[off:off + 1536]).decode()})
 
     def send(self, obj):
         self.s.write((json.dumps(obj, separators=(",", ":")) + "\n").encode())

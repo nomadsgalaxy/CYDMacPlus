@@ -2,6 +2,7 @@
 // (bridge.cpp). Core 1 runs the 68000; core 0 runs display, touch and serial.
 #pragma once
 #include <Arduino.h>
+#include <ArduinoJson.h>
 
 #define CLASSIC_FW_VERSION "classic-0.1.0"
 
@@ -50,6 +51,11 @@ void bridge_set_net_time(int64_t local_epoch);
 void bridge_set_net_weather(Weather w, const char *place);
 bool classic_touch_sample(int *sx, int *sy);  // one filtered reading (or an injected touch)
 void classic_paneldump();
+void classic_settings_changed();       // re-read brightness etc. after a config change
+const char *bridge_device_id();
+String bridge_device_name();
+void bridge_send_hello(bool auth);
+void bridge_apply_config(ArduinoJson::JsonObject in);
 void bridge_send_line(const char *json);
 
 // Debug hooks the bridge calls (implemented in main.cpp).
@@ -62,3 +68,12 @@ void classic_request_calibration();
 void classic_set_touch_mode(int mode, int offset);  // 0 direct, 1 trackpad; offset: px above the finger
 int classic_touch_mode();
 int classic_touch_offset();
+
+// backlight.cpp
+void backlight_begin();
+void backlight_reload();
+void backlight_host(float level, const char *screen);
+void backlight_poll(int local_hour);
+void backlight_sweep();
+float backlight_level();
+int bridge_local_hour();  // -1 until the time is known

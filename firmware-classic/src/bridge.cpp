@@ -2,6 +2,8 @@
 // (docs/protocol.md), over USB serial, plus the guest mailbox at 0xF00000
 // that 68k programs use to read it.
 #include <ArduinoJson.h>
+#include <esp32/rom/crc.h>
+#include <mbedtls/base64.h>
 #include "classic.h"
 #include "net.h"
 #include "config.h"
@@ -14,7 +16,7 @@ portMUX_TYPE g_state_lock = portMUX_INITIALIZER_UNLOCKED;
 volatile uint8_t g_host_cmd = 0;
 volatile bool g_host_seen = false;
 
-static const size_t LINE_BYTES = 2048;  // art lines go through the scanner instead
+static const size_t LINE_BYTES = 2304 + 8;  // protocol v1: longer messages are dropped whole
 static int64_t clock_epoch = 0;  // unix seconds + offset, as of clock_ms
 static uint32_t clock_ms = 0;
 static bool have_time = false;
@@ -99,13 +101,61 @@ void bridge_set_net_weather(Weather w, const char *place)
     portEXIT_CRITICAL(&g_state_lock);
 }
 
-static void send_hello()
+// The last three bytes of the Wi-Fi MAC, hex: the device's stable id.
+const char *bridge_device_id()
 {
+    static char id[8];
+    if (!id[0]) {
+        uint64_t mac = ESP.getEfuseMac();  // byte 0 is the lowest
+        snprintf(id, sizeof(id), "%02x%02x%02x", (int)(mac >> 24) & 0xff, (int)(mac >> 32) & 0xff,
+                 (int)(mac >> 40) & 0xff);
+    }
+    return id;
+}
+
+String bridge_device_name()
+{
+    String n = config_get("name");
+    return n.length() ? n : String("Tiny Mac");
+}
+
+void bridge_send_hello(bool auth)
+{
+    JsonDocument d;
+    d["type"] = "hello";
+    d["proto"] = 1;
+    d["name"] = bridge_device_name();
+    d["fw"] = CLASSIC_FW_VERSION;
+    d["id"] = bridge_device_id();
+    JsonArray caps = d["caps"].to<JsonArray>();
+    for (const char *c : {"now", "art", "cmd", "brightness", "config", "wifi"}) caps.add(c);
+    d["auth"] = auth;
+    d["heap"] = ESP.getFreeHeap();
+    d["min_heap"] = ESP.getMinFreeHeap();
+    d["art"] = g_art.id;
+    char buf[320];
+    serializeJson(d, buf, sizeof(buf));
+    bridge_send_line(buf);
+}
+
+static void send_error(const char *about, const char *msg)
+{
+    JsonDocument d;
+    d["type"] = "error";
+    d["for"] = about;
+    d["msg"] = msg;
     char buf[200];
-    snprintf(buf, sizeof(buf),
-             "{\"type\":\"hello\",\"name\":\"Tiny Mac Classic\",\"fw\":\"" CLASSIC_FW_VERSION
-             "\",\"heap\":%u,\"min_heap\":%u,\"lv_free\":0,\"art\":\"\"}",
-             (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
+    serializeJson(d, buf, sizeof(buf));
+    bridge_send_line(buf);
+}
+
+static void send_config()
+{
+    JsonDocument out;
+    out["type"] = "config";
+    config_to_json(out.as<JsonObject>());
+    char buf[768];
+    serializeJson(out, buf, sizeof(buf));
     bridge_send_line(buf);
 }
 
@@ -210,19 +260,138 @@ static void scan_line_end()
     scan_reset();
 }
 
-// Asks the host for art the current track names but the board doesn't have,
-// at most every 5 s per id (same rule as the Tiny Mac app).
+// Chunked album art (protocol v1): the device asks for each 1.5 KB chunk in
+// turn with need_art {id, off}. The buffer exists only during a transfer.
+// A v0 host ignores off and sends the whole picture in one line, which the
+// scanner above takes instead.
+static struct {
+    char id[40];
+    char failed[40];  // given up on (two bad CRCs)
+    uint8_t *buf;
+    size_t size, off;
+    uint32_t crc, asked_ms;
+    int retries;
+    bool restarted;
+} ax;
+
+static void ask_art()
+{
+    char buf[96];
+    snprintf(buf, sizeof(buf), "{\"type\":\"need_art\",\"id\":\"%s\",\"off\":%u}", ax.id, (unsigned)ax.off);
+    bridge_send_line(buf);
+    ax.asked_ms = millis();
+}
+
+static void art_abandon()
+{
+    free(ax.buf);
+    ax.buf = nullptr;
+    ax.id[0] = 0;
+}
+
 static void maybe_ask_for_art(const char *id)
 {
-    static char asked[40] = "";
-    static uint32_t asked_ms = 0;
-    if (!*id || !strcmp(id, g_art.id)) return;
-    if (!strcmp(id, asked) && millis() - asked_ms < 5000) return;
-    snprintf(asked, sizeof(asked), "%s", id);
-    asked_ms = millis();
-    char buf[96];
-    snprintf(buf, sizeof(buf), "{\"type\":\"need_art\",\"id\":\"%s\"}", id);
-    bridge_send_line(buf);
+    if (!*id || !strcmp(id, g_art.id) || !strcmp(id, ax.failed)) return;
+    if (!strcmp(id, ax.id)) return;  // already on it
+    art_abandon();                   // a new picture abandons the old transfer
+    snprintf(ax.id, sizeof(ax.id), "%s", id);
+    ax.off = ax.size = 0;
+    ax.retries = 0;
+    ax.restarted = false;
+    ask_art();
+}
+
+static void art_chunk(JsonDocument &doc)
+{
+    const char *id = doc["id"] | "";
+    if (!ax.id[0] || strcmp(id, ax.id) || !doc["data"].is<const char *>()) return;
+    size_t off = doc["off"] | 0, size = doc["size"] | 0;
+    if (off != ax.off) return;  // a late or repeated chunk
+    if (!ax.buf) {
+        if (!size || size > 12288) return send_error("art", "size must be 1-12288 bytes"), art_abandon();
+        ax.size = size;
+        ax.crc = strtoul(doc["crc"] | "0", nullptr, 16);
+        ax.buf = (uint8_t *)malloc(size);
+        if (!ax.buf) {
+            Serial.printf("[art] no room for %u bytes (largest block %u)\n", (unsigned)size,
+                          (unsigned)ESP.getMaxAllocHeap());
+            return art_abandon();
+        }
+    }
+    const char *data = doc["data"];
+    size_t n = 0;
+    if (mbedtls_base64_decode(ax.buf + off, ax.size - off, &n, (const unsigned char *)data, strlen(data)))
+        return ask_art();  // didn't fit or wasn't base64: ask again
+    ax.off += n;
+    ax.retries = 0;
+    if (ax.off < ax.size) return ask_art();
+    uint32_t crc = crc32_le(0, ax.buf, ax.size);
+    if (crc != ax.crc) {
+        Serial.printf("[art] %s: CRC %08X, expected %08X%s\n", ax.id, (unsigned)crc, (unsigned)ax.crc,
+                      ax.restarted ? ", giving up" : ", starting over");
+        if (ax.restarted) {
+            snprintf(ax.failed, sizeof(ax.failed), "%s", ax.id);
+            return art_abandon();
+        }
+        ax.restarted = true;
+        ax.off = 0;
+        return ask_art();
+    }
+    uint8_t *jpg = ax.buf;
+    ax.buf = nullptr;
+    char done_id[40];
+    snprintf(done_id, sizeof(done_id), "%s", ax.id);
+    ax.id[0] = 0;
+    art_load_jpeg(done_id, jpg, ax.size);  // frees the buffer
+}
+
+// A chunk that doesn't come within 3 s is asked for again, up to 3 times.
+static void art_poll()
+{
+    if (!ax.id[0] || millis() - ax.asked_ms < 3000) return;
+    if (++ax.retries > 3) {
+        Serial.printf("[art] %s: no answer, giving up for now\n", ax.id);
+        return art_abandon();
+    }
+    ask_art();
+}
+
+// A config message: every key is checked first and nothing is saved if one is
+// bad. Wi-Fi changes take effect after a restart, which happens after the
+// answer has gone out.
+void bridge_apply_config(JsonObject in)
+{
+    bool wifi_changed = false, forget = false;
+    for (JsonPair kv : in) {
+        const char *k = kv.key().c_str();
+        if (!strcmp(k, "type")) continue;
+        if (!strcmp(k, "forget_tokens")) {
+            forget = kv.value() | false;
+            continue;
+        }
+        String v = kv.value().is<const char *>() ? String(kv.value().as<const char *>()) : kv.value().as<String>();
+        if (kv.value().is<bool>()) v = kv.value().as<bool>() ? "on" : "off";
+        if (!config_check(k, v.c_str())) {
+            char msg[64];
+            snprintf(msg, sizeof(msg), "bad value for %s", k);
+            return send_error("config", msg);
+        }
+    }
+    for (JsonPair kv : in) {
+        const char *k = kv.key().c_str();
+        if (!strcmp(k, "type") || !strcmp(k, "forget_tokens")) continue;
+        String v = kv.value().is<const char *>() ? String(kv.value().as<const char *>()) : kv.value().as<String>();
+        config_set(k, v.c_str());
+        wifi_changed |= !strncmp(k, "wifi_", 5);
+    }
+    if (forget) net_forget_tokens();
+    send_config();
+    classic_settings_changed();
+    if (wifi_changed) {
+        Serial.flush();
+        delay(300);
+        ESP.restart();  // joins (or stays off) on the next boot, before the Mac starts
+    }
 }
 
 static void handle_line(char *line, size_t len)
@@ -232,7 +401,9 @@ static void handle_line(char *line, size_t len)
     const char *type = doc["type"] | "";
     if (!strcmp(type, "hello")) {
         g_host_seen = true;
-        send_hello();
+        bridge_send_hello(true);  // USB and the v0 socket are trusted
+    } else if (!strcmp(type, "art")) {
+        art_chunk(doc);
     } else if (!strcmp(type, "time")) {
         portENTER_CRITICAL(&g_state_lock);
         clock_epoch = doc["epoch"].as<int64_t>() + (int32_t)(doc["offset"] | 0);
@@ -272,25 +443,12 @@ static void handle_line(char *line, size_t len)
         g_weather = w;
         portEXIT_CRITICAL(&g_state_lock);
         host_weather_ms = millis();
-    } else if (!strcmp(type, "config_get")) {  // every setting; the Wi-Fi password only as set/not set
-        JsonDocument out;
-        out["type"] = "config";
-        config_to_json(out.to<JsonObject>());
-        out["type"] = "config";
-        char buf[768];
-        serializeJson(out, buf, sizeof(buf));
-        bridge_send_line(buf);
-    } else if (!strcmp(type, "config_set")) {  // {"type":"config_set","units":"c",...}; takes effect on restart
-        JsonDocument reply;
-        reply["type"] = "config_set";
-        for (JsonPair kv : doc.as<JsonObject>()) {
-            if (!strcmp(kv.key().c_str(), "type")) continue;
-            String v = kv.value().is<const char *>() ? String(kv.value().as<const char *>()) : kv.value().as<String>();
-            reply[kv.key()] = config_set(kv.key().c_str(), v.c_str());
-        }
-        char buf[512];
-        serializeJson(reply, buf, sizeof(buf));
-        bridge_send_line(buf);
+    } else if (!strcmp(type, "brightness")) {
+        backlight_host(doc["level"] | 1.0f, doc["screen"] | "on");
+    } else if (!strcmp(type, "config_get")) {
+        send_config();
+    } else if (!strcmp(type, "config")) {
+        bridge_apply_config(doc.as<JsonObject>());
     } else if (!strcmp(type, "wifi")) {  // the Tiny Mac app's "Use Wi-Fi instead of the cable"
         const char *ssid = doc["ssid"] | "";
         if (*ssid) net_save_wifi(ssid, doc["pass"] | "");
@@ -306,6 +464,7 @@ static void handle_line(char *line, size_t len)
     else if (!strcmp(type, "_view")) classic_set_view(doc["mode"] | "", doc["gamma"] | 0.0f, doc["contrast"] | 0.0f);
     else if (!strcmp(type, "_touch")) classic_inject_touch(doc["x"] | 0, doc["y"] | 0, doc["down"] | false);
     else if (!strcmp(type, "_stats")) classic_print_stats();
+    else if (!strcmp(type, "_blsweep")) backlight_sweep();
     else if (!strcmp(type, "_dither")) art_set_dither(!strcmp(doc["mode"] | "", "floyd"));
     else if (!strcmp(type, "_mb")) mailbox_debug(doc["cmd"] | 0, doc["arg"] | -1);
     else if (!strcmp(type, "_touchraw")) classic_touch_raw(doc["on"] | false);
@@ -354,6 +513,7 @@ void bridge_poll()
 {
     if (!line) bridge_begin();
     while (Serial.available()) bridge_feed(Serial.read(), false);
+    art_poll();
     static const char *names[] = {"", "playpause", "next", "prev"};
     uint8_t cmd = g_host_cmd;
     if (cmd) {
@@ -380,6 +540,8 @@ enum {
     MB_TOUCH_CALIBRATE = 0x60,
     MB_TOUCH_SET = 0x61,
     MB_TOUCH_GET = 0x62,
+    MB_BRIGHT_GET = 0x63,
+    MB_BRIGHT_SET = 0x64,
     MB_NET_STATUS = 0x70,
     MB_NET_SETUP = 0x71,
     MB_NET_FORGET = 0x72,
@@ -499,6 +661,25 @@ static void mailbox_run()
         p += n;
         break;
     }
+    case MB_BRIGHT_GET: {  // mode (0 host, 1 auto, 2 fixed), fixed level %, current level %
+        String m = config_get("brightness_mode"), l = config_get("brightness");
+        *p++ = m == "auto" ? 1 : m == "fixed" ? 2 : 0;
+        *p++ = (uint8_t)lroundf((l.length() ? l.toFloat() : 0.6f) * 100);
+        *p++ = (uint8_t)lroundf(backlight_level() * 100);
+        break;
+    }
+    case MB_BRIGHT_SET:  // mode, fixed level % (the guest's Brightness window)
+        if (req_len >= 2 && req_data[0] <= 2 && req_data[1] <= 100) {
+            static const char *modes[] = {"host", "auto", "fixed"};
+            char lv[8];
+            snprintf(lv, sizeof(lv), "%.2f", req_data[1] / 100.0f);
+            config_set("brightness_mode", modes[req_data[0]]);
+            config_set("brightness", lv);
+            backlight_reload();
+        } else {
+            resp_status = 0xFF;
+        }
+        break;
     case MB_NET_SETUP: net_request_setup(); break;
     case MB_NET_FORGET: net_forget(); break;
     case MB_TOUCH_GET:
@@ -538,4 +719,13 @@ static void mailbox_debug(int cmd, int arg)
     Serial.printf("[mailbox] cmd %02x status %02x len %u:", cmd, umac_ipc_read(0), umac_ipc_read(1));
     for (int i = 0; i < umac_ipc_read(1); i++) Serial.printf(" %02x", umac_ipc_read(2 + i));
     Serial.println();
+}
+
+int bridge_local_hour()
+{
+    portENTER_CRITICAL(&g_state_lock);
+    bool ok = have_time;
+    int64_t t = clock_epoch + (millis() - clock_ms) / 1000;
+    portEXIT_CRITICAL(&g_state_lock);
+    return ok ? (int)((t % 86400 + 86400) % 86400 / 3600) : -1;
 }
