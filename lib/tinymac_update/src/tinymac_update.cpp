@@ -57,7 +57,10 @@ static tmu_sink ota_sink()
             [](void *c, uint32_t size) {
                 auto o = (OtaSink *)c;
                 pause_emulator(true);
-                if (esp_ota_begin(o->part, size, &o->h) == ESP_OK) return true;
+                // Erase a sector at a time as the image arrives: erasing 1.8 MB up front holds
+                // core 0 long enough (with Wi-Fi up) to trip the task watchdog.
+                if (size <= o->part->size && esp_ota_begin(o->part, OTA_WITH_SEQUENTIAL_WRITES, &o->h) == ESP_OK)
+                    return true;
                 pause_emulator(false);
                 return false;
             },
