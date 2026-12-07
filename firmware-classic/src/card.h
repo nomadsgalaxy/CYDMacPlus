@@ -31,6 +31,12 @@ void card_disk_suspend();  // close the disk file (Mac paused) so another file c
 void card_disk_resume();
 void card_poll();     // from the Mac's loop with the disk quiet: notices the card going and coming back
 bool card_disk_in();  // the disk is there (not pulled)
+// The second drive: the images in /tinymac/disks/ (.dsk, .img, DiskCopy 4.2
+// .image/.dc42), sorted; opening one backs a writable image up first.
+int card_list_disks(String *names, int max);
+const char *card_check_disk2(const char *name);  // nullptr if it can go in (backs it up), else why not
+const char *card_open_disk2(const char *name, disc_descr_t *d);  // nullptr when ready, else why not
+void card_close_disk2();
 // main.cpp: the card went (eject the Mac's disk) and came back (put it in again).
 void classic_card_pulled();
 void classic_card_back();

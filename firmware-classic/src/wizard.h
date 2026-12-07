@@ -10,3 +10,6 @@ bool wizard_keypad(const char *title, String &text, bool secret, const char *ok_
 void wizard_service();
 void wizard_touch_check(TFT_eSPI &tft);  // first boot: does the touch calibration look right?
 void wizard_window(TFT_eSPI &tft, const char *title);  // a classic window with the logo in its title bar                 // test hooks while a wizard screen waits (panel dumps)
+void wizard_message(TFT_eSPI &tft, const char *title, const char *text);
+// The second drive's disk list: false on Cancel, else *name (or "" for Eject).
+bool wizard_disk_picker(TFT_eSPI &tft, bool full, String *name);

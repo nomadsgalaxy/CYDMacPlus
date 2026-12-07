@@ -719,8 +719,9 @@ void    umac_reset(void)
 }
 
 /* Called by the disc code when an eject op happens. */
-void __attribute__((weak)) umac_disc_ejected(void)
+void __attribute__((weak)) umac_disc_ejected(int drive)
 {
+        (void)drive;
 #ifdef SIM
         exit(1);
 #else

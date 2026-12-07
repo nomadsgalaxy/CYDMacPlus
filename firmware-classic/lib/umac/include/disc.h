@@ -48,11 +48,14 @@ typedef struct {
  */
 void    disc_init(disc_descr_t discs[DISC_NUM_DRIVES]);
 int     disc_pv_hook(uint8_t opcode);
-/* Tiny Mac: the next eject the Mac asks for really empties the drive
- * (umac_disc_ejected() is called); otherwise ejects are ignored, as the ROM
- * tries one at startup. */
-void    disc_arm_eject(void);
-/* Tiny Mac: put the disk back; the Mac sees it go in within half a second. */
-void    disc_insert(void);
+/* Tiny Mac: drive 0 is the card's boot disk, drive 1 the second disk.
+ * Drive 0 ignores ejects (the ROM tries one at startup) unless one is armed,
+ * as when the card is pulled; drive 1 always ejects. umac_disc_ejected(drive)
+ * is called when one goes through. */
+void    disc_arm_eject(int drive);
+/* Put a disk in; the Mac sees it go in within half a second. */
+void    disc_insert(int drive);
+/* Change the image behind a drive (do it while the drive is empty). */
+void    disc_set(int drive, const disc_descr_t *d);
 
 #endif

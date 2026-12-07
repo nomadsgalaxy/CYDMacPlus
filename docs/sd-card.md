@@ -11,6 +11,7 @@ Format the card FAT32 (the first partition, see [Partitions](#partitions) below)
 | `/tinymac/macplus.rom` | your Mac Plus ROM | the first time |
 | `/tinymac/system.dsk` | the boot disk: a raw 400K, 800K or 1.44 MB floppy image (it starts with the letters `LK`) | yes |
 | `/tinymac/logo.png` or `logo.bmp` | your logo for the Tiny Mac's own screens | no |
+| `/tinymac/disks/` | more disks for the second drive: `.dsk` or `.img` (raw), `.image` or `.dc42` (DiskCopy 4.2) | no |
 | `/tinymac.cfg` | settings, `key=value` lines | no |
 | `/update/tinymac.bin` and `tinymac.sig` | a signed firmware to install at power-up | no |
 
@@ -43,6 +44,12 @@ To dump your own ROM you need a Mac Plus (or its two ROM chips and an EPROM read
 The card works like the Mac's floppy, so you can pull it while the Mac runs. The Tiny Mac notices within half a second and presses Command-Shift-1 for you, the Mac's own eject key: the Mac puts the disk away and keeps running from memory. When it needs the disk again, it asks the way a Plus would, "Please insert the disk: System Tools". Put the same card back and it carries on.
 
 Anything the Mac writes while the card is out (it tidies the disk as it ejects it) waits in memory, up to 4 KB, and goes onto the card when it comes back. It's only written if it's the same disk, unchanged: same size, and its volume header exactly as the Mac left it. A different card, or the same one edited on a computer in the meantime, is never written; the Mac keeps asking for its disk until you put the right one back or restart. The ROM copy in the board's flash isn't touched by any of this.
+
+### A second disk
+
+The Mac has a second floppy drive. Press the B button on the back (briefly) while the Mac runs, and a list of the disks in `/tinymac/disks/` comes up: tap one to put it in, Eject to take it out. If a disk is already in, the board presses Command-Shift-2, the Mac's eject key for that drive, and puts the new disk in once the Mac has let go of the old one. You can also eject it from the Finder. The disk in the drive goes back in at the next start-up.
+
+The first time a writable disk goes in, the board copies it to `<name>.bak` next to it (a few seconds for an 800K disk), since the Mac can write anything onto it. DiskCopy 4.2 images go in read-only: writing to one would leave its checksum wrong. Copy a disk as a plain `.dsk` to write to it.
 
 ### The logo
 

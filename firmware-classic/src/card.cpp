@@ -8,6 +8,7 @@
 #include <FS.h>
 #include <SD.h>
 #include <esp32/rom/crc.h>
+#include <algorithm>
 #include <esp_partition.h>
 #include <pngle.h>
 #include "card.h"
@@ -170,10 +171,30 @@ void rom_install_from_card()
 
 // ---------------------------------------------------------------- disk
 
-static File disk_file;
+static File disk_file;  // the card allows one open file: it holds whichever drive was used last
+static int open_drive = 0;  // whose file disk_file is (0 the boot disk, 1 the second disk, -1 none)
 static String disk_path;
 static bool disk_ro;
 static size_t disk_size;
+
+// The second drive: any image in /tinymac/disks/, picked on the board.
+static struct {
+    String path;
+    bool ro;
+    size_t base;  // 84 for a DiskCopy 4.2 image
+} d2;
+
+// Points disk_file at drive d's image (closing the other drive's).
+static bool use(int d)
+{
+    if (open_drive == d && disk_file) return true;
+    if (disk_file) disk_file.close();
+    open_drive = d;
+    const String &path = d ? d2.path : disk_path;
+    bool ro = d ? d2.ro : disk_ro;
+    if (card && path.length()) disk_file = card->open(path, ro ? FILE_READ : "r+");
+    return (bool)disk_file;
+}
 
 // ---- pulling the card
 //
@@ -233,7 +254,7 @@ void card_disk_suspend()
 
 void card_disk_resume()
 {
-    if (disk_path.length() && card && !pulled) disk_file = card->open(disk_path, disk_ro ? FILE_READ : "r+");
+    if (card && !pulled) use(0);
 }
 
 static int disk_read(void *, uint8_t *data, unsigned int offset, unsigned int len)
@@ -243,7 +264,7 @@ static int disk_read(void *, uint8_t *data, unsigned int offset, unsigned int le
         memcpy(data, held[i]->data, 512);
         return 0;
     }
-    if (pulled || !disk_file) return -1;
+    if (pulled || !use(0)) return -1;
     if (disk_file.seek(offset) && disk_file.read(data, len) == (int)len) return 0;
     card_lost();
     return -1;
@@ -251,7 +272,7 @@ static int disk_read(void *, uint8_t *data, unsigned int offset, unsigned int le
 
 static int disk_write(void *, uint8_t *data, unsigned int offset, unsigned int len)
 {
-    if (!pulled && disk_file && disk_file.seek(offset) && disk_file.write(data, len) == len) {
+    if (!pulled && use(0) && disk_file.seek(offset) && disk_file.write(data, len) == len) {
         disk_file.flush();  // a pulled card loses at most this sector
         if (offset == 1024) mdb_crc = crc32_le(0, data, 512);
         return 0;
@@ -312,12 +333,147 @@ void card_poll()
     nheld = 0;
     f.flush();
     disk_file = f;
+    open_drive = 0;
     pulled = said_other = false;
     Serial.printf("[card] back: the same disk, %d held write%s put on it\n", n, n == 1 ? "" : "s");
     classic_card_back();
 }
 
-bool card_disk_in() { return disk_file && !pulled; }
+bool card_disk_in() { return disk_path.length() && !pulled; }
+
+// ---- the second drive
+
+static int disk2_read(void *, uint8_t *data, unsigned int offset, unsigned int len)
+{
+    return !pulled && use(1) && disk_file.seek(d2.base + offset) && disk_file.read(data, len) == (int)len ? 0 : -1;
+}
+
+static int disk2_write(void *, uint8_t *data, unsigned int offset, unsigned int len)
+{
+    if (pulled || !use(1) || !disk_file.seek(d2.base + offset) || disk_file.write(data, len) != len) return -1;
+    disk_file.flush();
+    return 0;
+}
+
+int card_list_disks(String *names, int max)
+{
+    if (!card || pulled) return 0;
+    if (disk_file) disk_file.close();  // the listing needs the one file the card allows
+    open_drive = -1;
+    int n = 0;
+    File dir = card->open("/tinymac/disks");
+    for (File f = dir ? dir.openNextFile() : File(); f && n < max; f = dir.openNextFile()) {
+        String name = f.name();
+        String low = name;
+        low.toLowerCase();
+        if (!f.isDirectory() && !name.startsWith(".") && !low.endsWith(".bak") &&
+            (low.endsWith(".dsk") || low.endsWith(".img") || low.endsWith(".image") || low.endsWith(".dc42")))
+            names[n++] = name;
+        f.close();
+    }
+    if (dir) dir.close();
+    std::sort(names, names + n, [](const String &a, const String &b) { return a.compareTo(b) < 0; });
+    return n;
+}
+
+// The first time a writable disk goes in, a copy of it as <name>.bak: the
+// Mac can write anything onto it. The card allows one open file, so the copy
+// goes a few KB at a time, opening each file in turn (a couple of seconds for an
+// 800K disk; the Mac is paused).
+static bool backup(const String &path)
+{
+    String bak = path + ".bak", part = bak + ".part";
+    if (card->exists(bak)) return true;
+    // As big as the heap allows (with Wi-Fi up the largest block can be under 4 KB), in whole sectors.
+    size_t chunk = std::min<size_t>(4096, (ESP.getMaxAllocHeap() > 1024 ? ESP.getMaxAllocHeap() - 512 : 0) & ~511u);
+    uint8_t *buf = chunk ? (uint8_t *)malloc(chunk) : nullptr;
+    bool ok = buf != nullptr;
+    size_t size = 0;
+    card->remove(part);
+    for (size_t off = 0; ok;) {
+        File in = card->open(path, FILE_READ);
+        size = in ? in.size() : 0;
+        int n = in && in.seek(off) ? in.read(buf, chunk) : -1;
+        if (in) in.close();
+        if (n <= 0) {
+            ok = n == 0 && off == size;
+            break;
+        }
+        File out = card->open(part, FILE_APPEND);
+        ok = out && out.write(buf, n) == (size_t)n;
+        if (out) out.close();
+        off += n;
+        delay(1);  // a few seconds of this: let the idle task feed the watchdog
+    }
+    free(buf);
+    if (ok) {
+        File out = card->open(part, FILE_READ);
+        ok = out && out.size() == size;
+        if (out) out.close();
+    }
+    ok = ok && card->rename(part, bak);  // a half-made copy never looks like a backup
+    if (!ok) card->remove(part);
+    Serial.printf("[disk] backup %s: %s\n", bak.c_str(), ok ? "made" : "failed");
+    return ok;
+}
+
+// Is it a disk image (raw, or DiskCopy 4.2: name, sizes, then 0x0100), and
+// for a writable one, is there a backup? Fills in where the data starts, how
+// big it is and whether it's read-only.
+static const char *examine(const String &path, size_t *base, size_t *size, bool *ro)
+{
+    if (!card || pulled) return "No card";
+    if (disk_file) disk_file.close();  // the card allows one open file
+    open_drive = -1;
+    File f = card->open(path, FILE_READ);
+    if (!f) return "Can't open it";
+    uint8_t h[84];
+    size_t len = f.size();
+    bool dc42 = f.read(h, 84) == 84 && h[0] < 64 && h[82] == 1 && h[83] == 0;
+    f.close();
+    *base = dc42 ? 84 : 0;
+    *size = dc42 ? (uint32_t)h[64] << 24 | h[65] << 16 | h[66] << 8 | h[67] : len;
+    if (!*size || *size % 512 || *base + *size > len) return "That isn't a disk image";
+    *ro = dc42;  // a write would leave a DiskCopy image's checksum wrong
+    if (!*ro) {
+        File w = card->open(path, "r+");
+        *ro = !w;
+        if (w) w.close();
+    }
+    if (!*ro && !backup(path)) return "Couldn't back it up (is the card full?)";
+    return nullptr;
+}
+
+const char *card_check_disk2(const char *name)
+{
+    size_t base, size;
+    bool ro;
+    return examine(String("/tinymac/disks/") + name, &base, &size, &ro);
+}
+
+const char *card_open_disk2(const char *name, disc_descr_t *d)
+{
+    String path = String("/tinymac/disks/") + name;
+    size_t base, size;
+    bool ro;
+    if (const char *why = examine(path, &base, &size, &ro)) return why;
+    d2.path = path, d2.ro = ro, d2.base = base;
+    memset(d, 0, sizeof(*d));
+    d->size = size;
+    d->read_only = ro;
+    d->op_read = disk2_read;
+    d->op_write = disk2_write;
+    Serial.printf("[disk] second disk: %s, %u KB%s%s\n", name, (unsigned)(size / 1024), base ? ", DiskCopy 4.2" : "",
+                  ro ? ", read-only" : "");
+    return nullptr;
+}
+
+void card_close_disk2()
+{
+    if (open_drive == 1 && disk_file) disk_file.close();
+    if (open_drive == 1) open_drive = -1;
+    d2.path = "";
+}
 
 const char *card_open_disk(disc_descr_t *d)
 {
@@ -346,6 +502,7 @@ const char *card_open_disk(disc_descr_t *d)
     disk_path = path;
     disk_ro = ro;
     disk_size = size;
+    open_drive = 0;
     d->size = size;
     d->read_only = ro;
     d->op_read = disk_read;

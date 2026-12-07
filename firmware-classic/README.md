@@ -135,7 +135,7 @@ With Wi-Fi up, the Mac running and album art loaded, about 25 KB of heap stays f
 4. The network, the address and `tinymac.local` for 10 seconds (a tap skips it).
 5. The Mac boots from the card, timed like a Plus booting from its 800K drive (`disk=fast` skips the waiting), into Now Playing.
 
-Hold the B button on the back for 3 seconds while it powers up to get back to the wizard, or use Network... in Now Playing's Touch menu.
+Press the B button briefly while the Mac runs for the second drive's disk list (`../docs/sd-card.md`, "A second disk"). Hold it for 3 seconds while it powers up to get back to the wizard, or use Network... in Now Playing's Touch menu.
 
 ## Settings
 

@@ -101,3 +101,4 @@ float backlight_level();
 int bridge_local_hour();  // -1 until the time is known
 // Keys for the Mac: the keyboard's own bytes, (key << 1) | 1, plus 0x80 to release.
 void classic_type_keys(const uint8_t *k, int n);
+void classic_open_picker();  // the second drive's disk picker (the B button)

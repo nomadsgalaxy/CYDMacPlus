@@ -180,7 +180,7 @@ static void feed_keys()
 // takes it offline and asks the driver to eject, which now goes through.
 void classic_card_pulled()
 {
-    disc_arm_eject();
+    disc_arm_eject(0);
     static const uint8_t cmd_shift_1[] = {MKC_Command << 1 | 1, MKC_Shift << 1 | 1, MKC_1 << 1 | 1,
                                           MKC_1 << 1 | 0x81, MKC_Shift << 1 | 0x81, MKC_Command << 1 | 0x81};
     type_keys(cmd_shift_1, sizeof(cmd_shift_1));
@@ -190,15 +190,80 @@ void classic_card_pulled()
 // "Please insert the disk" alert goes away).
 void classic_card_back()
 {
-    if (rom_has_vbl) disc_insert();
+    if (rom_has_vbl) disc_insert(0);
     else want_restart_mac = true;
 }
 
-// Called by umac when an armed eject went through (the card was pulled).
-extern "C" void umac_disc_ejected(void)
+// ---- the second drive
+//
+// The B button opens a list of /tinymac/disks/. A disk goes in at once if the
+// drive is empty; otherwise the board types Command-Shift-2 (the Mac's eject
+// key for the external drive), and the new disk goes in once the Mac has let
+// go of the old one, so nothing meant for one disk lands on the other.
+static volatile bool want_picker = false, want_disk2_restore = false;
+static bool disk2_full = false;
+static String disk2_next;  // goes in when the eject finishes ("" = just eject)
+
+void classic_open_picker() { want_picker = true; }
+
+static void disk2_insert(const String &name)  // the Mac is paused or ejecting
 {
-    Serial.println("[disk] the Mac ejected the disk");
-    if (card_disk_in()) disc_insert();  // the card was back before the Mac got round to ejecting
+    disc_descr_t d;
+    const char *why = card_open_disk2(name.c_str(), &d);
+    if (why) {
+        Serial.printf("[disk] %s: %s\n", name.c_str(), why);
+        return;
+    }
+    disc_set(1, &d);
+    disc_insert(1);
+    disk2_full = true;
+    prefs.putString("disk2", name);
+}
+
+static void disk2_pick()
+{
+    String name;
+    if (!wizard_disk_picker(tft, disk2_full, &name)) return;  // Cancel
+    if (name.length()) {
+        wizard_message(tft, "Checking the Disk", "Making a backup the first time...");
+        if (const char *why = card_check_disk2(name.c_str())) {
+            wizard_message(tft, "Can't Use That Disk", why);
+            delay(2500);
+            return;
+        }
+    }
+    if (disk2_full) {
+        static const uint8_t cmd_shift_2[] = {MKC_Command << 1 | 1, MKC_Shift << 1 | 1, MKC_2 << 1 | 1,
+                                              MKC_2 << 1 | 0x81, MKC_Shift << 1 | 0x81, MKC_Command << 1 | 0x81};
+        disk2_next = name;
+        disc_arm_eject(1);
+        type_keys(cmd_shift_2, sizeof(cmd_shift_2));
+    } else if (name.length()) {
+        disk2_insert(name);
+    }
+}
+
+static void disk2_restore()
+{
+    String name = prefs.getString("disk2", "");
+    if (name.length() && !disk2_full) disk2_insert(name);
+}
+
+// Called by umac when an eject went through: drive 0 when the card was
+// pulled, drive 1 whenever the Mac ejects the second disk.
+extern "C" void umac_disc_ejected(int drive)
+{
+    Serial.printf("[disk] the Mac ejected %s\n", drive ? "the second disk" : "the disk");
+    if (drive == 0) {
+        if (card_disk_in()) disc_insert(0);  // the card was back before the Mac got round to ejecting
+        return;
+    }
+    card_close_disk2();
+    disk2_full = false;
+    String next = disk2_next;
+    disk2_next = "";
+    if (next.length()) disk2_insert(next);  // already checked and backed up by the picker
+    else prefs.remove("disk2");              // ejected for good: don't put it back at the next boot
 }
 
 // ---------------------------------------------------------------- guest RAM
@@ -856,7 +921,7 @@ void wizard_service()
 static volatile bool want_fbdump = false;
 void classic_fbdump() { want_fbdump = true; }
 
-static volatile bool emu_paused = false;
+static volatile bool emu_paused = false, emu_parked = false;  // parked: core 1 is waiting at the top of loop()
 
 // The guest is paused while dumping, so the picture is one consistent frame.
 static void do_fbdump()
@@ -918,6 +983,8 @@ static void watch_app()
             healthy = true;
             Serial.println("[update] marked healthy");
         }
+        static bool restored = false;
+        if (!restored) restored = want_disk2_restore = true;  // the Mac is up: the second disk can go in
         Serial.printf("[mac] app \"%s\" at %u ms (%u ms after Mac power-on, guest time %u ms; disk read %u KB, "
                       "%u seeks, floppy wait %u ms)\n",
                       name, (unsigned)(millis() - boot_ms), (unsigned)(millis() - mac_start_ms),
@@ -943,9 +1010,25 @@ static void io_task(void *)
         uint32_t now = millis();
         if (want_calibrate) {  // the check first: Try Again there runs the 5-point calibration
             want_calibrate = false;
-            emu_paused = true;  // the Mac waits while the screen is the check's
+            classic_pause(true);  // the Mac waits while the screen is the check's
             wizard_touch_check(tft);
-            emu_paused = false;
+            classic_pause(false);
+            full_redraw = true;
+        }
+        // The B button, pressed briefly while the Mac runs: the disk picker.
+        static uint32_t boot_down = 0;
+        if (digitalRead(PIN_BOOT) == LOW) {
+            if (!boot_down) boot_down = now;
+        } else if (boot_down) {
+            if (now - boot_down > 50 && now - boot_down < 1500) want_picker = true;
+            boot_down = 0;
+        }
+        if (want_picker || want_disk2_restore) {
+            classic_pause(true);
+            if (want_picker) disk2_pick();
+            else disk2_restore();
+            want_picker = want_disk2_restore = false;
+            classic_pause(false);
             full_redraw = true;
         }
         if (want_fbdump) {
@@ -1226,7 +1309,11 @@ void loop()
     // umac_loop() runs UMAC_EXECLOOP_QUANTUM (5 ms) of guest time per call.
     static uint64_t next_vsync = 16667;
     static uint32_t last_1hz = millis();
-    while (emu_paused || mac_stopped) delay(1);
+    if (emu_paused || mac_stopped) {
+        emu_parked = true;
+        while (emu_paused || mac_stopped) delay(1);
+        emu_parked = false;
+    }
     if (want_restart_mac) {  // like inserting a floppy at the "?": the Mac starts from it
         want_restart_mac = false;
         umac_init(umac_ram_pages[0], (void *)load_rom(), fb, discs);
@@ -1282,5 +1369,5 @@ void classic_stop_mac_for_update()
 void classic_pause(bool p)
 {
     emu_paused = p;
-    if (p) delay(15);  // core 1 finishes its current slice
+    for (uint32_t t0 = millis(); p && !emu_parked && millis() - t0 < 1000;) delay(1);  // core 1 finishes its slice
 }

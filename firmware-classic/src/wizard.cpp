@@ -732,3 +732,68 @@ void wizard_touch_check(TFT_eSPI &t)
         touch_calibrate(t, 0);
     }
 }
+
+// A title and one line, for a moment.
+void wizard_message(TFT_eSPI &t, const char *title, const char *text)
+{
+    tft = &t;
+    window(title);
+    tft->setTextColor(TFT_BLACK, TFT_WHITE);
+    tft->drawCentreString(text, W / 2, 110, 2);
+}
+
+// The second drive's disks (/tinymac/disks/), Chooser style: tap one to put
+// it in. Eject takes the disk out (when there is one). Returns false on
+// Cancel; *name is "" for Eject.
+bool wizard_disk_picker(TFT_eSPI &t, bool full, String *name)
+{
+    tft = &t;
+    static String names[40];
+    int n = card_list_disks(names, 40);
+    Serial.printf("[disk] picker: %d disk images\n", n);
+    const int RH = 30, Y0 = 40, per = n > 5 ? 4 : 5;
+    const Button eject_b = {40, 200, 110, 36, "Eject"}, cancel_b = {170, 200, 110, 36, "Cancel"};
+    int page = 0;
+    for (;;) {
+        window("Second Disk");
+        tft->setTextColor(TFT_BLACK, TFT_WHITE);
+        tft->drawCentreString(n ? "Tap a disk to put it in the second drive" : "No disks in /tinymac/disks on the card",
+                              W / 2, 22, 2);
+        int rows = 0;
+        for (; rows < per && page * per + rows < n; rows++) {
+            int y = Y0 + rows * RH;
+            String s = names[page * per + rows];
+            while (tft->textWidth(s, 2) > W - 24) s.remove(s.length() - 1);
+            tft->drawString(s, 12, y + 7, 2);
+            tft->drawFastHLine(6, y + RH - 1, W - 12, TFT_BLACK);
+        }
+        if (n > 5) {
+            tft->drawString("More disks...", 12, Y0 + 4 * RH + 7, 2);
+            tft->drawFastHLine(6, Y0 + 5 * RH - 1, W - 12, TFT_BLACK);
+        }
+        tft->drawFastHLine(0, 194, W, TFT_BLACK);
+        if (full) button(eject_b);
+        button(cancel_b, !full);
+        int x, y;
+        if (!tap(&x, &y, 60000)) return false;  // left alone: back to the Mac
+        if (cancel_b.hit(x, y)) return false;
+        if (full && eject_b.hit(x, y)) {
+            *name = "";
+            return true;
+        }
+        int r = (y - Y0) / RH;
+        if (y < Y0 || r > 4) continue;
+        if (n > 5 && r == 4) {
+            page = (page + 1) * per < n ? page + 1 : 0;
+            continue;
+        }
+        if (r < rows) {
+            *name = names[page * per + r];
+            tft->fillRect(4, Y0 + r * RH, W - 8, RH - 1, TFT_BLACK);
+            tft->setTextColor(TFT_WHITE, TFT_BLACK);
+            tft->drawString(*name, 12, Y0 + r * RH + 7, 2);
+            delay(150);
+            return true;
+        }
+    }
+}
