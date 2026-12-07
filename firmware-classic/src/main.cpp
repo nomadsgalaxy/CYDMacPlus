@@ -119,7 +119,7 @@ static bool open_disk(uint32_t *size, bool *read_only)
 {
     sd_spi.begin(18, 19, 23, 5);
     if (!SD.begin(5, sd_spi, 20000000)) {
-        no_disk_hint = "No disk: put a card with tinymac.dsk in the slot and restart";
+        no_disk_hint = "No disk: put tinymac.dsk on a microSD card";
         Serial.println("[disk] no microSD card");
         return false;
     }
@@ -130,7 +130,7 @@ static bool open_disk(uint32_t *size, bool *read_only)
         *read_only = true;
     }
     if (!disk_file) {
-        no_disk_hint = "No disk: tinymac.dsk isn't on the card";
+        no_disk_hint = "No disk: no tinymac.dsk on the card";
         Serial.println("[disk] the card has no /tinymac.dsk");
         return false;
     }
