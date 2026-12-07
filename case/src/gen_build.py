@@ -20,14 +20,15 @@ low_col_z = t + 4.0 - 0.5
 btn_z = zs + 19.0                          # switch actuator centre height
 btn_x = {"Reset": -30.2, "Boot": -25.9}    # actuator centres
 sw_h = 2.5                                 # switch height above the PCB back, actuator included
-gap = 0.4                                  # plunger tip to actuator at rest
-sw_travel, stop_extra = 0.25, 0.35         # switch travel, extra travel before the pad bottoms out (stroke 1.0 = 5 layers)
+gap = 0.3                                  # plunger tip to actuator at rest, so the switch clicks after 0.55 mm
+pocket_d = 0.8                             # straight gap behind each pad (4 layers); then a 45-degree funnel, so the pad stops at 1.4 mm
 arm_len, arm_t, bore_d = 13.0, 1.0, 4.0     # hinge arm length and thickness (5 layers), stalk bore (0.5 mm round the 3 mm stalk). Sized for PETG too
 # Stylus silo, entered from the top at the back-left corner. Defaults fit a DS-style stylus; measure the real one.
 stylus_bore, stylus_depth = 5.0, 85.0     # bore diameter (0.5 mm over a 4.5 mm stylus: slides in PLA and PETG), depth below the cap seat
 stylus_d = 4.5                             # printed stylus diameter
 bump = 0.35                                # two short detent bumps under the seat stand this far in: 0.1 mm grip each side, no friction below them
 stylus_flat = 0.95                         # printed stylus: flat 0.95 below its axis, so it prints lying down (3.2 mm tall)
+knob_len = 5.0                             # the stylus's 6 mm knob sits flush in a 5 mm seat, with a deep finger scoop beside it
 silo_x, silo_y = -43.5, 80.0
 # microSD extension (UCTRONICS-style): 28 x 28 mm remote board behind the floppy slot. Hole size and
 # positions are estimates from the listing photo: measure the real board. u runs along the socket edge, v toward the FFC edge.
@@ -143,26 +144,41 @@ c("solid.extrude", sketch="PlinthSketch", distance=2.7, operation="join", target
 
 # Stylus silo: a horizontal tube in print (front face down), so its outside has a 45-degree keel down to the side wall
 # and the bore has a teardrop top pointing at the back, which is up in print.
-def silo_cut(p, body, cx, cy, z0, z1):
-    r = stylus_bore / 2
-    c("sketch.create", plane="XY", offset=round(z0, 3), name=f"{p}BoreSketch")
-    c("sketch.circle.center", center=[cx, cy], radius=round(r, 3))
+def tear(name, body, cx, cy, r, z0, h, cap=None):
+    """Cut a vertical hole that is horizontal in print: a circle with a 45-degree top pointing +Y (up in print),
+    flattened at `cap` above the centre when the point would come too close to the outside."""
     k = r * math.sqrt(0.5)
-    c("sketch.line", points=[[round(cx - k, 3), round(cy + k, 3)], [round(cx + k, 3), round(cy + k, 3)], [cx, round(cy + r * math.sqrt(2), 3)]], closed=True)
+    top = [[cx, round(cy + r * math.sqrt(2), 3)]] if cap is None else [[round(cx + 2 * k - cap, 3), round(cy + cap, 3)], [round(cx - 2 * k + cap, 3), round(cy + cap, 3)]]
+    c("sketch.create", plane="XY", offset=round(z0, 3), name=f"{name}Sketch")
+    c("sketch.circle.center", center=[cx, cy], radius=round(r, 3))
+    c("sketch.line", points=[[round(cx - k, 3), round(cy + k, 3)], [round(cx + k, 3), round(cy + k, 3)]] + top, closed=True)
     c("sketch.finish")
-    c("solid.extrude", sketch=f"{p}BoreSketch", distance=round(z1 - z0, 3), operation="cut", targets=[body], name=f"{p}Bore")
-    for sx, nm in ((-1, "L"), (1, "R")):          # detent bumps 2 mm long, 1.0 wide (5 layers in print), just under the seat
-        c("solid.box", length=0.6, width=1.0, height=2.0, center=[round(cx + sx * (r - bump + 0.3), 3), cy, round(z1 - 3 - 2.5, 3)],
+    c("solid.extrude", sketch=f"{name}Sketch", distance=round(h, 3), operation="cut", targets=[body], name=name)
+def silo_cut(p, body, cx, cy, z0, z1, zb):
+    r = stylus_bore / 2
+    tear(f"{p}Bore", body, cx, cy, r, z0, z1 - z0)
+    for sx, nm in ((-1, "L"), (1, "R")):          # detent bumps 2 mm long, 1.0 wide (5 layers in print), centred at zb
+        c("solid.box", length=0.6, width=1.0, height=2.0, center=[round(cx + sx * (r - bump + 0.3), 3), cy, round(zb, 3)],
           operation="join", targets=[body], name=f"{p}Bump{nm}")
+def silo_top(p, body, cx, cy, ztop):
+    """Seat for the knob, and a 6 mm-deep finger scoop on the +X side with 45-degree roofs (it's a tunnel in print)."""
+    tear(f"{p}Seat", body, cx, cy, 3.3, ztop - knob_len, knob_len + 1, cap=4.0)
+    c("sketch.create", plane="XY", offset=round(ztop - 6, 3), name=f"{p}ScoopSketch")
+    c("sketch.line", points=[[cx, round(cy - 3.5, 3)], [cx + 9, round(cy - 3.5, 3)], [cx + 9, round(cy + 0.5, 3)], [round(cx + 5.5, 3), cy + 4.0], [cx, cy + 4.0]], closed=True)
+    c("sketch.finish")
+    c("solid.extrude", sketch=f"{p}ScoopSketch", distance=7, operation="cut", targets=[body], name=f"{p}Scoop")
 def stylus(p, cx, cy, z_seat, length):
-    """Original stylus, printed lying on its flat: 6 mm cap seated flush in the counterbore, 4.5 mm body, cone,
+    """Original stylus, printed lying on its flat: a 6 mm knob seated flush in the counterbore, 4.5 mm body, cone,
     1.5 mm round tip. Everything is cut flat `stylus_flat` below the axis on the front (-Y) side. That flat is the bed,
     and it's shallow enough (under 0.7 x the tip radius) that nothing left below the axis overhangs past 45 degrees.
-    A 1.4 mm key tab on the cap drops into the silo's finger scoop, so the flat always faces the front and the two
-    detent bumps catch the round sides. The tab is also what you lift it out by."""
+    A 1.4 mm key tab on the knob drops into the silo's finger scoop, so the flat always faces the front and the two
+    detent bumps catch the round sides. A 0.8 mm groove round the knob, 2 mm down, takes a fingernail."""
     d = stylus_d
     z_tip = z_seat - length
-    c("solid.cylinder", diameter=6.0, height=2.0, base=[cx, cy, round(z_seat, 3)], axis="Z", operation="new", body_name=f"{p}Stylus", name=f"{p}StylusCap")
+    zt = z_seat + knob_len                          # knob: 6 mm, with a 0.6 mm-deep, 0.8 mm groove 2 mm under the top
+    c("solid.cylinder", diameter=6.0, height=round(knob_len - 2.8, 3), base=[cx, cy, round(z_seat, 3)], axis="Z", operation="new", body_name=f"{p}Stylus", name=f"{p}StylusCap")
+    c("solid.cylinder", diameter=4.8, height=0.8, base=[cx, cy, round(zt - 2.8, 3)], axis="Z", operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusGroove")
+    c("solid.cylinder", diameter=6.0, height=2.0, base=[cx, cy, round(zt - 2.0, 3)], axis="Z", operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusKnobTop")
     c("solid.cylinder", diameter=round(d, 3), height=round(length - 6, 3), base=[cx, cy, round(z_tip + 6, 3)], axis="Z", operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusBody")
     c("sketch.create", plane="XY", offset=round(z_tip + 6, 3), name=f"{p}StylusConeSketch")
     c("sketch.circle.center", center=[cx, cy], radius=round(d / 2, 3))
@@ -170,29 +186,25 @@ def stylus(p, cx, cy, z_seat, length):
     c("solid.extrude", sketch=f"{p}StylusConeSketch", distance=4.6, direction="negative", taper=f"-{round(math.degrees(math.atan((d / 2 - 1.5) / 4.6)), 3)} deg",
       operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusCone")
     c("solid.sphere", radius=1.5, center=[cx, cy, round(z_tip + 1.4, 3)], operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusTip")
-    c("solid.box", length=1.8, width=1.6, height=1.4, center=[cx + 3.5, round(cy - stylus_flat + 0.8, 3), round(z_seat + 1.3, 3)],
+    c("solid.box", length=1.8, width=1.6, height=1.4, center=[cx + 3.5, round(cy - stylus_flat + 0.8, 3), round(zt - 0.7, 3)],
       operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusTab")                 # r 2.6..4.4, 8 layers thick in print
-    c("solid.box", length=20, width=10, height=round(length + 6, 3), center=[cx, round(cy - stylus_flat - 5, 3), round(z_tip - 3 + (length + 6) / 2, 3)],
+    c("solid.box", length=20, width=10, height=round(length + knob_len + 6, 3), center=[cx, round(cy - stylus_flat - 5, 3), round(z_tip - 3 + (length + knob_len + 6) / 2, 3)],
       operation="cut", targets=[f"{p}Stylus"], name=f"{p}StylusFlat")
 z_top = rear_top(silo_y)                          # top surface above the silo
-z_seat = z_top - 2.0                              # cap seat (counterbore floor)
-z_bot = z_seat - stylus_depth
+z_seat = z_top - knob_len                         # knob seat (counterbore floor)
+z_bot = z_top - 2.0 - stylus_depth
 c("sketch.create", plane="XY", offset=round(z_bot - 1.2, 3), name="SiloSketch")
 c("sketch.line", points=[[-47.6, silo_y - 10], [round(silo_x + 3.85, 3), round(silo_y - 10 + (silo_x + 3.85 + 47.6), 3)], [round(silo_x + 3.85, 3), silo_y + 5], [-47.6, silo_y + 5]], closed=True)   # 1.35 wall
 c("sketch.finish")
 c("solid.extrude", sketch="SiloSketch", distance=round(z_top - 1 - (z_bot - 1.2), 3), operation="join", targets=["Housing"], name="Silo")
-# The finger notch runs past the tube, so the tube's top 5 mm is widened (same 45-degree keel, started lower) to
-# keep at least 0.9 mm of wall round the notch. It sits well above the button guide block.
-c("sketch.create", plane="XY", offset=round(z_top - 6, 3), name="SiloHeadSketch")
-c("sketch.line", points=[[-47.6, silo_y - 13], [round(silo_x + 6.4, 3), round(silo_y - 13 + (silo_x + 6.4 + 47.6), 3)], [round(silo_x + 6.4, 3), silo_y + 5], [-47.6, silo_y + 5]], closed=True)
+# The finger scoop runs past the tube, so the tube's top 7 mm is widened (same 45-degree keel, started lower) to
+# keep at least 1 mm of wall round the scoop. It sits well above the button guide block.
+c("sketch.create", plane="XY", offset=round(z_top - 8, 3), name="SiloHeadSketch")
+c("sketch.line", points=[[-47.6, silo_y - 18], [round(silo_x + 10, 3), round(silo_y - 18 + (silo_x + 10 + 47.6), 3)], [round(silo_x + 10, 3), silo_y + 5], [-47.6, silo_y + 5]], closed=True)
 c("sketch.finish")
-c("solid.extrude", sketch="SiloHeadSketch", distance=5, operation="join", targets=["Housing"], name="SiloHead")
-silo_cut("Silo", "Housing", silo_x, silo_y, z_bot, z_top + 1)
-c("solid.cylinder", diameter=6.6, height=3.0, base=[silo_x, silo_y, round(z_seat, 3)], axis="Z", operation="cut", targets=["Housing"], name="SiloSeat")
-def silo_notch(body, cx, cy, ztop, name):
-    # finger scoop: 3 mm deep, so a fingernail gets under the stylus's tab (1.6 mm below it) and lifts it out
-    c("solid.box", length=5.5, width=4, height=4.4, center=[cx + 2.75, cy, round(ztop - 0.8, 3)], operation="cut", targets=[body], name=name)
-silo_notch("Housing", silo_x, silo_y, z_top, "SiloFingerNotch")
+c("solid.extrude", sketch="SiloHeadSketch", distance=7, operation="join", targets=["Housing"], name="SiloHead")
+silo_cut("Silo", "Housing", silo_x, silo_y, z_bot, z_top + 1, z_seat - 2.5)
+silo_top("Silo", "Housing", silo_x, silo_y, z_top)
 
 # microSD remote board behind the floppy slot: it slides in from behind along two C-rails that grow from the
 # front plate, socket mouth into a pocket in the plate, and two small domes on the shelf click into its holes.
@@ -301,22 +313,34 @@ c("solid.box", length=18, width=round(panel_front + 0.4 - pillar_end, 3), height
 def buttons(p, panel, dx, y_back, y_end, tip_y):
     """Print-in-place RESET/BOOT: a pad cut free in the panel on a 13 mm living-hinge arm, with a 3 mm stalk that
     runs up the guide block (0.5 mm radial clearance) to the switch. All one body with the panel, printed at rest.
-    The pad bottoms out on the bridged ceiling of a gap behind it after gap + travel + stop_extra."""
+    Behind each pad is a `pocket_d` gap, then a 45-degree funnel down to the bore, so nothing over a pad is a bridge
+    (a flat ceiling 1 mm over the pads sagged onto them in PETG). The pad's rim stops on the funnel at pocket_d + 0.6."""
     y_front = y_back - 2.4
-    stroke = gap + sw_travel + stop_extra
-    for nm, rnd, off in (("Reset", True, -1.2), ("Boot", False, 0.95)):   # round = RESET, square = BOOT
-        xs = btn_x[nm] + dx
-        xp = xs + off                              # pad centre, offset so the two pads fit side by side
-        half = 3.0 if rnd else 2.75
-        z_root = btn_z + half + arm_len            # arm root, above the pad
-        cut_y0, cut_len = round(y_front - stroke, 3), round(y_back + 1 - (y_front - stroke), 3)
-        # free the pad and arm (0.6 mm slot), with a stroke-deep gap behind them in the guide block
+    y_p = round(y_front - pocket_d, 3)              # where the funnel starts
+    pads = [(nm, rnd, btn_x[nm] + dx, btn_x[nm] + dx + off, 3.0 if rnd else 2.75) for nm, rnd, off in (("Reset", True, -1.2), ("Boot", False, 0.95))]
+    # every cut first, so no cut can trim a stalk or pad
+    for nm, rnd, xs, xp, half in pads:              # round = RESET, square = BOOT; pads offset so they fit side by side
+        z_root = btn_z + half + arm_len
+        sh = half + 0.6                             # slot half-size: 0.6 mm round the pad
         if rnd:
-            c("solid.cylinder", diameter=2 * half + 1.2, height=cut_len, base=[xp, cut_y0, btn_z], axis="Y", operation="cut", targets=[panel], name=f"{p}{nm}Slot")
+            c("solid.cylinder", diameter=2 * sh, height=round(y_back + 1 - y_p, 3), base=[xp, y_p, btn_z], axis="Y", operation="cut", targets=[panel], name=f"{p}{nm}Slot")
         else:
-            c("solid.box", length=2 * half + 1.2, width=cut_len, height=2 * half + 1.2, center=[xp, round(cut_y0 + cut_len / 2, 3), btn_z], operation="cut", targets=[panel], name=f"{p}{nm}Slot")
-        c("solid.box", length=4.35, width=cut_len, height=round(z_root - btn_z, 3), center=[xp, round(cut_y0 + cut_len / 2, 3), round((btn_z + z_root) / 2, 3)], operation="cut", targets=[panel], name=f"{p}{nm}ArmSlot")
-        c("solid.cylinder", diameter=bore_d, height=round(cut_y0 - y_end + 1, 3), base=[xs, round(y_end - 1, 3), btn_z], axis="Y", operation="cut", targets=[panel], name=f"{p}{nm}Bore")
+            c("solid.box", length=2 * sh, width=round(y_back + 1 - y_p, 3), height=2 * sh, center=[xp, round((y_back + 1 + y_p) / 2, 3), btn_z], operation="cut", targets=[panel], name=f"{p}{nm}Slot")
+        c("sketch.create", plane="XZ", offset=y_p, name=f"{p}{nm}FunnelSketch")     # sketch v is -Z
+        if rnd:
+            c("sketch.circle.center", center=[xp, round(-btn_z, 3)], radius=sh)
+        else:
+            c("sketch.line", points=[[round(xp - sh, 3), round(-btn_z - sh, 3)], [round(xp + sh, 3), round(-btn_z - sh, 3)], [round(xp + sh, 3), round(-btn_z + sh, 3)], [round(xp - sh, 3), round(-btn_z + sh, 3)]], closed=True)
+        c("sketch.finish")
+        c("solid.extrude", sketch=f"{p}{nm}FunnelSketch", distance=1.6, direction="negative", taper="-45 deg", operation="cut", targets=[panel], name=f"{p}{nm}Funnel")
+        c("solid.box", length=4.35, width=3.4, height=round(z_root - btn_z, 3), center=[xp, round(y_front + 1.7, 3), round((btn_z + z_root) / 2, 3)], operation="cut", targets=[panel], name=f"{p}{nm}ArmSlot")   # panel only: 1.4 mm over the arm
+        c("solid.cylinder", diameter=bore_d, height=round(y_p - y_end + 1, 3), base=[xs, round(y_end - 1, 3), btn_z], axis="Y", operation="cut", targets=[panel], name=f"{p}{nm}Bore")
+    # The stalks are 4.3 mm apart, so the wall between two bores would be thinner than two lines: one slot holds both.
+    xa, xb = pads[0][2], pads[1][2]
+    c("solid.box", length=round(xb - xa, 3), width=round(y_p - 0.2 - y_end + 2, 3), height=round(bore_d - 0.1, 3), center=[round((xa + xb) / 2, 3), round((y_p - 0.2 + y_end - 2) / 2, 3), btn_z],   # kept off the bores' faces and tangents (kernel)
+      operation="cut", targets=[panel], name=f"{p}BoreWeb")
+    for nm, rnd, xs, xp, half in pads:
+        z_root = btn_z + half + arm_len
         # the pad (full panel thickness), the 1.0 mm (5-layer) x 3.15 mm (7-line) arm on the outside face, and the stalk
         if rnd:
             c("solid.cylinder", diameter=2 * half, height=2.4, base=[xp, round(y_front, 3), btn_z], axis="Y", operation="join", targets=[panel], name=f"{p}{nm}Pad")
@@ -329,10 +353,6 @@ def buttons(p, panel, dx, y_back, y_end, tip_y):
         c("sketch.text", text=nm[0], at=[round(-(xp + (-1 if rnd else 1) * (half + 2.6)), 3), round(btn_z - 1.4, 3)], height=2.8, font="Liberation Sans Bold", align="center")   # bold: 0.59 mm strokes
         c("sketch.finish")
         c("solid.extrude", sketch=f"{p}{nm}LabelSketch", distance=0.6, direction="negative", operation="cut", targets=[panel], name=f"{p}{nm}Label")
-    # The stalks are 4.3 mm apart, so the wall between two bores would be thinner than two lines: one slot holds both.
-    xa, xb = btn_x["Reset"] + dx, btn_x["Boot"] + dx
-    c("solid.box", length=round(xb - xa, 3), width=round(y_front - stroke - y_end + 1, 3), height=bore_d, center=[round((xa + xb) / 2, 3), round((y_front - stroke + y_end - 1) / 2, 3), btn_z],
-      operation="cut", targets=[panel], name=f"{p}BoreWeb")
 buttons("", "BackPanel", 0, panel_back, pillar_end, pcb_y + 1.5 + sw_h + gap)
 
 # Dark screen mask between the well and the LCD, located on the bosses
@@ -372,15 +392,14 @@ c("solid.box", length=24, width=2.4, height=round(arm_len + 14, 3), center=[TX -
 c("solid.box", length=18, width=4.4, height=10, center=[TX - 28.5, panel_front + 0.4 - 2.2, btn_z], operation="join", targets=["ButtonTest"], name="ButtonTestGuide")
 buttons("Bt", "ButtonTest", TX, panel_back, panel_front + 0.4 - 4.4, panel_front + 0.4 - 4.4 - 2)
 
-stylus("", silo_x, silo_y, z_seat, stylus_depth - 1)
+stylus("", silo_x, silo_y, z_seat, round(z_seat - z_bot - 1, 3))
 
 # Silo test: 15 mm of the same bore (seat, scoop, detent bumps) in a block printed the same way as the housing, and a short stylus
 SX = 330
-c("solid.box", length=13.5, width=16, height=15, center=[SX + silo_x + 0.75, silo_y, 105], operation="new", body_name="CouponSilo", name="CouponSiloBlock")
-silo_cut("CpSilo", "CouponSilo", SX + silo_x, silo_y, 95, 115)
-c("solid.cylinder", diameter=6.6, height=3.0, base=[SX + silo_x, silo_y, 110.5], axis="Z", operation="cut", targets=["CouponSilo"], name="CpSiloSeat")
-silo_notch("CouponSilo", SX + silo_x, silo_y, 112.5, "CpSiloNotch")
-stylus("Cp", SX + silo_x, silo_y + 30, 110.5, 22)
+c("solid.box", length=16, width=16, height=15, center=[SX + silo_x + 2, silo_y, 105], operation="new", body_name="CouponSilo", name="CouponSiloBlock")
+silo_cut("CpSilo", "CouponSilo", SX + silo_x, silo_y, 95, 115, 112.5 - knob_len - 2.5)
+silo_top("CpSilo", "CouponSilo", SX + silo_x, silo_y, 112.5)
+stylus("Cp", SX + silo_x, silo_y + 30, 112.5 - knob_len, 22)
 
 # microSD test: a scrap of front plate with the slot, mouth, board pocket, shelf and pins, two clips and a dummy card
 DX = 420
