@@ -4,7 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef TINYMAC_FW_VERSION  // release builds pass the tag in
 #define TINYMAC_FW_VERSION "1.0.0"
+#endif
 #define SCREEN_W 320
 #define SCREEN_H 240
 #define ART_SIZE 120
