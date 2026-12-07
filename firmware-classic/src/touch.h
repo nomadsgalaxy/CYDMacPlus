@@ -3,14 +3,7 @@
 #pragma once
 #include <Arduino.h>
 #include <TFT_eSPI.h>
-
-// screen x = a*rx + b*ry + c, screen y = d*rx + e*ry + f (rx, ry: raw 12-bit)
-struct TouchCal {
-    float a, b, c, d, e, f;
-};
-
-// Pressure hysteresis: a touch starts above Z_DOWN and lasts until Z_UP.
-static const int TOUCH_Z_DOWN = 400, TOUCH_Z_UP = 250;
+#include "touch_math.h"
 
 extern TouchCal touch_cal;
 // Edge buffer: the touch area inset by this many px on each side is stretched

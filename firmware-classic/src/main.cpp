@@ -395,7 +395,7 @@ struct Injected {
 static QueueHandle_t inject_q;
 static volatile bool inject_active = false;
 static bool inject_down = false;
-static int inject_x = 0, inject_y = 0, inject_held = 0;
+static int inject_x = 0, inject_y = 0, inject_held = 4;
 
 void classic_inject_touch(int x, int y, bool down)
 {
@@ -410,7 +410,7 @@ void classic_inject_touch(int x, int y, bool down)
 static bool inject_step()
 {
     Injected e;
-    if (!(inject_down && inject_held < 4) && xQueuePeek(inject_q, &e, 0) == pdTRUE) {
+    if (inject_held >= 4 && xQueuePeek(inject_q, &e, 0) == pdTRUE) {  // each press and lift lasts 4 readings at least
         xQueueReceive(inject_q, &e, 0);
         inject_x = e.x, inject_y = e.y, inject_down = e.down, inject_held = 0;
     }
@@ -548,6 +548,19 @@ static void contact_end()
         last_up_ms = millis();
         Serial.printf("[touch] trackpad click at guest %d,%d\n", cursor_x, cursor_y);
     }
+}
+
+int classic_touch_z(int *sx, int *sy, bool *ok)
+{
+    *ok = true;
+    if (inject_active) {
+        bool down = inject_step();
+        *sx = inject_x, *sy = inject_y;
+        return down ? 2000 : 0;
+    }
+    int rx, ry, z = touch_read(&rx, &ry);
+    if (z) *ok = touch_map(rx, ry, sx, sy);
+    return z;
 }
 
 bool classic_touch_sample(int *sx, int *sy)
@@ -877,9 +890,11 @@ static void io_task(void *)
         }
         touch_task_step();
         uint32_t now = millis();
-        if (want_calibrate) {
+        if (want_calibrate) {  // the check first: Try Again there runs the 5-point calibration
             want_calibrate = false;
-            touch_calibrate(tft, 30000);
+            emu_paused = true;  // the Mac waits while the screen is the check's
+            wizard_touch_check(tft);
+            emu_paused = false;
             full_redraw = true;
         }
         if (want_fbdump) {
@@ -1097,7 +1112,8 @@ void setup()
         boot_held = millis() - t0 >= 3000;
         tft.fillScreen(TFT_BLACK);
     }
-    // A finger held on the screen at power-up (or no calibration yet): calibrate.
+    // A finger held on the screen at power-up: calibrate. Either way, until a
+    // calibration has been confirmed, the touch check comes up.
     bool held = false;
     int rx, ry;
     if (touch_read(&rx, &ry) > TOUCH_Z_DOWN) {
@@ -1108,7 +1124,8 @@ void setup()
         held = millis() - t0 >= 1500;
         tft.fillScreen(TFT_BLACK);
     }
-    if (held || !have_cal) touch_calibrate(tft, have_cal ? 0 : 45000);
+    if (held) touch_calibrate(tft, 0);
+    if (held || !have_cal) wizard_touch_check(tft);  // first boot: check the default calibration
     tft.fillScreen(TFT_BLACK);
 
     // Wi-Fi before the Mac: the wizard has the whole heap to itself, and the

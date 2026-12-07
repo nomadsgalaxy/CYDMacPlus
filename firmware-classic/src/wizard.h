@@ -8,4 +8,5 @@ void wizard_show_address();            // the 10-second "Connected" screen
 bool wizard_join_saved(TFT_eSPI &tft); // boot with a saved network: join it (up to 60 s)
 bool wizard_keypad(const char *title, String &text, bool secret, const char *ok_label, const char *cancel_label);
 void wizard_service();
+void wizard_touch_check(TFT_eSPI &tft);  // first boot: does the touch calibration look right?
 void wizard_window(TFT_eSPI &tft, const char *title);  // a classic window with the logo in its title bar                 // test hooks while a wizard screen waits (panel dumps)
