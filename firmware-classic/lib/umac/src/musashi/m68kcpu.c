@@ -1029,6 +1029,9 @@ int M68K_FAST_FUNC(m68k_execute)(int num_cycles)
 #if M68K_DYNAMIC_INSTR_TABLES
 			instruction_jump_table[REG_IR]();
 #else
+#ifdef TINYMAC_PROFILE_OPS  /* which handlers run most: picks the ones kept in IRAM */
+			{ extern uint32_t m68k_op_count[]; m68k_op_count[m68ki_static_instruction_index[REG_IR]]++; }
+#endif
 			m68ki_static_instruction_handlers[m68ki_static_instruction_index[REG_IR]]();
 #endif
 			USE_CYCLES(CYC_INSTRUCTION(REG_IR));

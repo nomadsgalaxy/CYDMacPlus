@@ -557,7 +557,15 @@ static void handle_line(char *line, size_t len)
     else if (!strcmp(type, "_mb")) mailbox_debug(doc["cmd"] | 0, doc["arg"] | -1);
     else if (!strcmp(type, "_touchraw")) classic_touch_raw(doc["on"] | false);
     else if (!strcmp(type, "_calibrate")) classic_request_calibration();
-    else if (!strcmp(type, "_picker")) classic_open_picker();  // test hook: the B button's disk picker
+    else if (!strcmp(type, "_picker")) classic_open_picker();
+#ifdef TINYMAC_PROFILE_OPS
+    else if (!strcmp(type, "_ops")) {  // profile build: how often each opcode handler ran
+        extern uint32_t m68k_op_count[];
+        for (int i = 0; i < 2000; i++)
+            if (m68k_op_count[i]) Serial.printf("OP %d %u\n", i, (unsigned)m68k_op_count[i]);
+        Serial.println("OPEND");
+    }
+#endif  // test hook: the B button's disk picker
     else if (!strcmp(type, "_touchmode")) {
         classic_set_touch_mode(doc["mode"] | classic_touch_mode(), doc["offset"] | classic_touch_offset());
         if (doc["edge"].is<int>()) touch_set_edge(doc["edge"]);

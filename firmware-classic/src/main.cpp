@@ -25,6 +25,9 @@
 #include "tinymac_update.h"
 #include "card.h"
 #include "paging.h"
+#ifdef TINYMAC_PROFILE_OPS
+extern "C" { uint32_t m68k_op_count[2000]; }
+#endif
 
 // The 68000 runs in loop(); it needs little stack, and the heap needs the 2 KB.
 SET_LOOP_TASK_STACK_SIZE(6 * 1024);
@@ -298,7 +301,9 @@ static bool alloc_guest_ram()
     const uint32_t fb_first = FB_START >> RAM_PAGE_SHIFT, fb_pages = FB_PAGES;
     for (uint32_t i = 0; i < fb_pages; i++) umac_ram_pages[fb_first + i] = fb + (i << RAM_PAGE_SHIFT);
     // ram_cache=N (KB): the Mac's RAM on the card's scratch partition, N KB of it in SRAM.
-    int cache_kb = config_get("ram_cache").toInt();
+    // With Bluetooth on, 32 KB unless set: the BLE stack needs the RAM (docs/flash-and-ram.md).
+    bool bt = config_get("bt_keyboard") == "on";
+    int cache_kb = config_get("ram_cache").length() ? config_get("ram_cache").toInt() : bt ? 32 : 0;
     if (cache_kb > 0 && cache_kb < UMAC_MEMSIZE && paging_begin(cache_kb, 8, fb_first, HEAP_RESERVE)) return true;
 
     uint32_t page = 0;
@@ -1324,6 +1329,9 @@ void setup()
     mouse_q = xQueueCreate(64, sizeof(MouseEv));
     // The core-0 task exists before guest RAM is carved out, so its stack is
     // already accounted for.
+#ifdef TINYMAC_BT
+    if (config_get("bt_keyboard") == "on") bt_begin();  // before guest RAM: the BLE stack takes what it needs first
+#endif
     if (!alloc_guest_ram()) halt("not enough RAM for the guest (see serial log)");
     Serial.printf("[classic] guest RAM %u KB in %u chunks + %u B framebuffer; heap left: free %u largest %u\n",
                   (unsigned)UMAC_MEMSIZE, (unsigned)ram_chunks, (unsigned)FB_SIZE,

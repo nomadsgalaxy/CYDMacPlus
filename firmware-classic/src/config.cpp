@@ -34,8 +34,13 @@ static const Key KEYS[] = {
     {"lat", "net", "lat", NUMBER, "-90|90", "latitude for the weather", ""},
     {"lon", "net", "lon", NUMBER, "-180|180", "longitude for the weather", ""},
     {"units", "net", "units", CHOICE, "f|c", "temperature units", "f"},
+#ifdef TINYMAC_BT
+    {"bt_keyboard", "tmclassic", "bt", CHOICE, "on|off",
+     "the Bluetooth keyboard and mouse (the -bt firmware only; also makes ram_cache 32 unless it's set)", "on"},
+#endif
     {"ram_cache", "tmclassic", "rcache", NUMBER, "0|128",
-     "KB of the Mac's RAM kept in SRAM, the rest paged to the card's scratch partition (0: all in SRAM)", "0"},
+     "KB of the Mac's RAM kept in SRAM, the rest paged to the card's scratch partition (0: all in SRAM; "
+     "unset: 0, or 32 with bt_keyboard=on)", ""},
     {"disk", "tmclassic", "disk", CHOICE, "real|fast", "floppy timing: like a real 800K drive, or no waiting", "real"},
     {"brightness_mode", "disp", "bmode", CHOICE, "host|auto|fixed",
      "host: follow the host's display (default); auto: the light sensor; fixed: brightness", "host"},
