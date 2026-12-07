@@ -91,13 +91,19 @@ plate("coupon.3mf", [("Coupon hook", [("Coupon hook", "coupon-hook.stl", 1)], BA
                      ("Coupon SD mount", [("Coupon SD mount", "coupon-sd.stl", 1)], FRONT_DOWN, (60, 170)),
                      ("Coupon SD clip back", [("Coupon SD clip back", "coupon-sd-clip-back.stl", 1)], X_UP, (100, 170)),
                      ("Coupon SD clip side", [("Coupon SD clip side", "coupon-sd-clip-side.stl", 1)], FRONT_DOWN, (115, 170)),
-                     ("Coupon SD dummy card", [("Coupon SD dummy card", "coupon-sd-card.stl", 1)], FLAT, (135, 170))])
+                     ("Coupon SD dummy card", [("Coupon SD dummy card", "coupon-sd-card.stl", 1)], FLAT, (135, 170)),
+                     ("Coupon boss", [("Coupon boss", "coupon-boss.stl", 1)], FRONT_DOWN, (160, 170)),
+                     ("Coupon board cap", [("Coupon board cap", "coupon-cap.stl", 1)], FRONT_DOWN, (180, 170))])
+# Board-retention test on its own: one boss + pin standing up exactly as in the housing, and one cap printed flat
+plate("board-retention-test.3mf", [("Boss and pin", [("Boss and pin", "coupon-boss.stl", 1)], FRONT_DOWN, (115, 100)),
+                                   ("Board cap", [("Board cap", "coupon-cap.stl", 1)], FRONT_DOWN, (135, 100))])
 # RESET/BOOT plungers stand head-down so they print along their axis; clips print flat
 plate("buttons.3mf", [("Plunger RESET", [("Plunger RESET", "plunger-reset.stl", 1)], BACK_DOWN, (110, 100)),
                       ("Plunger BOOT", [("Plunger BOOT", "plunger-boot.stl", 1)], BACK_DOWN, (125, 100)),
                       ("Clip RESET", [("Clip RESET", "clip-reset.stl", 1)], FRONT_DOWN, (145, 100)),
                       ("Clip BOOT", [("Clip BOOT", "clip-boot.stl", 1)], FRONT_DOWN, (160, 100)),
                       ("SD clip back", [("SD clip back", "sd-clip-back.stl", 1)], X_UP, (110, 130)),
-                      ("SD clip side", [("SD clip side", "sd-clip-side.stl", 1)], FRONT_DOWN, (130, 130))])
+                      ("SD clip side", [("SD clip side", "sd-clip-side.stl", 1)], FRONT_DOWN, (130, 130)),
+                      ("Board caps", [("Board caps", "board-caps.stl", 1)], FRONT_DOWN, (125, 160))])
 # Stylus, standing cap-down so it prints along its length
 plate("stylus.3mf", [("Stylus", [("Stylus", "stylus.stl", 1)], CAP_DOWN, (125, 100))])

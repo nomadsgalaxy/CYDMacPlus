@@ -89,23 +89,10 @@ c("solid.extrude", sketch="BadgeSketch", distance=1.1, operation="cut", targets=
 
 # Board ledges (USB-C revision spacing) with locating pins into the PCB's 3.2 mm corner holes
 c("solid.cylinder", radius=3.0, height="pcb_y - t", base=[bc - hx, "t", f"zs - {hz}"], axis="Y", operation="join", name="BoardBoss")
-c("solid.cylinder", diameter=2.8, height=1.3, base=[bc - hx, "pcb_y - 0.1", f"zs - {hz}"], axis="Y", operation="join", name="BoardPin")
+cap_t = 2.0                                  # board caps: push-on disks over the pins, behind the PCB
+c("solid.cylinder", diameter=2.8, height=round(1.6 + cap_t, 3), base=[bc - hx, "pcb_y - 0.1", f"zs - {hz}"], axis="Y", operation="join", name="BoardPin")
 c("solid.pattern.rectangular", features=["BoardBoss", "BoardPin"], dir1=[1, 0, 0], count1=2, spacing1=2 * hx, dir2=[0, 0, 1], count2=2, spacing2=2 * hz, name="BoardBosses")
 
-# Board clips: flex arms that grow from the well's back wall and hook over the PCB's back face
-pcb_back = pcb_y + 1.5
-def clip(name, edge_x, inward, zc, w):
-    o = edge_x - inward * 0.2              # arm inner face, 0.2 mm off the board edge
-    pts = [[o - inward * 1.0, 2], [o, 2], [o, pcb_back + 0.1], [o + inward * 0.7, pcb_back + 0.1],
-           [o + inward * 0.7, pcb_back + 0.4], [o, pcb_back + 1.1], [o - inward * 1.0, pcb_back + 1.1]]
-    c("sketch.create", plane="XY", offset=round(zc - w / 2, 3), name=name + "Sketch")
-    c("sketch.line", points=[[round(x, 3), round(y, 3)] for x, y in pts], closed=True)
-    c("sketch.finish")
-    c("solid.extrude", sketch=name + "Sketch", distance=w, operation="join", targets=["Housing"], name=name)
-left_edge, right_edge = bc - 43, bc + 43
-clip("ClipAntennaUp", left_edge, +1, zs + 14, 4)
-clip("ClipAntennaDown", left_edge, +1, zs - 14, 4)
-clip("ClipPorts", right_edge, -1, zs + 15.7, 3)
 c("solid.extrude", sketch="WellSketch", distance="wd + 1", direction="negative", taper="45 deg", operation="cut", targets=["Housing"], name="WellTrim")
 
 # Flat USB-C ribbon (5.6 x 0.6 mm): a short lipped channel on the right wall, straight back from the plug
@@ -346,8 +333,6 @@ c("solid.box", length=88.5, width=0.8, height=59, center=[2.75, mz0 + 0.4, "zs"]
 c("solid.box", length="aa_w + 2", width=2, height="aa_h + 2", center=[0, mz0 + 0.4, "zs"], operation="cut", targets=["ScreenMask"], name="MaskWindow")
 c("solid.cylinder", radius=3.2, height=2, base=[bc - hx, mz0 - 0.6, f"zs - {hz}"], axis="Y", operation="cut", targets=["ScreenMask"], name="MaskBossHole")
 c("solid.pattern.rectangular", features=["MaskBossHole"], dir1=[1, 0, 0], count1=2, spacing1=2 * hx, dir2=[0, 0, 1], count2=2, spacing2=2 * hz, name="MaskBossHoles")
-for nm, xc, zc, h in [("Up", left_edge - 0.7, zs + 14, 4.4), ("Down", left_edge - 0.7, zs - 14, 4.4), ("Ports", right_edge + 0.85, zs + 15.7, 3.4)]:
-    c("solid.box", length=1.9, width=2, height=h, center=[round(xc, 3), mz0 + 0.4, round(zc, 3)], operation="cut", targets=["ScreenMask"], name=f"MaskClipNotch{nm}")
 
 # Badge accent body: the same outline, filling the 0.6 mm pocket
 c("solid.extrude", sketch="BadgeSketch", distance=0.6, operation="new", touching="one_body", body_name="BadgeAccent", name="BadgeAccentFill")
@@ -394,6 +379,24 @@ for i, (u, v) in enumerate(sd_holes):
 sd_clip("CpSdClipBack", DX + sd_x0 + 9.5, sd_y0 + sd_board + 2.2, sd_stack_mid, False)
 sd_clip("CpSdClipSide", DX + sd_x0 + sd_board + 1.0, sd_y0 + 14, sd_stack_mid, True)
 c("solid.box", length=11, width=15, height=0.8, center=[DX + sd_x, -25, sd_card_z], operation="new", body_name="CouponSdCard", name="CouponSdCard")
+
+# Board caps: the board is held by its four corner pins, which stand 2 mm proud of the PCB back. Each cap is a
+# 6.5 mm disk with a 3.0 mm hole and three 0.15 mm crush ribs (0.1 mm grip on the 2.8 mm pin). Printed flat.
+def board_cap(name, x, y0, z):
+    c("solid.cylinder", diameter=6.5, height=cap_t, base=[x, round(y0, 3), z], axis="Y", operation="new", body_name=name, name=name + "Disk")
+    c("solid.cylinder", diameter=3.0, height=cap_t + 1, base=[x, round(y0 - 0.5, 3), z], axis="Y", operation="cut", targets=[name], name=name + "Hole")
+    for i in range(3):
+        a_ = math.radians(90 + 120 * i)
+        c("solid.cylinder", diameter=0.6, height=cap_t, base=[round(x + 1.65 * math.cos(a_), 3), round(y0, 3), round(z + 1.65 * math.sin(a_), 3)], axis="Y",
+          operation="join", targets=[name], name=f"{name}Rib{i}")
+for i, (sx, sz) in enumerate([(-1, -1), (1, -1), (-1, 1), (1, 1)]):
+    board_cap(f"BoardCap{i + 1}", round(bc + sx * hx, 3), pcb_y + 1.5, round(zs + sz * hz, 3))
+# Board-retention test, in the housing's print orientation (front face down, so the pin stands upright like in the housing)
+RX = 520
+c("solid.box", length=12, width=2.0, height=12, center=[RX, 1.0, zs], operation="new", body_name="CouponBoss", name="CouponBossBase")
+c("solid.cylinder", radius=3.0, height="pcb_y - t", base=[RX, "t", "zs"], axis="Y", operation="join", targets=["CouponBoss"], name="CouponBossColumn")
+c("solid.cylinder", diameter=2.8, height=round(1.6 + cap_t, 3), base=[RX, "pcb_y - 0.1", "zs"], axis="Y", operation="join", targets=["CouponBoss"], name="CouponBossPin")
+board_cap("CouponCap", RX + 10, pcb_y + 1.5, zs)
 
 json.dump({"commands": C}, open(sys.argv[1], "w"), indent=1)
 print(f"phw={phw} JX={JX} JZ={JZ} rear_y={rear_y:.2f} zs={zs:.3f} pcb_y={pcb_y} panel y {panel_front:.2f}..{panel_back:.2f} top {ptop:.3f} btn_z={btn_z:.3f} steps={len(C)}")
