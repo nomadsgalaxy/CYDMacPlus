@@ -1,0 +1,5 @@
+# Tiny Mac (ESP32-2432S028R, CH340 USB serial, 1a86:7523).
+# /dev/tinymac points at it, the logged-in user can open it without being in
+# uucp/dialout, and ModemManager leaves it alone (its probing resets the board).
+# Any CH340 matches; there's no serial number to tell them apart.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="tinymac", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"

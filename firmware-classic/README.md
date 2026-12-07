@@ -1,0 +1,194 @@
+# Tiny Mac Classic
+
+This is the Tiny Mac running real classic Mac OS: a Mac Plus emulator (umac with the Musashi 68000 core) on the ESP32-2432S028R, booting System 3.2 from a microSD card, with touch as the mouse. It starts in Now Playing, a real Mac application that shows what's playing on your Mac, the album art, the weather and the time, and the Finder is one tap away. It's a separate firmware from `../firmware`, which is still the shipping Tiny Mac app, and you can flash either one onto the board.
+
+It's a prototype. What works and what doesn't is in [Status](#status).
+
+## What you need
+
+- PlatformIO, and Docker if you want to build the guest apps (Retro68).
+- A **Mac Plus ROM, revision 3**: 131,072 bytes, checksum `4D1F8172` (the first four bytes of the file), MD5 `8a41e0754ffd1bb00d8183875c55164c` for the dump we tested. Revision 2 (`4D1EEAE1`) also works, because every byte the patches touch is the same. Apple never released these ROMs, so you need to dump your own.
+- A **System 3.2 boot floppy**: a raw 800K image that starts with `LK`. We tested the "System Tools" disk from the System 3.2 / Finder 5.3 set.
+
+- A **microSD card**, FAT32, for the System disk (and optionally settings and updates).
+
+Neither file goes in this repo. Put them in `vendor/` (gitignored) or anywhere else and pass the paths.
+
+## Building and flashing
+
+```sh
+cd firmware-classic
+pio run -e classic512 -t upload              # the emulator
+guest/build.sh                               # the Now Playing app (Docker)
+tools/prepare_assets.py --env classic512 \
+    --rom vendor/MacPlus.rom --disk vendor/System.dsk \
+    --add "guest/build/NowPlaying/NowPlaying.bin=:System Folder:" \
+    --remove ":System Folder:MiniFinder" --startup NowPlaying
+cp vendor/MacPlus.rom /path/to/the/card/tinymac/macplus.rom
+cp build/assets-classic512/tinymac.dsk /path/to/the/card/tinymac/system.dsk
+```
+
+Everything Apple-made comes from your microSD card, never from this repo: `/tinymac/macplus.rom` (checked, patched on the board and kept in its flash), `/tinymac/system.dsk` (the boot disk), and optionally `/tinymac/logo.png` or `logo.bmp`, `/tinymac.cfg` and `/update/`. The layout, the accepted ROM checksums and how to partition the card are in [`../docs/sd-card.md`](../docs/sd-card.md). The card is the Mac's floppy: with no ROM anywhere the screen shows a floppy with a blinking question mark (touch and hold for help), and with a ROM but no disk the Mac's own ROM shows it. Putting a card in starts the Mac, no restart needed. (`prepare_assets.py --flash` still writes a ROM straight to flash over USB, for development.)
+
+There are two builds. `classic512` (the default) is a stock 512×342 Mac Plus, scaled down to the panel with anti-aliasing. `classic` patches the ROM to a 320×240 Mac drawn 1:1: everything is sharp, but windows and dialogs made for a 512×342 screen hang off the edge (the Control Panel, for one). Use the same `--env` for both commands.
+
+`prepare_assets.py` checks the ROM's size and checksum, patches it on your computer with umac's own `rom.c` (screen size, RAM size, the floppy driver), writes it to the `macrom` partition with a header and a CRC-32 the board checks before it boots, and makes the disk image for the card with your apps on it.
+
+`--startup NowPlaying` makes Now Playing the startup application. The System Tools disk from archive.org already has a startup app set, MiniFinder, through the Finder's Set Startup, which is a small patch in the System file that launches a named app whenever the Finder would start. The tool renames that record, and Now Playing turns it back to the Finder once it's running, so Quit and the close box go to the Finder as usual. The app has to be in the System Folder for this, which is what the `=:System Folder:` part of `--add` does. `--remove` deletes MiniFinder from the copy.
+
+To go back to the regular Tiny Mac app, `cd ../firmware && pio run -t upload`. The two use different partition tables, so the upload replaces the whole layout. Coming back, flash the app and the ROM again.
+
+## How it fits on the board
+
+| | |
+|---|---|
+| CPU | Musashi 68000 on core 1. Core 0 draws the screen, reads touch and runs the serial bridge |
+| Guest RAM | 128 KB, in 256-byte pages spread over three heap blocks (see below) |
+| Screen | `classic512`: anti-aliased to 320×240 (see below). `classic`: ROM patched to 320×240, drawn 1:1. Only rows that changed are sent to the panel |
+| ROM | 128 KB, memory-mapped from the `macrom` partition |
+| Disk | `/tinymac/system.dsk` on the microSD card, read and written a sector at a time, paced like a real floppy |
+| Flash | two 1.875 MB app slots for updates (0x10000, 0x1F0000), ROM at 0x3D0000, settings LittleFS at 0x3F1000 (`../docs/partitions-ota.csv`) |
+
+### RAM
+
+The ESP32 here has no PSRAM. With Wi-Fi off, the Arduino core leaves about 256 KB of 8-bit RAM free at boot, but in pieces: the biggest is 110,580 bytes and the next is 94,196. umac wants guest RAM as one block, so even 128 KB didn't fit. Guest RAM is now a table of 256-byte pages (`lib/umac/include/machw.h`) pointing into whatever blocks the board could get, and the framebuffer pages point into one contiguous buffer the display reads.
+
+Measured on the board (320×240 build, Wi-Fi off, 16 KB kept free for everything else):
+
+| Guest RAM | Fits? | Heap left |
+|---|---|---|
+| 128 KB | yes | 129 KB free, largest 94 KB |
+| 192 KB | yes | 62 KB free |
+| 208 KB | yes | 46 KB free |
+| 256 KB | no: 226 KB is the ceiling | — |
+| 512 KB | no | — |
+
+512 KB can't work: the chip only has 328 KB of data RAM in total, and the rest of the 520 KB is instruction RAM that only allows 32-bit accesses. Starting Wi-Fi costs another 49.5 KB, so with Wi-Fi the ceiling drops to about 175 KB.
+
+## The screen
+
+The Mac Plus screen is 512×342 and the panel is 320×240. Each panel pixel is the exact share of black under it (a box filter at 1.6 source pixels across and 1.425 down), turned into a grey through a lookup table. Thin lines and 1-pixel text become grey instead of disappearing, which is what a plain nearest-neighbour shrink does to them (compare `fill` and `nearest` below). The curve is darkened (gamma 1.5) so text that only half-covers a pixel still reads; a gamma-correct average (0.45) looked washed out.
+
+Views, switchable over serial with `{"type":"_view","mode":"fill"}` (and optional `gamma`, `contrast`):
+
+| View | What it does |
+|---|---|
+| `fill` (default) | 0.625 across, 0.702 down, the whole panel. Text gets 12% more rows than `fit`; round things look a little tall |
+| `fit` | 0.625 both ways, 320×214 with black bands top and bottom |
+| `nearest` | the same shrink without filtering, for comparison |
+| `pan` | 1:1, a 320×240 window that scrolls when you drag at an edge |
+
+Touch goes through the same transform, so a tap lands on the Mac pixel under your finger.
+
+## Touch
+
+- Tap: the cursor jumps to your finger and clicks.
+- Double-tap: a second tap within half a second and 12 pixels of the first lands exactly on the first, so the Mac sees a double-click even though the resistive panel never reports the same point twice.
+- Press and move more than 6 pixels: a drag, with the button held.
+- To calibrate, hold a finger on the screen while the board starts, or choose Calibrate Touch… from Now Playing's Touch menu: the touch check comes up, and Try Again there runs the calibration (press and hold each of five crosses). The fit is saved in NVS and both firmwares use it. The default is Anthony's calibration of his board (3.7 px average error).
+- A 10 px border around the panel is stretched to reach the screen edge, so the menu bar and scroll bars are easy to hit.
+- A finger keeps moving for about 100 ms after it lands, so the button waits for it to settle and clicks at the middle of where it settled. That's what keeps quick taps from turning into tiny drags.
+- The Touch menu also has Trackpad Mode (slide to move the pointer, tap to click) and Pointer Above Finger.
+
+The cursor is absolute: the firmware writes the Mac's low-memory mouse globals (`MTemp`, `RawMouse`, then `CrsrNew`), the same thing Mini vMac does, and the button goes through umac's VIA emulation.
+
+## Talking to the real Mac
+
+The board speaks the same JSON lines as the Tiny Mac app (`../docs/protocol.md`) over USB, so the Tiny Mac menu bar app and `tools/fake_mac.py demo` work unchanged. It keeps the latest track, weather and time, ignores album art, and sends `cmd` lines back for play/pause, next and previous.
+
+68k programs reach it through a mailbox at `0xF00000`. Write the command to `+0` and any request bytes to `+2`, then write the request length to `+1`, which runs the command. Read the status (`0` = ok) at `+0`, the reply length at `+1`, and the reply at `+2`. Only byte accesses work. Strings are MacRoman Pascal strings.
+
+| Command | Reply |
+|---|---|
+| `0x00` ping | the request byte |
+| `0x01` info | `'T' 'M'`, version 1, host seen (0/1) |
+| `0x50` now playing | seq, playing, position (word, seconds), duration (word), title, artist, album, art seq (0 = no art for this track) |
+| `0x51` weather | seq, valid, day, WMO code, temp, high, low (signed words), place |
+| `0x52` time | ok, seconds since 1904 (long, local time) |
+| `0x53` album art | request: chunk number. Reply: art seq, size, row bytes, chunk count, then up to 240 bytes of a 1-bit BitMap |
+| `0x60` calibrate touch | the touch check, whose Try Again runs the 5-point calibration |
+| `0x61` set touch | request: mode (0 direct, 1 trackpad), pointer offset in px |
+| `0x62` get touch | mode, pointer offset |
+| `0x58` send command | request byte 1 = play/pause, 2 = next, 3 = previous |
+
+The board decodes album art itself: the host's JPEG goes through the ESP32 ROM's TJpgDec, is box-filtered to 128×128 (80×80 on the 320×240 build) and dithered to 1 bit with Atkinson's error diffusion, the way classic Mac art looked. That takes 32 ms, and only the 2 KB result is kept. `{"type":"_dither","mode":"floyd"}` switches to Floyd-Steinberg for comparison.
+
+`guest/NowPlaying` is a Retro68 app that uses all this: art, title, artist and album, a progress bar, the three buttons, the weather and a clock, and it sets the Mac's clock from the real Mac. It only redraws what changed, so nothing flickers. `guest/NowPlaying/mailbox.h` is the guest side of the mailbox.
+
+## Debugging over serial
+
+`tools/classic_ctl.py` drives the board from your computer. Opening the port resets the board, so each run is one boot.
+
+```sh
+tools/classic_ctl.py --port /dev/ttyUSB0 --log run.log script steps.txt
+```
+
+A script can `tap`, `doubletap`, `drag`, `wait`, take a `shot` (the guest framebuffer as a PNG, rendered the way the panel shows it), `shotall` (one frame in every view), print `stats`, `feed` fake now-playing, art and weather data, set `playing on|off`, or `send` any JSON line. The board also prints `[mac] app "Finder"` whenever the running application changes, and a `[stats]` line every 10 seconds with guest speed, panel frame rate and free heap.
+
+With Wi-Fi up, the Mac running and album art loaded, about 25 KB of heap stays free (largest block 14 KB). An update stops the Mac and gives its 150 KB back first.
+
+## Starting up
+
+1. The first time, a touch check: tap the three circles and see where the dots land. Looks Good keeps the calibration (Anthony's, by default); Try Again runs the 5-point one.
+2. With no network saved, a Wi-Fi wizard: pick your network (signal bars, padlocks), type the password on a full-screen keyboard, join, and type your town for the weather. Networks you join are remembered (up to five, shown with a check mark: tap one to join it again or forget it), and the strongest one in range is joined at start-up. The keyboard has 32 x 50 px keys, types a key when your finger lifts (so sliding off one cancels it), and shows the key under your finger above it; shift once for a capital, twice quickly for caps lock, 123 and #+= for the rest. The password stays visible unless you tap Hide. "Use Phone" puts up a hotspot and a QR code instead, so you can type the password on your phone; "Skip" carries on with USB only. Or skip the typing entirely: put `wifi_ssid` and `wifi_pass` in `tinymac.cfg` on the card. `../tools/touchsim/` tests all of this against recorded taps.
+3. With a network saved, "Joining" until it connects (a tap skips to the Mac). If it can't join for 60 s, the wizard comes back.
+4. The network, the address and `tinymac.local` for 10 seconds (a tap skips it).
+5. The Mac boots from the card, timed like a Plus booting from its 800K drive (`disk=fast` skips the waiting), into Now Playing.
+
+Press the B button briefly while the Mac runs for the second drive's disk list (`../docs/sd-card.md`, "A second disk"). Hold it for 3 seconds while it powers up to get back to the wizard, or use Network... in Now Playing's Touch menu.
+
+## Settings
+
+One table of keys (`src/config.cpp`) shared by `tinymac.cfg`, NVS and the `config` messages of `../docs/protocol.md`. `tinymac.cfg` is `key=value` lines (`#` starts a comment), read at power-up from the microSD card, or else from the `config` LittleFS partition (`data/tinymac.cfg`, then `pio run -t uploadfs`). The file wins over what's saved; a key it doesn't mention stays as it was.
+
+| Key | Values | Default |
+|---|---|---|
+| `name` | text | `Tiny Mac` |
+| `wifi` | `on` or `off` (no Wi-Fi and no setup screen) | `on` |
+| `wifi_ssid`, `wifi_pass` | text; the password is never shown or logged. Empty in `tinymac.cfg` means not set | |
+| `ram` | the Mac's memory: `128K`, `256K`, `512K`, `1M`; over 128K is paged to the card's scratch partition | `128K` |
+| `ram_cache` | KB of the Mac's RAM kept on the board, the rest paged to the card's scratch partition (`../docs/sd-card.md`, "Paged guest RAM"); 32 frees about 75 KB | `0` (all on the board) |
+| `wifi2_ssid` ... `wifi5_ssid`, `wifi2_pass` ... `wifi5_pass` | up to four more networks; the strongest in range is joined | |
+| `place`, `lat`, `lon` | the weather location | |
+| `units` | `f` or `c` | `f` |
+| `disk` | `real` or `fast` floppy timing | `real` |
+| `brightness_mode` | `host`, `auto` (light sensor) or `fixed` | `host` |
+| `brightness`, `brightness_offset`, `brightness_min` | 0-1, -1-1, 0-1 | 0.6, 0, 0.05 |
+| `night_dim` | `on` or `off`: half brightness 22:00-7:00 when no host says otherwise | `on` |
+
+```
+wifi_ssid=Home
+wifi_pass=hunter22
+place=Philadelphia
+lat=39.95
+lon=-75.17
+```
+
+## On the network
+
+- NTP for the clock and Open-Meteo for the weather (plain HTTP), so both work without a Mac. A connected Tiny Mac app's own time and weather win.
+- Port 80 speaks protocol v1 (`../docs/protocol.md`): `/api/status`, pairing with a 6-digit code shown along the bottom of the screen, `/api/config`, a WebSocket at `/ws`, and `POST /update` for a signed firmware. mDNS `_tinymac._tcp` on 80 with the TXT record. The older raw socket on 4242 still works.
+- The backlight follows the host's `brightness` message, the light sensor, or a fixed level. The sensor also sees the backlight (1666 at 0% duty, 685 at 100% in a dark room), so auto mode subtracts that share.
+
+## Updates
+
+`lib/tinymac_update`: a signed image from GitHub Releases, from `/update/` on the card at power-up, or pushed to `POST /update` with a pairing token. A new image that doesn't reach Now Playing or the Finder (or a minute of running, with no disk) within 120 s is rolled back. Until the real signing key is generated, the committed key refuses every update.
+
+## Status
+
+Measured on Anthony's board (ESP32-D0WD-V3, no PSRAM, 2USB revision, December 2026):
+
+- Panel: answers RDDID with 81 81 B3 and 0xD3 with 0, so ST7789-compatible, not an ILI9341. The main firmware's ST7789/BGR settings are right.
+- Boot: the wizard or "Joining" (Wi-Fi in 3-5 s), the address screen, then 13.6 s from the Mac's power-on to Now Playing with the modelled floppy (57 KB read, 34 seeks); about 6 s with `disk=fast`.
+- Speed: the 68000 runs at 60-110% of a Mac Plus (the emulator counts 8 cycles an instruction, so this is approximate). The panel gets 25-30 frames a second.
+- Touch: Anthony's 5-point calibration has a 3.7 px average error. Taps, drags, double-clicks and menus work by finger.
+- Proven over serial and the LAN: v1 hello, chunked album art with its CRC, config, pairing, the WebSocket, a 1.75 MB LAN update in 22 s and a forced rollback.
+
+Not proven yet: an SD-card update, and the System disk on a real card (the board had no card in it). The bit-banged touch has only been checked without a finger on it.
+
+## Credits and licenses
+
+- umac by Matt Evans (MIT), via Cydintosh's ESP32 fork by likeablob and rcarmo (MIT). The floppy driver in `disc.c` and `sonydrv.h` comes from Basilisk II (GPLv2), so this firmware as a whole is GPLv2. Details in `lib/umac/LICENSE.md`.
+- Musashi 68000 core by Karl Stenerud (MIT).
+- The touch read and panel setup are from `../firmware`, adapted from esp32-ai-monitor by Tobias Marks (MIT).
+- No Apple ROM or system software is included.

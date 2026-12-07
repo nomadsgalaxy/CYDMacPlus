@@ -1,0 +1,11 @@
+# Tiny Mac Classic with over-the-air updates, 4 MB flash. Proposed; see
+# docs/flash-layout.md. Two app slots, so a bad update falls back to the last
+# one that worked. The Mac ROM stays in flash (it's memory-mapped); the System
+# disk moves to the microSD card.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000
+otadata,  data, ota,     0xE000,   0x2000
+app0,     app,  ota_0,   0x10000,  0x1E0000
+app1,     app,  ota_1,   0x1F0000, 0x1E0000
+macrom,   data, 0x40,    0x3D0000, 0x21000
+config,   data, spiffs,  0x3F1000, 0xF000

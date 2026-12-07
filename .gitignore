@@ -1,1 +1,10 @@
+build/
+firmware/.pio/
+mac/build/
+__pycache__/
+*.ppm
 case/badge/
+dist/
+# never commit signing keys: only the public half lives in keys/
+*.key
+keys/*private*

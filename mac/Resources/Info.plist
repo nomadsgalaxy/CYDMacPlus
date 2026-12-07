@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Tiny Mac</string>
+	<key>CFBundleDisplayName</key>
+	<string>Tiny Mac</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.nomadsgalaxy.tinymac</string>
+	<key>CFBundleExecutable</key>
+	<string>TinyMac</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>2</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Tiny Mac reads what's playing in Music or Spotify and sends play, pause and skip back to them.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Tiny Mac looks for your Tiny Mac on the home network when you use it over Wi-Fi.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- The Tiny Mac's API is plain HTTP and ws:// on the LAN (docs/protocol.md) -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_tinymac._tcp</string>
+	</array>
+</dict>
+</plist>

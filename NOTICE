@@ -1,0 +1,43 @@
+Tiny Mac
+========
+
+Parts of this project are adapted from esp32-ai-monitor by Tobias Marks
+(https://github.com/tobymarks/esp32-ai-monitor): the CYD board setup in
+firmware/platformio.ini, the XPT2046 touch reading and panel/backlight setup
+in firmware/src/main.cpp, the LVGL assembly cleanup script in
+firmware/scripts/remove_lvgl_asm.py, and the termios setup in
+mac/Sources/Device.swift. Its license:
+
+MIT License
+
+Copyright (c) 2026 Tobias Marks
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Other parts and their licenses:
+
+  - ChicagoFLF font by Robin Casady, public domain. Converted to the bitmap
+    fonts in firmware/src/fonts/ with lv_font_conv.
+  - LVGL (MIT), including its bundled TJpgDec by ChaN (permissive, see
+    LVGL's src/libs/tjpgd/LICENSE.txt). Downloaded at build time.
+  - TFT_eSPI by Bodmer (FreeBSD/MIT mix) and ArduinoJson by Benoit Blanchon
+    (MIT). Downloaded at build time.
+
+The icons, the screensaver and the startup chime were drawn and written for
+this project. No Apple ROM, system file, artwork or sound is included.

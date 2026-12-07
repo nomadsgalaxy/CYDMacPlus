@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiny Mac Flasher</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.1.0/dist/web/install-button.js?module"></script>
+<style>
+  :root { --bg: #fafaf7; --fg: #1b1b1b; --muted: #5a5a55; --line: #d8d6cf; --accent: #1b1b1b; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #141413; --fg: #ecebe6; --muted: #a8a69e; --line: #3a3935; --accent: #ecebe6; } }
+  body { background: var(--bg); color: var(--fg); font: 17px/1.55 -apple-system, system-ui, sans-serif; margin: 0; }
+  main { max-width: 640px; margin: 0 auto; padding: 40px 16px 64px; }
+  h1 { font-size: 1.8rem; margin: 0 0 8px; }
+  h2 { font-size: 1.15rem; margin: 32px 0 8px; }
+  p, li { color: var(--fg); }
+  .muted { color: var(--muted); }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
+  label { display: block; padding: 6px 0; cursor: pointer; }
+  code { font-size: 0.92em; background: color-mix(in srgb, var(--line) 45%, transparent); padding: 1px 5px; border-radius: 4px; }
+  esp-web-install-button { display: block; margin: 20px 0; }
+  .note { border-left: 3px solid var(--accent); padding: 4px 0 4px 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tiny Mac Flasher</h1>
+  <p class="muted">Puts the Tiny Mac firmware on an ESP32-2432S028R ("Cheap Yellow Display") straight from this page. You need Chrome or Edge on a computer and a USB cable that carries data.</p>
+
+  <fieldset>
+    <legend>Which firmware?</legend>
+    <label><input type="radio" name="fw" value="classic512" checked> Tiny Mac Classic: a real Mac Plus, 512×342 scaled to fit</label>
+    <label><input type="radio" name="fw" value="classic512-bt"> Tiny Mac Classic with Bluetooth: the same, plus a Bluetooth keyboard and mouse (needs the card's scratch partition)</label>
+    <label><input type="radio" name="fw" value="classic"> Tiny Mac Classic, 320×240 drawn 1:1</label>
+    <label><input type="radio" name="fw" value="main"> Tiny Mac app (Now Playing), two-port board with the ST7789 panel</label>
+    <label><input type="radio" name="fw" value="main-ili9341"> Tiny Mac app, original micro-USB board with the ILI9341 panel</label>
+  </fieldset>
+
+  <esp-web-install-button id="install" manifest="manifest-classic512.json">
+    <span slot="unsupported">This browser can't talk to USB devices. Open the page in Chrome or Edge on a computer.</span>
+    <span slot="not-allowed">The page has to be opened over https for USB to work.</span>
+  </esp-web-install-button>
+
+  <p class="muted">If the board doesn't show up, hold BOOT on the back while you click Connect. On Windows you may need the CH340 driver first.</p>
+
+  <h2>The ROM and the System disk</h2>
+  <div class="note">
+    <p>The Classic firmware needs a Mac Plus ROM and a System disk, and neither one comes from this page. Apple never released them, so you bring your own.</p>
+    <p>Copy them to a FAT32 microSD card as <code>/tinymac/macplus.rom</code> and <code>/tinymac/system.dsk</code>, put the card in the slot on the board and power it up. Wi-Fi and the rest of the settings go in <code>/tinymac.cfg</code> on the same card, or you set them up on the screen.</p>
+    <p>The ROM has to be a Mac Plus ROM, 131,072 bytes; its first four bytes are its checksum: <code>4D1F8172</code> (v3, best), <code>4D1EEAE1</code> (v2) or <code>4D1EEEE1</code> (v1). The first time it boots, the board keeps a copy in its own flash, so after that the card only needs the disk. If you'd like your own logo on the Tiny Mac's setup screens, add <code>/tinymac/logo.png</code> or <code>logo.bmp</code>. The whole layout is in <a href="https://github.com/nomadsgalaxy/CYDMacPlus/blob/main/docs/sd-card.md">docs/sd-card.md</a>.</p>
+    <p>Choosing to erase the device on the first install wipes everything, including a ROM that was already in flash. Updates later on never touch the ROM, the disk or your settings.</p>
+  </div>
+
+  <h2>Updating later</h2>
+  <p>You don't need this page again. The board updates itself over Wi-Fi, or from <code>/update/tinymac.bin</code> on the card. The full story is in <code>docs/updating.md</code> in the repo.</p>
+</main>
+<script>
+  const btn = document.getElementById("install");
+  for (const r of document.querySelectorAll('input[name="fw"]'))
+    r.addEventListener("change", () => btn.setAttribute("manifest", `manifest-${r.value}.json`));
+</script>
+</body>
+</html>

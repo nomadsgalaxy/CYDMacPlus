@@ -1,0 +1,87 @@
+# Push a v* tag and this builds every firmware, signs it with the key in the
+# FIRMWARE_SIGNING_KEY secret and publishes a GitHub release with the images,
+# their .sig files, manifest.json and the browser flasher as a zip.
+# Run it by hand (Actions > Release > Run workflow) for a dry run: it builds
+# and signs with a throwaway key and keeps the files as an artifact, no release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the tag message becomes the release notes
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/tinymac-update-test
+          key: pio-${{ runner.os }}-${{ hashFiles('**/platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio==6.1.18 esptool==4.8.1
+
+      - name: Updater host tests
+        run: lib/tinymac_update/test/run.sh
+
+      - name: Build and sign (release)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          FIRMWARE_SIGNING_KEY: ${{ secrets.FIRMWARE_SIGNING_KEY }}
+        run: tools/release/build.sh "$GITHUB_REF_NAME"
+
+      - name: Build and sign (dry run)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: tools/release/build.sh v0.0.0 --dry-run
+
+      - name: Zip the flasher
+        run: cd dist/web && zip -qr ../tinymac-web-flasher.zip .
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")
+          pre=""
+          case "$GITHUB_REF_NAME" in v0.*|*-*) pre="--prerelease";; esac  # 0.x and -rc/-beta tags are pre-releases
+          gh release create "$GITHUB_REF_NAME" --verify-tag $pre --title "Tiny Mac ${GITHUB_REF_NAME#v}" \
+            --notes "${notes:-Tiny Mac ${GITHUB_REF_NAME#v}}" \
+            dist/tinymac-*.bin dist/tinymac-*.sig dist/manifest.json dist/SHA256SUMS dist/tinymac-web-flasher.zip
+
+      - name: Point the update channel at this release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Boards read manifest.json from the update-channel release, because
+        # releases/latest skips pre-releases. Its image URLs point at this tag.
+        run: |
+          gh release view update-channel >/dev/null 2>&1 || gh release create update-channel --prerelease \
+            --title "Update channel" --notes "The manifest boards check for updates. Not a release; don't download from here."
+          gh release upload update-channel dist/manifest.json --clobber
+
+      - name: Keep the dry-run files
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-run-dist
+          path: dist/

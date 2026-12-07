@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiny Mac Setup</title>
+<style>
+  :root { --ink: #000; --paper: #fff; --grey: #888; }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body {
+    margin: 0; min-height: 100vh; padding: 16px; color: var(--ink);
+    font: 14px/1.35 "ChicagoFLF", "Chicago", Geneva, -apple-system, "Segoe UI", Arial, sans-serif;
+    /* the 50% grey desktop pattern */
+    background: repeating-conic-gradient(var(--ink) 0 25%, var(--paper) 0 50%) 0 0 / 2px 2px;
+  }
+  .menubar { margin: -16px -16px 24px; padding: 3px 12px; background: var(--paper);
+    border-bottom: 1px solid var(--ink); font-weight: bold; display: flex; gap: 18px; }
+  .window { max-width: 480px; margin: 0 auto 24px; background: var(--paper); border: 1px solid var(--ink);
+    box-shadow: 2px 2px 0 var(--ink); }
+  .title { position: relative; height: 20px; border-bottom: 1px solid var(--ink); text-align: center;
+    background: repeating-linear-gradient(var(--paper) 0 3px, var(--ink) 3px 4px) 0 3px / 100% 13px no-repeat; }
+  .title span { position: relative; top: 1px; padding: 0 8px; background: var(--paper); font-weight: bold; }
+  .title::before { content: ""; position: absolute; left: 8px; top: 3px; width: 13px; height: 13px;
+    background: var(--paper); border: 1px solid var(--ink); }
+  .body { padding: 14px 16px 16px; }
+  fieldset { border: 1px solid var(--ink); margin: 0 0 14px; padding: 8px 12px 10px; }
+  legend { padding: 0 4px; font-weight: bold; }
+  label { display: grid; grid-template-columns: 9.5em 1fr; align-items: center; gap: 8px; margin: 6px 0; }
+  input, select { font: inherit; width: 100%; min-width: 0; padding: 3px 5px; border: 1px solid var(--ink);
+    border-radius: 0; background: var(--paper); color: var(--ink); }
+  input[type=range] { padding: 0; accent-color: var(--ink); }
+  button { font: inherit; padding: 4px 14px; min-height: 28px; border: 1px solid var(--ink); border-radius: 8px;
+    background: var(--paper); color: var(--ink); cursor: pointer; }
+  button:active, button.on { background: var(--ink); color: var(--paper); }
+  button:disabled { color: var(--grey); border-color: var(--grey); cursor: default; }
+  button.default { box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px var(--ink); }
+  :focus-visible { outline: 2px dotted var(--ink); outline-offset: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0; }
+  .right { justify-content: flex-end; }
+  .note { font-size: 12px; margin: 6px 0; }
+  .status { border: 1px solid var(--ink); padding: 6px 8px; margin: 0 0 14px; min-height: 2.6em; font-size: 13px; }
+  #log { max-height: 9em; overflow: auto; font: 11px/1.3 Monaco, Menlo, monospace; white-space: pre-wrap;
+    word-break: break-all; border: 1px solid var(--ink); padding: 4px; margin: 0; }
+  [hidden] { display: none !important; }
+  @media (max-width: 420px) { label { grid-template-columns: 1fr; gap: 2px; } }
+</style>
+</head>
+<body>
+<div class="menubar" aria-hidden="true"><span>&#63743;</span><span>File</span><span>Edit</span><span>Special</span></div>
+
+<main class="window" aria-labelledby="t1">
+  <div class="title"><span id="t1">Tiny Mac Setup</span></div>
+  <div class="body">
+    <div class="status" id="status" role="status" aria-live="polite">Not connected.</div>
+
+    <section id="connect">
+      <div class="row">
+        <button id="usb" class="default">Connect with USB</button>
+        <span class="note" id="usbnote"></span>
+      </div>
+      <label>Or on Wi-Fi at <input id="host" placeholder="tinymac.local" autocomplete="off" spellcheck="false"></label>
+      <div class="row right"><button id="lan">Connect over Wi-Fi</button></div>
+      <p class="note" id="lannote" hidden>This page came over HTTPS, so the browser won't let it talk to the
+        Tiny Mac on your network. Use USB, or open <b>http://tinymac.local</b> instead.</p>
+    </section>
+
+    <section id="pair" hidden>
+      <p>The Tiny Mac is showing a 6-digit code. Type it here.</p>
+      <label>Code <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
+      <div class="row right"><button id="pairgo" class="default">Pair</button></div>
+    </section>
+
+    <form id="cfg" hidden>
+      <fieldset><legend>Wi-Fi</legend>
+        <label>Network <input name="wifi_ssid" autocomplete="off" spellcheck="false"></label>
+        <label>Password <input name="wifi_pass" type="password" autocomplete="new-password"
+          placeholder="unchanged"></label>
+      </fieldset>
+      <fieldset><legend>Weather</legend>
+        <label>Town <input name="place"></label>
+        <div class="row right"><span class="note" id="placenote"></span><button type="button" id="lookup">Look up</button></div>
+        <label>Latitude <input name="lat" inputmode="decimal"></label>
+        <label>Longitude <input name="lon" inputmode="decimal"></label>
+        <label>Units <select name="units"><option value="f">°F</option><option value="c">°C</option></select></label>
+      </fieldset>
+      <fieldset><legend>Brightness</legend>
+        <label>Follow <select name="brightness_mode">
+          <option value="host">this computer's screen</option>
+          <option value="auto">the room (light sensor)</option>
+          <option value="fixed">nothing, keep it fixed</option></select></label>
+        <label>Fixed level <input name="brightness" type="range" min="0" max="1" step="0.05"></label>
+        <label>Brighter / dimmer <input name="brightness_offset" type="range" min="-0.5" max="0.5" step="0.05"></label>
+        <label>Never below <input name="brightness_min" type="range" min="0" max="0.5" step="0.01"></label>
+      </fieldset>
+      <fieldset><legend>Other</legend>
+        <label>Name <input name="name" maxlength="31"></label>
+        <label>Floppy speed <select name="disk"><option value="real">like a real Mac Plus</option>
+          <option value="fast">fast</option></select></label>
+        <div class="row"><button type="button" id="forget">Forget paired computers</button></div>
+      </fieldset>
+      <div class="row right"><button type="button" id="disconnect">Disconnect</button>
+        <button type="submit" class="default">Save</button></div>
+    </form>
+
+    <details><summary>What it's saying</summary><pre id="log"></pre></details>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const form = $("cfg");
+const NUM = ["lat", "lon", "brightness", "brightness_offset", "brightness_min"];
+let link = null, dev = null, loaded = {}, lan = null;
+
+const status = (s) => ($("status").textContent = s);
+function log(dir, s) {
+  const l = $("log");
+  l.textContent = (l.textContent + dir + " " + s + "\n").slice(-6000);
+  l.scrollTop = l.scrollHeight;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function onMessage(m) {
+  if (m.type === "hello") {
+    dev = m;
+    if (m.auth === false) return status("That Wi-Fi link isn't paired. Pair again.");
+    status(`Connected over ${link.kind}: ${m.name || "Tiny Mac"}, firmware ${m.fw}` +
+      (m.proto ? `, ${Math.round(m.heap / 1024)} KB free` : " (older firmware: only Wi-Fi can be set)"));
+    if (m.proto) link.send({ type: "config_get" }); else fill({});
+  } else if (m.type === "config") {
+    fill(m);
+    status($("status").textContent.replace(/ Saved\.$/, "") + (loaded.saving ? " Saved." : ""));
+    loaded.saving = false;
+  } else if (m.type === "wifi") {
+    status("Saved. The Tiny Mac is restarting to join the network.");
+  } else if (m.type === "error") {
+    status(`The Tiny Mac said no: ${m.msg}`);
+  }
+}
+
+function fill(c) {
+  loaded = { ...c };
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    if (el.name === "wifi_pass") { el.value = ""; el.placeholder = c.wifi_pass_set ? "unchanged" : ""; continue; }
+    if (c[el.name] !== undefined && c[el.name] !== null) el.value = c[el.name];
+    // version 0 firmware only takes Wi-Fi
+    el.closest("fieldset").disabled = !dev.proto && el.name !== "wifi_ssid" && el.name !== "wifi_pass";
+  }
+  $("connect").hidden = $("pair").hidden = true;
+  form.hidden = false;
+}
+
+// ---------------------------------------------------------------- USB
+async function connectUsb() {
+  const port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x1a86, usbProductId: 0x7523 }] });
+  await port.open({ baudRate: 115200 });
+  const writer = port.writable.getWriter(), enc = new TextEncoder();
+  const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
+  link = {
+    kind: "USB",
+    send(m) { const s = JSON.stringify(m); log("→", s.replace(/"wifi_pass":"[^"]*"/, '"wifi_pass":"…"')); writer.write(enc.encode(s + "\n")); },
+    async close() { reader.cancel().catch(() => {}); writer.releaseLock(); await port.close().catch(() => {}); },
+  };
+  (async () => {
+    let buf = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += value;
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line.startsWith("{")) { if (line) log("·", line); continue; }
+          log("←", line);
+          try { onMessage(JSON.parse(line)); } catch (e) { /* half a line after a reset */ }
+        }
+      }
+    } catch (e) { /* unplugged */ }
+    disconnected();
+  })();
+  status("Opened the port. The Tiny Mac restarts when you do that, so give it a few seconds…");
+  await sleep(2500);
+  for (let i = 0; i < 6 && !dev; i++) { link.send({ type: "hello", proto: 1, host: "web page", app: "tinymac-web/1" }); await sleep(2000); }
+  if (!dev) status("No answer. Is it running the Tiny Mac firmware?");
+}
+
+// ---------------------------------------------------------------- Wi-Fi
+async function connectLan(host) {
+  lan = host; // host[:port]
+  const st = await (await fetch(`http://${lan}/api/status`)).json();
+  const token = localStorage.getItem("tinymac:" + st.id);
+  if (!token) return startPairing();
+  const ws = new WebSocket(`ws://${lan}/ws`);
+  link = {
+    kind: "Wi-Fi",
+    send(m) { const s = JSON.stringify(m); log("→", s.replace(/"(token|wifi_pass)":"[^"]*"/g, '"$1":"…"')); ws.send(s); },
+    close() { ws.close(); },
+  };
+  ws.onopen = () => link.send({ type: "hello", proto: 1, host: "web page", app: "tinymac-web/1", token });
+  ws.onmessage = (e) => { log("←", e.data); const m = JSON.parse(e.data);
+    if (m.type === "hello" && m.auth === false) { localStorage.removeItem("tinymac:" + st.id); ws.close(); return startPairing(); }
+    onMessage(m); };
+  ws.onclose = () => disconnected();
+}
+
+async function startPairing() {
+  const r = await fetch(`http://${lan}/api/pair`, { method: "POST", body: JSON.stringify({ host: "web page" }) });
+  if (r.status !== 202) return status("The Tiny Mac didn't start pairing.");
+  $("connect").hidden = true;
+  $("pair").hidden = false;
+  $("code").focus();
+  status("Look at the Tiny Mac's screen for the code.");
+}
+
+async function finishPairing() {
+  const r = await fetch(`http://${lan}/api/pair`, { method: "POST",
+    body: JSON.stringify({ host: "web page", code: $("code").value.replace(/\D/g, "") }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status !== 200) return status(j.error === "wrong code" ? "That's not the code. Try again." : "Pairing ran out. Start over.");
+  localStorage.setItem("tinymac:" + j.id, j.token);
+  $("pair").hidden = true;
+  connectLan(lan);
+}
+
+// ---------------------------------------------------------------- the form
+function changes() {
+  const out = {};
+  for (const el of form.elements) {
+    if (!el.name || el.closest("fieldset").disabled) continue;
+    let v = el.value.trim();
+    if (el.name === "wifi_pass" && !v) continue;
+    if (NUM.includes(el.name)) { if (v === "") continue; v = Number(v); if (!Number.isFinite(v)) continue; }
+    if (v !== loaded[el.name] && !(v === "" && loaded[el.name] == null)) out[el.name] = v;
+  }
+  return out;
+}
+
+function disconnected() {
+  link = dev = null;
+  form.hidden = $("pair").hidden = true;
+  $("connect").hidden = false;
+  status("Not connected.");
+}
+
+form.onsubmit = (e) => {
+  e.preventDefault();
+  const c = changes();
+  if (!Object.keys(c).length) return status("Nothing changed.");
+  if (!dev.proto) return link.send({ type: "wifi", ssid: c.wifi_ssid ?? loaded.wifi_ssid ?? "", pass: c.wifi_pass ?? "" });
+  loaded.saving = true;
+  link.send({ type: "config", ...c });
+};
+
+$("lookup").onclick = async () => {
+  const q = form.elements.place.value.trim();
+  if (!q) return;
+  $("placenote").textContent = "Looking…";
+  try {
+    const j = await (await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + encodeURIComponent(q))).json();
+    const p = j.results && j.results[0];
+    if (!p) { $("placenote").textContent = "Couldn't find it."; return; }
+    form.elements.place.value = p.name;
+    form.elements.lat.value = p.latitude.toFixed(4);
+    form.elements.lon.value = p.longitude.toFixed(4);
+    $("placenote").textContent = [p.admin1, p.country].filter(Boolean).join(", ");
+  } catch (e) { $("placenote").textContent = "No internet here; type the numbers."; }
+};
+
+$("forget").onclick = () => link && link.send({ type: "config", forget_tokens: true });
+$("disconnect").onclick = () => { if (link) link.close(); disconnected(); };
+$("pairgo").onclick = () => finishPairing().catch((e) => status("Pairing failed: " + e.message));
+$("code").onkeydown = (e) => { if (e.key === "Enter") $("pairgo").click(); };
+$("usb").onclick = () => connectUsb().catch((e) => status(e.name === "NotFoundError" ? "No port picked." : "USB: " + e.message));
+$("lan").onclick = () => connectLan($("host").value.trim() || "tinymac.local")
+  .catch(() => status("Couldn't reach it. Same network? Try its IP address."));
+
+// Served by the Tiny Mac itself: Wi-Fi is the obvious way. Over HTTPS (GitHub Pages) only USB can work.
+if (location.protocol === "http:" && location.hostname) $("host").value = location.host;
+if (location.protocol === "https:") { $("lan").disabled = $("host").disabled = true; $("lannote").hidden = false; }
+if (!("serial" in navigator)) { $("usb").disabled = true; $("usbnote").textContent = "USB needs Chrome or Edge on a computer."; }
+</script>
+</body>
+</html>
