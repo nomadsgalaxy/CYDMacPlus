@@ -175,45 +175,32 @@ silo_cut("Silo", "Housing", silo_x, silo_y, z_bot, z_top + 1)
 c("solid.cylinder", diameter=6.6, height=3.0, base=[silo_x, silo_y, round(z_seat, 3)], axis="Z", operation="cut", targets=["Housing"], name="SiloSeat")
 c("solid.box", length=5, width=4, height=3, center=[silo_x + 2.5, silo_y, round(z_top - 1.6 + 1.5, 3)], operation="cut", targets=["Housing"], name="SiloFingerNotch")
 
-# microSD remote board behind the floppy slot: shelf from the front plate, teardrop pins through its holes,
-# the socket mouth set into the front plate, and two snap-on U-clips (separate parts, printed flat).
+# microSD remote board behind the floppy slot: it slides in from behind along two C-rails that grow from the
+# front plate, socket mouth into a pocket in the plate, and two small domes on the shelf click into its holes.
 sd_pcb_top = sd_card_z - 1.0
 sd_pcb_bot = sd_pcb_top - 1.6
 sd_x0 = sd_x - sd_sock_u                     # board's socket-side corner
 sd_y0 = sd_inset + 0.3                       # board front edge (socket overhangs it by about 0.3)
-c("solid.box", length=round(sd_sock_w + 0.4, 3), width=t + 2, height=2.2, center=[sd_x, t / 2, sd_card_z - 0.05], operation="cut", targets=["Housing"], name="SdMouth")
-c("solid.box", length=sd_board + 2, width=round(t + 0.1 - sd_y0 + 0.1, 3), height=2.0, center=[round(sd_x0 + sd_board / 2, 3), round((sd_y0 - 0.1 + t + 0.1) / 2, 3), round(sd_pcb_bot + 0.8, 3)],
-  operation="cut", targets=["Housing"], name="SdBoardPocket")
-c("solid.box", length=sd_board + 1.6, width=round(sd_y0 + sd_board + 2.2 - t, 3), height=2.0, center=[round(sd_x0 + sd_board / 2, 3), round((t + sd_y0 + sd_board + 2.2) / 2, 3), round(sd_pcb_bot - 1.0, 3)],
-  operation="join", targets=["Housing"], name="SdShelf")
-for i, (u, v) in enumerate(sd_holes):
-    px, py, r = sd_x0 + u, sd_y0 + v, (sd_hole - 0.3) / 2
-    k = r * math.sqrt(0.5)
-    c("sketch.create", plane="XY", offset=round(sd_pcb_bot, 3), name=f"SdPinSketch{i}")
-    c("sketch.circle.center", center=[round(px, 3), round(py, 3)], radius=round(r, 3))
-    yc = sd_hole / 2 - 0.15                 # teardrop (up in print) cut flat so it still fits the round hole
-    xc = yc - k
-    c("sketch.line", points=[[round(px - k, 3), round(py + k, 3)], [round(px + k, 3), round(py + k, 3)], [round(px + xc, 3), round(py + yc, 3)], [round(px - xc, 3), round(py + yc, 3)]], closed=True)
-    c("sketch.finish")
-    c("solid.extrude", sketch=f"SdPinSketch{i}", distance=2.6, operation="join", targets=["Housing"], name=f"SdPin{i}")
+def sd_mount(body, dx):
+    x0, y1 = sd_x0 + dx, sd_y0 + sd_board + 2.2
+    c("solid.box", length=round(sd_sock_w + 0.4, 3), width=t + 2, height=2.2, center=[sd_x + dx, t / 2, sd_card_z - 0.05], operation="cut", targets=[body], name=f"SdMouth{dx}")
+    c("solid.box", length=sd_board + 2, width=round(t + 0.1 - sd_y0 + 0.1, 3), height=2.0, center=[round(x0 + sd_board / 2, 3), round((sd_y0 - 0.1 + t + 0.1) / 2, 3), round(sd_pcb_bot + 0.8, 3)],
+      operation="cut", targets=[body], name=f"SdBoardPocket{dx}")
+    c("solid.box", length=sd_board + 1.6, width=round(y1 - t, 3), height=2.0, center=[round(x0 + sd_board / 2, 3), round((t + y1) / 2, 3), round(sd_pcb_bot - 1.0, 3)],
+      operation="join", targets=[body], name=f"SdShelf{dx}")
+    lip_z0, lip_z1 = sd_pcb_top + 0.35, sd_pcb_top + 1.55
+    for sx, xe in ((-1, x0), (1, x0 + sd_board)):       # C-rails: wall 0.2 off the board edge, lip 1.2 over it
+        c("solid.box", length=1.7, width=round(y1 - t, 3), height=round(lip_z1 - (sd_pcb_bot - 2.0), 3), center=[round(xe + sx * 1.05, 3), round((t + y1) / 2, 3), round((lip_z1 + sd_pcb_bot - 2.0) / 2, 3)],
+          operation="join", targets=[body], name=f"SdRailWall{dx}{sx:+d}")
+        c("solid.box", length=1.4, width=round(y1 - t, 3), height=1.2, center=[round(xe - sx * 0.5, 3), round((t + y1) / 2, 3), round((lip_z0 + lip_z1) / 2, 3)],
+          operation="join", targets=[body], name=f"SdRailLip{dx}{sx:+d}")
+    for i, (u, v) in enumerate(sd_holes):                # detents: 0.45 mm domes that click into the board's holes
+        c("solid.sphere", radius=1.0, center=[round(x0 + u, 3), round(sd_y0 + v, 3), round(sd_pcb_bot - 0.55, 3)], operation="join", targets=[body], name=f"SdDetent{dx}_{i}")
+sd_mount("Housing", 0)
 # FFC guide: a channel on the inside of the front plate below the TF-slot plug, so the ribbon hangs straight
 tf_x = bc + 3.65                             # TF socket centre (board x about +3.6 mm, from the photo)
 for sx in (-1, 1):
     c("solid.box", length=1.2, width=18, height=13, center=[round(tf_x + sx * 7.0, 3), t + 9, 48.5], operation="join", targets=["Housing"], name=f"SdFfcGuide{'LR'[sx > 0]}")
-def sd_clip(name, x, y, z_mid, along_x):
-    """U-clip that pinches the shelf and the board together: 3.3 mm gap over a 3.6 mm stack."""
-    w, leg, gap, th, base = 8.0, 5.0, 3.3, 1.2, 1.6
-    if along_x:   # slides on from +X
-        c("solid.box", length=base, width=w, height=gap + 2 * th, center=[round(x + base / 2, 3), y, z_mid], operation="new", body_name=name, name=name + "Base")
-        for sz in (-1, 1):
-            c("solid.box", length=leg, width=w, height=th, center=[round(x - leg / 2, 3), y, round(z_mid + sz * (gap + th) / 2, 3)], operation="join", targets=[name], name=f"{name}Leg{sz:+d}")
-    else:         # slides on from +Y
-        c("solid.box", length=w, width=base, height=gap + 2 * th, center=[x, round(y + base / 2, 3), z_mid], operation="new", body_name=name, name=name + "Base")
-        for sz in (-1, 1):
-            c("solid.box", length=w, width=leg, height=th, center=[x, round(y - leg / 2, 3), round(z_mid + sz * (gap + th) / 2, 3)], operation="join", targets=[name], name=f"{name}Leg{sz:+d}")
-sd_stack_mid = (sd_pcb_bot - 2.0 + sd_pcb_top) / 2
-sd_clip("SdClipBack", sd_x0 + 9.5, sd_y0 + sd_board + 2.2, sd_stack_mid, False)
-sd_clip("SdClipSide", sd_x0 + sd_board + 1.0, sd_y0 + 14, sd_stack_mid, True)
 
 # Back panel (recessed 2.7 mm)
 hw_D = W / 2 - step - (D - bez) * a
@@ -293,36 +280,34 @@ pillar_end = pcb_y + 1.5 + 4.95 + 3.0      # guide block stops clear of the boar
 c("solid.box", length=18, width=round(panel_front + 0.4 - pillar_end, 3), height=10, center=[-28.5, round((pillar_end + panel_front + 0.4) / 2, 3), round(btn_z, 3)],
   operation="join", targets=["BackPanel"], name="ButtonGuide")
 def buttons(p, panel, dx, y_back, y_end, tip_y):
-    """Two captive plungers: recessed eccentric head (round = RESET, square = BOOT), shaft in a 0.2 mm/side bore,
-    neck for a snap clip that bears on the guide block's inner end. Head bottoms out after gap + travel + stop_extra."""
-    head_top = y_back - 0.5
-    head_bot = head_top - 1.2
-    floor = head_bot - (gap + sw_travel + stop_extra)
-    for nm, d, rnd in (("Reset", -1, True), ("Boot", 1, False)):
+    """Print-in-place RESET/BOOT: a pad cut free in the panel on a 10 mm living-hinge arm, with a 3 mm stalk that
+    runs up the guide block (0.4 mm radial clearance) to the switch. All one body with the panel, printed at rest.
+    The pad bottoms out on the bridged ceiling of a gap behind it after gap + travel + stop_extra."""
+    y_front = y_back - 2.4
+    stroke = gap + sw_travel + stop_extra
+    for nm, rnd, off in (("Reset", True, -1.2), ("Boot", False, 0.95)):   # round = RESET, square = BOOT
         xs = btn_x[nm] + dx
-        xh = xs + d * (1.6 if rnd else 1.4)          # off-centre heads so the two pockets keep a wall
+        xp = xs + off                              # pad centre, offset so the two pads fit side by side
+        half = 3.0 if rnd else 2.75
+        z_root = btn_z + half + 10.0               # arm root, 10 mm above the pad
+        cut_y0, cut_len = round(y_front - stroke, 3), round(y_back + 1 - (y_front - stroke), 3)
+        # free the pad and arm (0.6 mm slot), with a stroke-deep gap behind them in the guide block
         if rnd:
-            c("solid.cylinder", diameter=6.4, height=round(y_back + 1 - floor, 3), base=[xh, round(floor, 3), btn_z], axis="Y", operation="cut", targets=[panel], name=f"{p}{nm}Pocket")
-            c("solid.cylinder", diameter=3.4, height=round(y_back + 1 - y_end + 1, 3), base=[xs, round(y_end - 1, 3), btn_z], axis="Y", operation="cut", targets=[panel], name=f"{p}{nm}Bore")
-            c("solid.cylinder", diameter=6.0, height=1.2, base=[xh, round(head_bot, 3), btn_z], axis="Y", operation="new", body_name=f"{p}Plunger{nm}", name=f"{p}{nm}Head")
-            c("solid.cylinder", diameter=3.0, height=round(head_bot + 0.1 - y_end, 3), base=[xs, round(y_end, 3), btn_z], axis="Y", operation="join", targets=[f"{p}Plunger{nm}"], name=f"{p}{nm}Shaft")
-            c("solid.cylinder", diameter=3.0, height=round(y_end - 1.3 - tip_y, 3), base=[xs, round(tip_y, 3), btn_z], axis="Y", operation="join", targets=[f"{p}Plunger{nm}"], touching="one_body", name=f"{p}{nm}Tip")
+            c("solid.cylinder", diameter=2 * half + 1.2, height=cut_len, base=[xp, cut_y0, btn_z], axis="Y", operation="cut", targets=[panel], name=f"{p}{nm}Slot")
         else:
-            c("solid.box", length=5.9, width=round(y_back + 1 - floor, 3), height=5.9, center=[xh, round((y_back + 1 + floor) / 2, 3), btn_z], operation="cut", targets=[panel], name=f"{p}{nm}Pocket")
-            c("solid.box", length=3.4, width=round(y_back + 1 - y_end + 1, 3), height=3.4, center=[xs, round((y_back + 1 + y_end - 1) / 2, 3), btn_z], operation="cut", targets=[panel], name=f"{p}{nm}Bore")
-            c("solid.box", length=5.5, width=1.2, height=5.5, center=[xh, round(head_bot + 0.6, 3), btn_z], operation="new", body_name=f"{p}Plunger{nm}", name=f"{p}{nm}Head")
-            c("solid.box", length=3.0, width=round(head_bot + 0.1 - y_end, 3), height=3.0, center=[xs, round((head_bot + 0.1 + y_end) / 2, 3), btn_z], operation="join", targets=[f"{p}Plunger{nm}"], name=f"{p}{nm}Shaft")
-            c("solid.box", length=3.0, width=round(y_end - 1.3 - tip_y, 3), height=3.0, center=[xs, round((y_end - 1.3 + tip_y) / 2, 3), btn_z], operation="join", targets=[f"{p}Plunger{nm}"], touching="one_body", name=f"{p}{nm}Tip")
-        # neck for the snap clip, right inside the guide block's end
-        c("solid.cylinder", diameter=2.0, height=1.3, base=[xs, round(y_end - 1.3, 3), btn_z], axis="Y", operation="join", targets=[f"{p}Plunger{nm}"], name=f"{p}{nm}Neck")
-        # snap clip: a fork that slides onto the neck from the outside edge
-        x0, x1 = xs - d * 1.9, xs + d * 4.6
-        c("solid.box", length=round(abs(x1 - x0), 3), width=1.2, height=6, center=[round((x0 + x1) / 2, 3), round(y_end - 0.65, 3), btn_z], operation="new", body_name=f"{p}Clip{nm}", name=f"{p}{nm}ClipPlate")
-        c("solid.cylinder", diameter=2.05, height=2, base=[xs, round(y_end - 1.65, 3), btn_z], axis="Y", operation="cut", targets=[f"{p}Clip{nm}"], name=f"{p}{nm}ClipHole")
-        c("solid.box", length=5, width=2, height=1.7, center=[round(xs + d * 2.5, 3), round(y_end - 0.65, 3), btn_z], operation="cut", targets=[f"{p}Clip{nm}"], name=f"{p}{nm}ClipSlot")
-        # label above the head, sunk 0.6 mm, reading right way round from the back
+            c("solid.box", length=2 * half + 1.2, width=cut_len, height=2 * half + 1.2, center=[xp, round(cut_y0 + cut_len / 2, 3), btn_z], operation="cut", targets=[panel], name=f"{p}{nm}Slot")
+        c("solid.box", length=4.2, width=cut_len, height=round(z_root - btn_z, 3), center=[xp, round(cut_y0 + cut_len / 2, 3), round((btn_z + z_root) / 2, 3)], operation="cut", targets=[panel], name=f"{p}{nm}ArmSlot")
+        c("solid.cylinder", diameter=3.8, height=round(cut_y0 - y_end + 1, 3), base=[xs, round(y_end - 1, 3), btn_z], axis="Y", operation="cut", targets=[panel], name=f"{p}{nm}Bore")
+        # the pad (full panel thickness), the 1.2 mm arm on the outside face, and the stalk
+        if rnd:
+            c("solid.cylinder", diameter=2 * half, height=2.4, base=[xp, round(y_front, 3), btn_z], axis="Y", operation="join", targets=[panel], name=f"{p}{nm}Pad")
+        else:
+            c("solid.box", length=2 * half, width=2.4, height=2 * half, center=[xp, round(y_front + 1.2, 3), btn_z], operation="join", targets=[panel], name=f"{p}{nm}Pad")
+        c("solid.box", length=3.0, width=1.2, height=round(z_root + 0.8 - btn_z, 3), center=[xp, round(y_back - 0.6, 3), round((btn_z + z_root + 0.8) / 2, 3)], operation="join", targets=[panel], name=f"{p}{nm}Arm")
+        c("solid.cylinder", diameter=3.0, height=round(y_front + 0.1 - tip_y, 3), base=[xs, round(tip_y, 3), btn_z], axis="Y", operation="join", targets=[panel], name=f"{p}{nm}Stalk")
+        # label beside the pad, sunk 0.6 mm, reading right way round from the back
         c("sketch.create", plane={"origin": [0, y_back, 0], "x_dir": [-1, 0, 0], "y_dir": [0, 0, 1]}, name=f"{p}{nm}LabelSketch")
-        c("sketch.text", text=nm[0], at=[round(-xh, 3), round(btn_z + 4.2, 3)], height=2.8, align="center")
+        c("sketch.text", text=nm[0], at=[round(-(xp + (-1 if rnd else 1) * (half + 2.6)), 3), round(btn_z - 1.4, 3)], height=2.8, align="center")
         c("sketch.finish")
         c("solid.extrude", sketch=f"{p}{nm}LabelSketch", distance=0.6, direction="negative", operation="cut", targets=[panel], name=f"{p}{nm}Label")
 buttons("", "BackPanel", 0, panel_back, pillar_end, pcb_y + 1.5 + sw_h + gap)
@@ -352,9 +337,9 @@ c("solid.extrude", sketch="CouponStopSketch", distance=6, operation="join", targ
 c("solid.box", length=30, width=2.4, height=22, center=[200, pc, JZ], operation="new", body_name="CouponJack", name="CouponJackPlate")
 jack("CpJack", "CouponJack", 200.0, JZ, panel_back, panel_front)
 
-# Button test: a scrap of back panel with 15 mm of guide, and short plungers and clips
+# Button test: a scrap of back panel with both hinge pads, short stalks and 15 mm of guide, printed in place
 BX = 270
-c("solid.box", length=24, width=2.4, height=16, center=[BX - 28.5, pc, btn_z], operation="new", body_name="CouponButtons", name="CouponButtonPlate")
+c("solid.box", length=24, width=2.4, height=26, center=[BX - 28.5, pc, btn_z + 5], operation="new", body_name="CouponButtons", name="CouponButtonPlate")
 c("solid.box", length=18, width=15.4, height=10, center=[BX - 28.5, panel_front + 0.4 - 7.7, btn_z], operation="join", targets=["CouponButtons"], name="CouponButtonGuide")
 buttons("Cp", "CouponButtons", BX, panel_back, panel_front + 0.4 - 15.4, panel_front + 0.4 - 15.4 - 4)
 
@@ -371,13 +356,7 @@ stylus("Cp", SX + silo_x, silo_y + 30, 110.5, 22)
 DX = 420
 c("solid.box", length=sd_board + 6, width=t, height=10, center=[round(DX + sd_x0 + sd_board / 2, 3), t / 2, sd_card_z], operation="new", body_name="CouponSd", name="CouponSdPlate")
 c("solid.box", length=26, width=2.4, height=2.4, center=[DX + sd_x, 0.2, sd_card_z], operation="cut", targets=["CouponSd"], name="CpSdFloppy")
-c("solid.box", length=round(sd_sock_w + 0.4, 3), width=t + 2, height=2.2, center=[DX + sd_x, t / 2, sd_card_z - 0.05], operation="cut", targets=["CouponSd"], name="CpSdMouth")
-c("solid.box", length=sd_board + 2, width=round(t + 0.1 - sd_y0 + 0.1, 3), height=2.0, center=[round(DX + sd_x0 + sd_board / 2, 3), round((sd_y0 - 0.1 + t + 0.1) / 2, 3), round(sd_pcb_bot + 0.8, 3)], operation="cut", targets=["CouponSd"], name="CpSdBoardPocket")
-c("solid.box", length=sd_board + 1.6, width=round(sd_y0 + sd_board + 2.2 - t, 3), height=2.0, center=[round(DX + sd_x0 + sd_board / 2, 3), round((t + sd_y0 + sd_board + 2.2) / 2, 3), round(sd_pcb_bot - 1.0, 3)], operation="join", targets=["CouponSd"], name="CpSdShelf")
-for i, (u, v) in enumerate(sd_holes):
-    c("solid.cylinder", diameter=round(sd_hole - 0.3, 3), height=2.6, base=[DX + sd_x0 + u, round(sd_y0 + v, 3), round(sd_pcb_bot, 3)], axis="Z", operation="join", targets=["CouponSd"], name=f"CpSdPin{i}")
-sd_clip("CpSdClipBack", DX + sd_x0 + 9.5, sd_y0 + sd_board + 2.2, sd_stack_mid, False)
-sd_clip("CpSdClipSide", DX + sd_x0 + sd_board + 1.0, sd_y0 + 14, sd_stack_mid, True)
+sd_mount("CouponSd", DX)
 c("solid.box", length=11, width=15, height=0.8, center=[DX + sd_x, -25, sd_card_z], operation="new", body_name="CouponSdCard", name="CouponSdCard")
 
 # Board caps: the board is held by its four corner pins, which stand 2 mm proud of the PCB back. Each cap is a
