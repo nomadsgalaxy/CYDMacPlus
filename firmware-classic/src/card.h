@@ -1,0 +1,34 @@
+// The microSD card (card.cpp): the ROM, the boot disk and the logo all come
+// from the user's card; the firmware ships none of them. docs/sd-card.md.
+#pragma once
+#include <Arduino.h>
+#include <FS.h>
+#include <TFT_eSPI.h>
+extern "C" {
+#include "disc.h"
+}
+
+// Mac Plus ROM checksums (the first four bytes of the file).
+#define ROM_PLUS_V3 0x4D1F8172
+#define ROM_PLUS_V2 0x4D1EEAE1
+#define ROM_PLUS_V1 0x4D1EEEE1
+
+// After the 128 KB patched ROM in the macrom partition.
+struct __attribute__((packed)) RomHeader {
+    char magic[8];  // "TMACROM1"
+    uint32_t orig_checksum, crc32;
+    uint16_t width, height, memsize_kb, pad;
+};
+
+extern fs::FS *card;
+extern const char *rom_problem;  // why the card's ROM wasn't used, or nullptr
+
+bool card_begin();  // mounts the card if one is in; call again to poll
+void card_test_set_out(bool out);  // test build only: pretend the card is out
+void rom_install_from_card();                  // copies a good /tinymac/macplus.rom into flash
+const char *card_open_disk(disc_descr_t *d);   // nullptr when the disk is ready, else the hint to show
+
+#define LOGO_SMALL 16
+#define LOGO_BIG 48
+void logo_load();                                    // the card's logo, or the built-in one
+void logo_draw(TFT_eSPI &tft, int x, int y, bool big);  // black on white

@@ -153,25 +153,25 @@ const char *const ICON_COMPUTER_ASLEEP[] = {
     nullptr,
 };
 
-// Plain 1-bit apple with the bite on the right and a leaf angled up-right,
-// for the menu bar and the welcome box. 13 x 16.
-const char *const ICON_APPLE[] = {
-    "........###..",
-    ".......####..",
-    "......####...",
-    "......##.....",
-    "..###...###..",
+// The Tiny Mac logo: a little compact computer (our own drawing, nobody's
+// trademark), for the menu bar, the About box and the welcome box. 13 x 16.
+const char *const ICON_LOGO[] = {
     ".###########.",
-    "############.",
-    "###########..",
-    "#########....",
-    "#########....",
-    "#########....",
-    "##########...",
-    "############.",
+    ".#         #.",
+    ".# ####### #.",
+    ".# #     # #.",
+    ".# #     # #.",
+    ".# #     # #.",
+    ".# #     # #.",
+    ".# ####### #.",
+    ".#         #.",
+    ".#         #.",
+    ".#  ###    #.",
+    ".#         #.",
     ".###########.",
-    ".##########..",
-    "...###.###...",
+    "..#########..",
+    "..#########..",
+    ".............",
     nullptr,
 };
 

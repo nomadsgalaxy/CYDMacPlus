@@ -9,23 +9,30 @@
 #include "classic.h"
 #include "net.h"
 #include "wizard.h"
+#include "card.h"
 
 static TFT_eSPI *tft;
 static const int W = 320, H = 240;
 
 // ---------------------------------------------------------------- drawing
 
-static void window(const char *title)
+// A classic window filling the screen, with the logo at the left of its
+// striped title bar.
+void wizard_window(TFT_eSPI &t, const char *title)
 {
-    tft->fillScreen(TFT_WHITE);
-    tft->drawRect(0, 0, W, H, TFT_BLACK);
-    for (int y = 4; y <= 16; y += 2) tft->drawFastHLine(4, y, W - 8, TFT_BLACK);  // striped title bar
-    int tw = tft->textWidth(title, 2) + 16;
-    tft->fillRect((W - tw) / 2, 2, tw, 17, TFT_WHITE);
-    tft->setTextColor(TFT_BLACK, TFT_WHITE);
-    tft->drawCentreString(title, W / 2, 3, 2);
-    tft->drawFastHLine(0, 20, W, TFT_BLACK);
+    t.fillScreen(TFT_WHITE);
+    t.drawRect(0, 0, W, H, TFT_BLACK);
+    for (int y = 4; y <= 16; y += 2) t.drawFastHLine(4, y, W - 8, TFT_BLACK);  // striped title bar
+    int tw = t.textWidth(title, 2) + 16;
+    t.fillRect((W - tw) / 2, 2, tw, 17, TFT_WHITE);
+    t.setTextColor(TFT_BLACK, TFT_WHITE);
+    t.drawCentreString(title, W / 2, 3, 2);
+    t.fillRect(6, 2, LOGO_SMALL + 4, 17, TFT_WHITE);
+    logo_draw(t, 8, 2, false);
+    t.drawFastHLine(0, 20, W, TFT_BLACK);
 }
+
+static void window(const char *title) { wizard_window(*tft, title); }
 
 struct Button {
     int x, y, w, h;

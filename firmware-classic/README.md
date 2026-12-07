@@ -23,18 +23,12 @@ guest/build.sh                               # the Now Playing app (Docker)
 tools/prepare_assets.py --env classic512 \
     --rom vendor/MacPlus.rom --disk vendor/System.dsk \
     --add "guest/build/NowPlaying/NowPlaying.bin=:System Folder:" \
-    --remove ":System Folder:MiniFinder" --startup NowPlaying \
-    --flash /dev/ttyUSB0                     # writes the ROM to flash
-cp build/assets-classic512/tinymac.dsk /path/to/the/microSD/   # the System disk
+    --remove ":System Folder:MiniFinder" --startup NowPlaying
+cp vendor/MacPlus.rom /path/to/the/card/tinymac/macplus.rom
+cp build/assets-classic512/tinymac.dsk /path/to/the/card/tinymac/system.dsk
 ```
 
-The microSD card (FAT32) holds:
-
-| Path | What |
-|---|---|
-| `/tinymac.dsk` | the System disk: a raw 800K or 1.44 MB floppy image starting with `LK`. Writable, so the Finder can save its desktop. Without it the Mac shows the floppy question mark and a line at the bottom says what's missing |
-| `/tinymac.cfg` | optional settings, see [Settings](#settings) |
-| `/update/tinymac.bin` and `/update/tinymac.sig` | optional: a signed firmware the board installs at power-up (see `../docs/updating.md`) |
+Everything Apple-made comes from your microSD card, never from this repo: `/tinymac/macplus.rom` (checked, patched on the board and kept in its flash), `/tinymac/system.dsk` (the boot disk), and optionally `/tinymac/logo.png` or `logo.bmp`, `/tinymac.cfg` and `/update/`. The layout, the accepted ROM checksums and how to partition the card are in [`../docs/sd-card.md`](../docs/sd-card.md). The card is the Mac's floppy: with no ROM anywhere the screen shows a floppy with a blinking question mark (touch and hold for help), and with a ROM but no disk the Mac's own ROM shows it. Putting a card in starts the Mac, no restart needed. (`prepare_assets.py --flash` still writes a ROM straight to flash over USB, for development.)
 
 There are two builds. `classic512` (the default) is a stock 512×342 Mac Plus, scaled down to the panel with anti-aliasing. `classic` patches the ROM to a 320×240 Mac drawn 1:1: everything is sharp, but windows and dialogs made for a 512×342 screen hang off the edge (the Control Panel, for one). Use the same `--env` for both commands.
 
@@ -52,7 +46,7 @@ To go back to the regular Tiny Mac app, `cd ../firmware && pio run -t upload`. T
 | Guest RAM | 128 KB, in 256-byte pages spread over three heap blocks (see below) |
 | Screen | `classic512`: anti-aliased to 320×240 (see below). `classic`: ROM patched to 320×240, drawn 1:1. Only rows that changed are sent to the panel |
 | ROM | 128 KB, memory-mapped from the `macrom` partition |
-| Disk | `/tinymac.dsk` on the microSD card, read and written a sector at a time, paced like a real floppy |
+| Disk | `/tinymac/system.dsk` on the microSD card, read and written a sector at a time, paced like a real floppy |
 | Flash | two 1.875 MB app slots for updates (0x10000, 0x1F0000), ROM at 0x3D0000, settings LittleFS at 0x3F1000 (`../docs/partitions-ota.csv`) |
 
 ### RAM

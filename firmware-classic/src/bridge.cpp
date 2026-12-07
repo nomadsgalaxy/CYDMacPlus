@@ -8,6 +8,7 @@
 #include "net.h"
 #include "tinymac_update.h"
 #include "config.h"
+#include "card.h"
 #include "touch.h"
 #include "umac_ipc.h"
 
@@ -486,6 +487,9 @@ static void handle_line(char *line, size_t len)
     else if (!strcmp(type, "_stats")) classic_print_stats();
     else if (!strcmp(type, "_blsweep")) backlight_sweep();
     else if (!strcmp(type, "_touchdiag")) touch_diag();
+#ifdef TINYMAC_TEST_CARD
+    else if (!strcmp(type, "_card")) card_test_set_out(doc["out"] | false);
+#endif
     else if (!strcmp(type, "_token") && reply_link == LINK_USB) {  // USB is trusted: a LAN token without the on-screen code
         String t = lan_new_token();
         char buf[96];

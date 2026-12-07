@@ -45,6 +45,7 @@
   <div class="note">
     <p>The Classic firmware needs a Mac Plus ROM and a System disk, and neither one comes from this page. Apple never released them, so you bring your own.</p>
     <p>Copy them to a FAT32 microSD card as <code>/tinymac/macplus.rom</code> and <code>/tinymac/system.dsk</code>, put the card in the slot on the board and power it up. Wi-Fi and the rest of the settings go in <code>/tinymac.cfg</code> on the same card, or you set them up on the screen.</p>
+    <p>The ROM has to be a Mac Plus ROM, 131,072 bytes; its first four bytes are its checksum: <code>4D1F8172</code> (v3, best), <code>4D1EEAE1</code> (v2) or <code>4D1EEEE1</code> (v1). The first time it boots, the board keeps a copy in its own flash, so after that the card only needs the disk. If you'd like your own logo on the Tiny Mac's setup screens, add <code>/tinymac/logo.png</code> or <code>logo.bmp</code>. The whole layout is in <a href="https://github.com/nomadsgalaxy/CYDMacPlus/blob/main/docs/sd-card.md">docs/sd-card.md</a>.</p>
     <p>Choosing to erase the device on the first install wipes everything, including a ROM that was already in flash. Updates later on never touch the ROM, the disk or your settings.</p>
   </div>
 

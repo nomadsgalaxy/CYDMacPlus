@@ -23,6 +23,7 @@
 #include "config.h"
 #include "wizard.h"
 #include "tinymac_update.h"
+#include "card.h"
 extern "C" {
 #include "umac.h"
 }
@@ -52,12 +53,6 @@ static uint32_t boot_ms;
 
 // ---------------------------------------------------------------- assets
 
-// Written by tools/prepare_assets.py after the 128 KB patched ROM.
-struct __attribute__((packed)) RomHeader {
-    char magic[8];  // "TMACROM1"
-    uint32_t orig_checksum, crc32;
-    uint16_t width, height, memsize_kb, pad;
-};
 static const char *asset_error = nullptr;
 static char asset_msg[160];
 
@@ -77,7 +72,7 @@ static const uint8_t *load_rom()
     if (!rom) return asset_error = "no macrom partition", nullptr;
     RomHeader h;
     memcpy(&h, rom + 0x20000, sizeof(h));
-    if (memcmp(h.magic, "TMACROM1", 8)) return asset_error = "no ROM flashed (run tools/prepare_assets.py --flash)", nullptr;
+    if (memcmp(h.magic, "TMACROM1", 8)) return asset_error = "no ROM yet", nullptr;
     uint32_t crc = crc32_le(0, rom, 0x20000);
     Serial.printf("[classic] ROM: original checksum %08X, patched for %ux%u %uK, crc %08X (stored %08X)\n",
                   (unsigned)h.orig_checksum, h.width, h.height, h.memsize_kb, (unsigned)crc, (unsigned)h.crc32);
@@ -90,62 +85,12 @@ static const uint8_t *load_rom()
     return rom;
 }
 
-// The System disk: /tinymac.dsk on the microSD card, a raw 800K or 1.44 MB
-// floppy image (no header). It's read and written a sector at a time through
-// umac's disc callbacks, on core 1. The card has the ESP32's second SPI host
-// to itself (touch is bit-banged).
-static SPIClass sd_spi(HSPI);
-static File disk_file;
 static const char *no_disk_hint = nullptr;
 // The no-disk hint sits over the bottom of the picture; it's redrawn after
 // any frame that touched those rows.
 static const int HINT_Y = LCD_H - 22;
 static bool hint_dirty = true;
 static const char *overlay_text();
-
-static int disk_read(void *, uint8_t *data, unsigned int offset, unsigned int len)
-{
-    return disk_file.seek(offset) && disk_file.read(data, len) == (int)len ? 0 : -1;
-}
-
-static int disk_write(void *, uint8_t *data, unsigned int offset, unsigned int len)
-{
-    if (!disk_file.seek(offset) || disk_file.write(data, len) != len) return -1;
-    disk_file.flush();  // a pulled card loses at most this sector
-    return 0;
-}
-
-static bool open_disk(uint32_t *size, bool *read_only)
-{
-    sd_spi.begin(18, 19, 23, 5);
-    if (!SD.begin(5, sd_spi, 20000000)) {
-        no_disk_hint = "No disk: put tinymac.dsk on a microSD card";
-        Serial.println("[disk] no microSD card");
-        return false;
-    }
-    *read_only = false;
-    disk_file = SD.open("/tinymac.dsk", "r+");
-    if (!disk_file) {
-        disk_file = SD.open("/tinymac.dsk", FILE_READ);
-        *read_only = true;
-    }
-    if (!disk_file) {
-        no_disk_hint = "No disk: no tinymac.dsk on the card";
-        Serial.println("[disk] the card has no /tinymac.dsk");
-        return false;
-    }
-    char lk[2] = {};
-    disk_file.read((uint8_t *)lk, 2);
-    *size = disk_file.size();
-    if (lk[0] != 'L' || lk[1] != 'K' || *size % 512 || *size < 400 * 1024 || *size > 1440 * 1024) {
-        no_disk_hint = "No disk: tinymac.dsk isn't a Mac boot floppy";
-        Serial.printf("[disk] /tinymac.dsk: %u bytes, no boot blocks\n", (unsigned)*size);
-        disk_file.close();
-        return false;
-    }
-    Serial.printf("[disk] /tinymac.dsk: %u KB, %s\n", (unsigned)(*size / 1024), *read_only ? "read-only" : "writable");
-    return true;
-}
 
 // Floppy pacing, modelled on the Mac Plus's 800K Sony drive rather than a
 // flat rate: GCR in five speed zones (tracks 0-15 have 12 sectors a side and
@@ -727,17 +672,22 @@ static bool render_row(int ly, uint16_t *out, bool all)
 }
 
 // What the bottom band says: a pairing code beats the no-disk hint.
-static const char *overlay_text() { return lan_pairing_banner() ?: no_disk_hint; }
+// Only a pairing code goes over the Mac's screen; with no disk the ROM's own
+// insert-disk screen stays clean (the help is in docs/sd-card.md).
+static const char *overlay_text() { return lan_pairing_banner(); }
 
 static void draw_hint()
 {
     tft.fillRect(0, HINT_Y, LCD_W, LCD_H - HINT_Y, TFT_BLACK);
+    tft.fillRect(2, HINT_Y + 2, LOGO_SMALL + 2, LOGO_SMALL + 2, TFT_WHITE);
+    logo_draw(tft, 3, HINT_Y + 3, false);
     tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.drawCentreString(overlay_text(), LCD_W / 2, HINT_Y + 3, 2);
+    tft.drawCentreString(overlay_text(), LCD_W / 2 + 10, HINT_Y + 3, 2);
     hint_dirty = false;
 }
 
 static volatile bool mac_stopped = false;  // an update took the Mac's memory
+static volatile bool want_restart_mac = false;  // a disk went in: boot the Mac from it
 
 static void render()
 {
@@ -944,6 +894,19 @@ static void io_task(void *)
             last_draw = now;
             render();
         }
+        static uint32_t last_card = 0;
+        if (no_disk_hint && now - last_card >= 1000) {  // the drive is empty: is a card in now?
+            last_card = now;
+            if (card_begin()) {
+                disc_descr_t d = {};
+                if (!card_open_disk(&d)) {
+                    Serial.println("[disk] card inserted: starting the Mac from it");
+                    discs[0] = d;
+                    no_disk_hint = nullptr;
+                    want_restart_mac = true;
+                }
+            }
+        }
         if (now - last_app >= 500) {
             last_app = now;
             watch_app();
@@ -967,6 +930,95 @@ static void io_task(void *)
 }
 
 // ---------------------------------------------------------------- setup / loop
+
+// Power-up: the logo while the card, the ROM and Wi-Fi get going.
+static void splash()
+{
+    tft.fillScreen(TFT_WHITE);
+    logo_draw(tft, LCD_W / 2 - LOGO_BIG / 2, 70, true);
+    tft.setTextColor(TFT_BLACK, TFT_WHITE);
+    tft.drawCentreString("Tiny Mac", LCD_W / 2, 132, 4);
+}
+
+// The help behind the insert-disk screen (touch and hold): what the card needs.
+static void rom_help()
+{
+    wizard_window(tft, "What Goes on the Card");
+    logo_draw(tft, 14, 32, true);
+    tft.setTextColor(TFT_BLACK, TFT_WHITE);
+    tft.drawString("The microSD card is the Mac's floppy.", 74, 34, 2);
+    tft.drawString("It needs, in a folder called tinymac:", 74, 52, 2);
+    tft.drawString("macplus.rom  your Mac Plus ROM, 131,072", 14, 88, 2);
+    tft.drawString("  bytes: v3 4D1F8172, v2 4D1EEAE1, v1 4D1EEEE1", 14, 106, 2);
+    tft.drawString("system.dsk  a System 3.2 boot floppy image", 14, 130, 2);
+    tft.drawString("The ROM is kept in flash after the first", 14, 158, 2);
+    tft.drawString("boot. More: docs/sd-card.md on GitHub.", 14, 176, 2);
+    if (rom_problem) {
+        tft.setTextColor(TFT_RED, TFT_WHITE);
+        tft.drawCentreString(rom_problem, LCD_W / 2, 212, 2);
+    }
+}
+
+// An original floppy icon (scale u, top-left x,y), with or without its "?".
+static void floppy(int x, int y, int u, bool question)
+{
+    tft.fillRect(x, y, 16 * u, 16 * u, TFT_WHITE);
+    tft.drawRect(x, y, 16 * u, 16 * u, TFT_BLACK);
+    tft.fillTriangle(x + 13 * u, y, x + 16 * u - 1, y, x + 16 * u - 1, y + 3 * u, TFT_BLACK);  // clipped corner
+    tft.drawRect(x + 4 * u, y, 7 * u, 5 * u, TFT_BLACK);            // shutter
+    tft.fillRect(x + 8 * u, y + u, 2 * u, 3 * u, TFT_BLACK);        // its window
+    tft.drawRect(x + 3 * u, y + 8 * u, 10 * u, 8 * u - 1, TFT_BLACK);  // label
+    if (question) tft.drawCentreString("?", x + 8 * u, y + 9 * u, 4);
+}
+
+// No ROM on the card or in flash: like a Mac with no startup disk, a grey
+// desktop and a floppy whose question mark blinks. The card is checked every
+// second; once it has a usable ROM the boot carries on. Touch and hold for
+// the help. This runs before Wi-Fi, so installing the ROM has the heap.
+static void insert_disk_screen()
+{
+    auto desktop = [] {
+        for (int y = 0; y < LCD_H; y++)
+            for (int x = 0; x < LCD_W; x += 2) tft.drawPixel(x + (y & 1), y, TFT_BLACK), tft.drawPixel(x + 1 - (y & 1), y, TFT_WHITE);
+    };
+    desktop();
+    const int u = 3, fx = LCD_W / 2 - 8 * u, fy = LCD_H / 2 - 8 * u;
+    Serial.printf("[classic] no Mac ROM (%s): insert-disk screen\n", rom_problem ? rom_problem : "none on the card or in flash");
+    bool q = true, helping = false;
+    uint32_t last_blink = 0, last_poll = 0, held_since = 0;
+    for (;;) {
+        bridge_poll();
+        wizard_service();
+        uint32_t now = millis();
+        int sx, sy;
+        bool down = classic_touch_sample(&sx, &sy);
+        if (down && !held_since) held_since = now;
+        if (!down) {
+            if (helping && held_since && now - held_since < 1500) {  // a tap closes the help
+                helping = false;
+                desktop();
+            }
+            held_since = 0;
+        }
+        if (down && !helping && now - held_since > 1500) helping = true, rom_help();
+        if (!helping && now - last_blink > 600) {
+            last_blink = now;
+            floppy(fx, fy, u, q = !q);
+        }
+        if (now - last_poll > 1000) {
+            last_poll = now;
+            if (card_begin()) {
+                rom_install_from_card();
+                if (load_rom()) {
+                    Serial.println("[classic] the card has a ROM: carrying on");
+                    tft.fillScreen(TFT_BLACK);
+                    return;
+                }
+            }
+        }
+        delay(20);
+    }
+}
 
 static void halt(const char *why)
 {
@@ -1009,6 +1061,11 @@ void setup()
     uc.progress = update_progress;
     uc.pause = [](bool p) { emu_paused = p; };
     tmu_begin(uc);  // installs /update/tinymac.bin from the card if it's there, and restarts
+    card_begin();
+    rom_install_from_card();  // needs four 32 KB blocks: before Wi-Fi and the Mac take the heap
+    logo_load();
+    if (!load_rom()) insert_disk_screen();  // the card is the floppy: wait for one with a ROM
+    splash();
     net_load_config();
     touch_begin();
     prefs.begin("tmclassic", false);
@@ -1058,10 +1115,9 @@ void setup()
     disk_fast = config_get("disk") == "fast";
 
     const uint8_t *rom = load_rom();
-    uint32_t disk_size = 0;
     if (!rom) halt(asset_error);
-    bool disk_ro = true;
-    bool have_disk = open_disk(&disk_size, &disk_ro);
+    no_disk_hint = card_open_disk(&discs[0]);  // with no disk the drive is empty and the ROM asks for one
+    if (no_disk_hint) Serial.printf("[disk] %s\n", no_disk_hint);
 
     setup_view();
     mouse_q = xQueueCreate(64, sizeof(MouseEv));
@@ -1072,12 +1128,6 @@ void setup()
                   (unsigned)UMAC_MEMSIZE, (unsigned)ram_chunks, (unsigned)FB_SIZE,
                   (unsigned)heap_caps_get_free_size(CAPS), (unsigned)heap_caps_get_largest_free_block(CAPS));
 
-    if (have_disk) {  // otherwise the drive is empty and the Mac asks for a disk
-        discs[0].size = disk_size;
-        discs[0].read_only = disk_ro;
-        discs[0].op_read = disk_read;
-        discs[0].op_write = disk_write;
-    }
     umac_init(umac_ram_pages[0], (void *)rom, fb, discs);
     xTaskCreatePinnedToCore(io_task, "io", 6144, nullptr, 2, nullptr, 0);
     mac_start_ms = millis();
@@ -1091,6 +1141,11 @@ void loop()
     static uint64_t next_vsync = 16667;
     static uint32_t last_1hz = millis();
     while (emu_paused || mac_stopped) delay(1);
+    if (want_restart_mac) {  // like inserting a floppy at the "?": the Mac starts from it
+        want_restart_mac = false;
+        umac_init(umac_ram_pages[0], (void *)load_rom(), fb, discs);
+        mac_start_ms = millis();
+    }
     for (int i = 0; i < 20; i++) {
         umac_loop();
         emu_us += UMAC_EXECLOOP_QUANTUM;

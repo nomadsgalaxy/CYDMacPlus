@@ -86,7 +86,7 @@ class Board:
         self.s.rts = True   # EN low
         time.sleep(0.1)
         self.s.rts = False
-        if not self.pump(75, until=("Mac powered on", "[wizard] found", "[wizard] joining saved", "STOP")):
+        if not self.pump(75, until=("Mac powered on", "[wizard] found", "[wizard] joining saved", "insert-disk screen", "STOP")):
             raise SystemExit("the board didn't start the emulator (see the log above)")
 
     def touch(self, x, y, down):
@@ -113,7 +113,15 @@ class Board:
         self.touch(x2, y2, False)
         self.pump(0.1)
 
-    def fbdump(self):
+    def fbdump(self, tries=3):
+        for i in range(tries):
+            try:
+                return self._fbdump()
+            except (RuntimeError, ValueError) as e:  # a line another print cut into
+                self._emit(f"[ctl] framebuffer dump failed ({e}), again")
+        raise RuntimeError("no clean framebuffer dump")
+
+    def _fbdump(self):
         self.send({"type": "_fbdump"})
         end = time.time() + 30
         header, chunks = None, []

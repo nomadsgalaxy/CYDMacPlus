@@ -10,7 +10,7 @@ const lv_image_dsc_t *tile_make(int w, int h, const uint8_t *bits);
 
 extern const char *const ICON_COMPUTER_HAPPY[];
 extern const char *const ICON_COMPUTER_ASLEEP[];
-extern const char *const ICON_APPLE[];
+extern const char *const ICON_LOGO[];
 extern const char *const ICON_PREV[];
 extern const char *const ICON_NEXT[];
 extern const char *const ICON_PLAY[];

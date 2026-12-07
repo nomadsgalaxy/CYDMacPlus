@@ -1,0 +1,80 @@
+# The microSD card
+
+The Tiny Mac Classic firmware is a Mac Plus without its ROM or its System disk. Apple never released either, so nothing Apple-made comes with this project: not in the repo, the releases or the web flasher. You put your own on a microSD card, and the card works like the Mac's floppy: no card (or one without a usable disk) shows the "insert a disk" screen, and putting a card in starts the Mac.
+
+## What goes on it
+
+Format the card FAT32 (the first partition, see [Partitions](#partitions) below).
+
+| Path | What | Needed? |
+|---|---|---|
+| `/tinymac/macplus.rom` | your Mac Plus ROM | the first time |
+| `/tinymac/system.dsk` | the boot disk: a raw 400K, 800K or 1.44 MB floppy image (it starts with the letters `LK`) | yes |
+| `/tinymac/logo.png` or `logo.bmp` | your logo for the Tiny Mac's own screens | no |
+| `/tinymac.cfg` | settings, `key=value` lines | no |
+| `/update/tinymac.bin` and `tinymac.sig` | a signed firmware to install at power-up | no |
+
+`/tinymac.dsk` at the top of the card also works as the boot disk, for cards made before the `tinymac` folder.
+
+### The ROM
+
+A Mac Plus ROM, exactly 131,072 bytes. Its first four bytes are a checksum of the rest, and the board checks both:
+
+| Revision | Checksum |
+|---|---|
+| v3 (the last one, and the one this was tested with) | `4D1F8172` |
+| v2 | `4D1EEAE1` |
+| v1 | `4D1EEEE1` |
+
+Before patching it for the Tiny Mac's screen and memory, the board also checks that every byte it changes holds what a Mac Plus ROM has there, so a ROM it can't handle is refused instead of turned into garbage. v3 and v2 pass that check; v1 hasn't been tried.
+
+The first time the board boots with a good ROM it keeps a patched copy in its own flash (the `macrom` partition, which updates never touch). After that the card only needs the disk. If the card's ROM changes, the copy is replaced at the next power-up. With no ROM on the card and none in flash, the screen shows a floppy with a blinking question mark; touch and hold it for a reminder of what the card needs.
+
+To dump your own ROM you need a Mac Plus (or its two ROM chips and an EPROM reader). The chips are byte-interleaved: one holds the even bytes, the other the odd ones.
+
+### The disk
+
+`/tinymac/system.dsk` is a raw floppy image (no DiskCopy header). The project was tested with the System 3.2 / Finder 5.3 "System Tools" 800K disk. The disk is writable, so the Finder can save its desktop and you can save files; every write goes straight to the card.
+
+`firmware-classic/tools/prepare_assets.py` makes the disk for you from a stock System disk: it adds the Now Playing app, makes it the startup application, and writes `build/assets-classic512/tinymac.dsk`, which you copy to the card as `/tinymac/system.dsk`.
+
+### The logo
+
+Optional. A PNG (any kind, transparency counts as white) or an uncompressed BMP (1, 8, 24 or 32 bits), any size. It's shrunk to fit, keeping its shape, and turned black and white at half brightness, in two sizes: 16×16 for the title bars and 48×48 for the start-up screen. Simple, high-contrast shapes come out best. Without one, the Tiny Mac draws its own little compact-computer icon.
+
+This is for the Tiny Mac's own screens (start-up, Wi-Fi setup, the insert-disk screen). The menu bar inside the Mac comes from your ROM and System, as it would on a real one.
+
+### Settings
+
+`/tinymac.cfg` holds `key=value` lines; `#` starts a comment. The keys and their defaults are in `firmware-classic/README.md` ("Settings"). The card's file wins over what the board has saved, so it's the zero-typing way to set up Wi-Fi:
+
+```
+wifi_ssid=Home
+wifi_pass=hunter22
+place=Philadelphia
+lat=39.95
+lon=-75.17
+```
+
+## Partitions
+
+A plain card with one FAT32 partition works. For the paged guest RAM (when it lands), the card also wants a raw scratch partition at the end:
+
+| | Type | Size | What |
+|---|---|---|---|
+| p1 | FAT32 (`0x0C`), label `TINYMAC` | the rest of the card | the files above |
+| p2 | `0xDA` (non-FS data) | 64 MiB, at the end | scratch for guest RAM; never trusted, never needs formatting |
+
+Linux (the card at `/dev/sdX`; this wipes it):
+
+```sh
+printf 'label: dos\n,-64MiB,c\n,,da\n' | sudo sfdisk /dev/sdX && sudo mkfs.vfat -F 32 -n TINYMAC /dev/sdX1
+```
+
+macOS (the card at `/dev/diskN`, from `diskutil list`; this wipes it):
+
+```sh
+diskutil partitionDisk /dev/diskN MBR FAT32 TINYMAC R "Free Space" SCRATCH 64M
+```
+
+then set the second partition's type with `sudo fdisk -e /dev/diskN`, `setpid 2`, `DA`, `write`, `quit`.

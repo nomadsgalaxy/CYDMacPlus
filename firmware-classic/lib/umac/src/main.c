@@ -590,6 +590,10 @@ int     umac_init(void *ram_base, void *rom_base, void *fb_base, disc_descr_t di
         _ram_base = ram_base;
         _rom_base = rom_base;
         _fb_base = fb_base;
+        /* Tiny Mac: init can run again (a disk inserted at the "?"), so start
+         * from the power-on memory map: ROM overlaid at 0 for the reset vector. */
+        overlay = 1;
+        update_overlay_layout();
 
 	m68k_init();
 	m68k_set_cpu_type(M68K_CPU_TYPE_68000);

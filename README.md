@@ -5,7 +5,7 @@ A gift for my brother: an ESP32-2432S028R "Cheap Yellow Display" in a mini compa
 | Boot | Welcome | Now Playing |
 |---|---|---|
 | ![Boot](docs/screens/01_boot.png) | ![Welcome](docs/screens/02_welcome.png) | ![Now Playing](docs/screens/04_main_bw.png) |
-| **Colour art (hold the art)** | **About (tap the apple)** | **Screensaver** |
+| **Colour art (hold the art)** | **About (tap the logo)** | **Screensaver** |
 | ![Colour art](docs/screens/05_main_color.png) | ![About](docs/screens/06_about.png) | ![Screensaver](docs/screens/07_screensaver.png) |
 
 These are real renders from the simulator, which runs the same UI code as the board.
@@ -13,6 +13,7 @@ These are real renders from the simulator, which runs the same UI code as the bo
 ## What's in here
 
 - `firmware/` is the PlatformIO project for the board (Arduino, LVGL 9.5, TFT_eSPI).
+- `firmware-classic/` is the other firmware: a real Mac Plus emulator running classic Mac OS, with Now Playing as a Mac app. It needs your own Mac Plus ROM and System disk on a microSD card; nothing Apple-made comes with this project. See [`docs/sd-card.md`](docs/sd-card.md).
 - `mac/` is the menu bar app for the Mac (Swift, macOS 14 or newer).
 - `sim/` builds the board's UI on Linux or macOS so you can see and test it without hardware.
 - `linux/` is the sidecar for Linux (one Python file, standard library only, MPRIS for now playing).
@@ -73,7 +74,7 @@ If you'd rather not have the cable going to your Mac, open the setup window from
 - Tap the album art, or the middle button, to play or pause.
 - Swipe left for the next song and right for the previous one, or use the buttons.
 - Hold your finger on the album art for a second to switch between black-and-white and colour art.
-- Tap the apple in the corner to see the version, how it's connected and how much memory is free. Tap the box to close it.
+- Tap the logo in the corner to see the version, how it's connected and how much memory is free. Tap the box to close it.
 - Touch the screen to wake it from the screensaver. It also wakes up on its own when music starts.
 
 ## Testing without a board

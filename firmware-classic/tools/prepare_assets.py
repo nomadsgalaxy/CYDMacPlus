@@ -82,7 +82,7 @@ def patch_rom(rom_path, w, h, mem, workdir):
     src = os.path.join(HERE, "romtool")
     inc = [f"-I{ROOT}/lib/umac/include", f"-I{ROOT}/lib/umac/src/musashi"]
     subprocess.run(["cc", "-O1", f"-DDISP_WIDTH={w}", f"-DDISP_HEIGHT={h}", f"-DUMAC_MEMSIZE={mem}", *inc,
-                    f"{src}/romtool.c", f"{src}/rom.c", "-o", tool], check=True)
+                    f"{src}/romtool.c", f"{ROOT}/lib/umac/src/rom.c", "-o", tool], check=True)
     out = os.path.join(workdir, "patched.rom")
     subprocess.run([tool, rom_path, out], check=True)
     return open(out, "rb").read()

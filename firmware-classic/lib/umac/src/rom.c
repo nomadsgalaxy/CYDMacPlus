@@ -58,28 +58,31 @@ static const uint8_t sony_driver[] = {
 
 ////////////////////////////////////////////////////////////////////////////////
 
+/* Tiny Mac: the ROM can sit in eight 16 KB pieces (with the SD card mounted
+ * the board's biggest free block is under 32 KB), so every byte goes through RB(). */
+static uint8_t *rom_part[ROM_PIECES];
+#define RB(o)   rom_part[(o) / ROM_PIECE][(o) % ROM_PIECE]
+#define RB16(o) ((RB(o) << 8) | RB((o) + 1))
+
 static uint32_t rom_get_version(uint8_t *rom_base)
 {
-#if BYTE_ORDER == LITTLE_ENDIAN
-        return __builtin_bswap32(*(uint32_t *)rom_base);
-#else
-        return *(uint32_t *)rom_base);
-#endif
+        (void)rom_base;
+        return ((uint32_t)RB16(0) << 16) | RB16(2);
 }
 
 /* Not perf-critical, so open-coding to support BE _and_ unaligned access */
 #define ROM_WR32(offset, data) do {                                     \
-                rom_base[(offset)+0] = ((data) >> 24) & 0xff;           \
-                rom_base[(offset)+1] = ((data) >> 16) & 0xff;           \
-                rom_base[(offset)+2] = ((data) >> 8) & 0xff;            \
-                rom_base[(offset)+3] = (data) & 0xff;                   \
+                RB((offset)+0) = ((data) >> 24) & 0xff;           \
+                RB((offset)+1) = ((data) >> 16) & 0xff;           \
+                RB((offset)+2) = ((data) >> 8) & 0xff;            \
+                RB((offset)+3) = (data) & 0xff;                   \
         } while (0)
 #define ROM_WR16(offset, data) do {                             \
-                rom_base[(offset)+0] = ((data) >> 8) & 0xff;    \
-                rom_base[(offset)+1] = (data) & 0xff;           \
+                RB((offset)+0) = ((data) >> 8) & 0xff;    \
+                RB((offset)+1) = (data) & 0xff;           \
         } while (0)
 #define ROM_WR8(offset, data) do {                              \
-                rom_base[(offset)+0] = (data) & 0xff;           \
+                RB((offset)+0) = (data) & 0xff;           \
         } while (0)
 
 
@@ -94,7 +97,7 @@ static void     rom_patch_plusv3(uint8_t *rom_base)
         ROM_WR16(0xd92, 0xb381 /* eor.l d1, d1 */);     // Checksum compares 'same' kthx
 
         /* Replace .Sony driver: */
-        memcpy(rom_base + ROM_PLUSv3_SONYDRV, sony_driver, sizeof(sony_driver));
+        for (unsigned i = 0; i < sizeof(sony_driver); i++) RB(ROM_PLUSv3_SONYDRV + i) = sony_driver[i];
         /* Register the FaultyRegion for the Sony driver: */
         ROM_WR32(ROM_PLUSv3_SONYDRV + sizeof(sony_driver) - 4, PV_SONY_ADDR);
 
@@ -234,23 +237,36 @@ static void     rom_patch_plusv3(uint8_t *rom_base)
 #endif
 }
 
-int      rom_patch(uint8_t *rom_base)
+/* Tiny Mac: rather than trusting the version number, check that every place
+ * the patches touch holds what a Plus v3 ROM has there (v2 matches too). A
+ * ROM that doesn't is refused instead of being patched into garbage. */
+static int rom_sites_ok(void)
 {
-        uint32_t v = rom_get_version(rom_base);
-        int r = -1;
-        /* See https://docs.google.com/spreadsheets/d/1wB2HnysPp63fezUzfgpk0JX_b7bXvmAg6-Dk7QDyKPY/edit#gid=840977089
-         */
-        switch(v) {
-        case ROM_PLUSv3_VERSION:
-        case ROM_PLUSv2_VERSION:
-                rom_patch_plusv3(rom_base);
-                r = 0;
-                break;
-
-        default:
-                RERR("Unknown ROM version %08x, no patching", v);
-        }
-
-        return r;
+        static const char sony[] = "\x05.Sony";
+        if (RB16(0xd92) != 0xb781) return 0;            /* eor.l d3, d1 */
+        if (RB16(0x494) != 342 || RB16(0x498) != 512) return 0;
+        if (RB16(0x1e68) != 342 || RB16(0x1e6e) != 512 || RB16(0x1e82) != 342) return 0;
+        for (int i = 0; i < 6; i++)
+                if (RB(ROM_PLUSv3_SONYDRV + 0x12 + i) != (uint8_t)sony[i]) return 0;
+        return 1;
 }
 
+/* Patches a ROM held in ROM_PIECES pieces. 0 = done, -1 = not a ROM we can patch. */
+int      rom_patch_split(uint8_t *part[ROM_PIECES])
+{
+        for (int i = 0; i < ROM_PIECES; i++) rom_part[i] = part[i];
+        uint32_t v = rom_get_version(part[0]);
+        if (!rom_sites_ok()) {
+                RERR("ROM %08x: the bytes the patches change aren't what a Mac Plus v3 ROM has, no patching", v);
+                return -1;
+        }
+        rom_patch_plusv3(part[0]);
+        return 0;
+}
+
+int      rom_patch(uint8_t *rom_base)
+{
+        uint8_t *part[ROM_PIECES];
+        for (int i = 0; i < ROM_PIECES; i++) part[i] = rom_base + i * ROM_PIECE;
+        return rom_patch_split(part);
+}

@@ -49,7 +49,7 @@ static struct {
 } wx;
 
 // ---- objects ----
-static const lv_image_dsc_t *img_desktop, *img_stripes, *img_apple, *img_prev, *img_next,
+static const lv_image_dsc_t *img_desktop, *img_stripes, *img_logo, *img_prev, *img_next,
     *img_play, *img_pause, *img_note, *img_trash, *img_wx[7], *img_asleep;
 static lv_obj_t *scr_main, *scr_saver, *scr_boot;
 static lv_obj_t *lbl_clock, *lbl_title, *lbl_artist, *lbl_album, *lbl_elapsed, *lbl_remain;
@@ -250,7 +250,7 @@ static void on_gesture(lv_event_t *e)
 
 static void update_about();
 
-static void on_apple(lv_event_t *)
+static void on_logo(lv_event_t *)
 {
     if (lv_obj_has_flag(about_box, LV_OBJ_FLAG_HIDDEN)) {
         update_about();
@@ -276,10 +276,10 @@ static void build_main()
     // Menu bar
     lv_obj_t *mb = box(scr_main, 0, 0, SCREEN_W, 19, WHITE);
     box(scr_main, 0, 19, SCREEN_W, 1, BLACK);
-    lv_obj_t *apple_hit = box(mb, 0, 0, 30, 19, WHITE);
-    lv_obj_add_flag(apple_hit, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(apple_hit, on_apple, LV_EVENT_CLICKED, nullptr);
-    image(apple_hit, img_apple, 10, 2);
+    lv_obj_t *logo_hit = box(mb, 0, 0, 30, 19, WHITE);
+    lv_obj_add_flag(logo_hit, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(logo_hit, on_logo, LV_EVENT_CLICKED, nullptr);
+    image(logo_hit, img_logo, 10, 2);
     label(mb, &chicago_16, 36, 1, 0, "File", BLACK);
     label(mb, &chicago_16, 76, 1, 0, "Edit", BLACK);
     lbl_clock = label(mb, &chicago_16, 0, 1, 0, "", BLACK);
@@ -332,7 +332,7 @@ static void build_main()
     lv_obj_set_style_pad_hor(tl, 2, 0);
     lv_obj_align(tl, LV_ALIGN_TOP_LEFT, 266, 216);
 
-    // About box (tap the apple). One clickable layer holds the shadow and the box.
+    // About box (tap the logo). One clickable layer holds the shadow and the box.
     about_box = lv_obj_create(scr_main);
     lv_obj_remove_style_all(about_box);
     lv_obj_set_pos(about_box, 50, 44);
@@ -342,7 +342,7 @@ static void build_main()
     box(about_box, 1, 1, 220, 148, BLACK);
     lv_obj_t *ab = box(about_box, 0, 0, 220, 148, WHITE, 1);
     box(ab, 2, 2, 214, 142, WHITE, 2);
-    image(ab, img_apple, 14, 11);
+    image(ab, img_logo, 14, 11);
     label(ab, &chicago_16, 34, 11, 0, "Tiny Mac", BLACK);
     about_text = label(ab, &chicago_12, 14, 36, 0, "", BLACK);
     lv_obj_set_style_text_line_space(about_text, 2, 0);
@@ -398,8 +398,8 @@ static void show_welcome()
     lv_obj_t *w = box(scr_boot, 50, 84, 220, 72, WHITE, 1);
     lv_obj_t *t = label(w, &chicago_16, 0, 0, 0, "Welcome to Tiny Mac.", BLACK);
     lv_obj_align(t, LV_ALIGN_TOP_MID, 8, 16);
-    lv_obj_t *apple = image(w, img_apple, 0, 0);
-    lv_obj_align_to(apple, t, LV_ALIGN_OUT_LEFT_MID, -6, -1);
+    lv_obj_t *logo = image(w, img_logo, 0, 0);
+    lv_obj_align_to(logo, t, LV_ALIGN_OUT_LEFT_MID, -6, -1);
     lv_obj_t *bar = box(w, 40, 46, 136, 9, WHITE, 1);
     welcome_fill = box(bar, 0, 0, 0, 7, BLACK);
 }
@@ -728,7 +728,7 @@ void app_start(const Settings &s)
     static const uint8_t stripe_bits[2] = {1, 0};
     img_desktop = tile_make(2, 2, desk_bits);
     img_stripes = tile_make(1, 2, stripe_bits);
-    img_apple = icon_make(ICON_APPLE, 1);
+    img_logo = icon_make(ICON_LOGO, 1);
     img_prev = icon_make(ICON_PREV, 1);
     img_next = icon_make(ICON_NEXT, 1);
     img_play = icon_make(ICON_PLAY, 1);
