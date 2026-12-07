@@ -26,6 +26,12 @@ sw_travel, stop_extra = 0.25, 0.2          # switch travel, extra travel before 
 stylus_bore, stylus_depth = 4.8, 85.0     # bore diameter before the ribs, depth below the cap seat
 rib = 0.25                                 # friction ribs stand this far into the bore
 silo_x, silo_y = -43.5, 80.0
+# microSD extension (UCTRONICS-style): 28 x 28 mm remote board behind the floppy slot. Hole size and
+# positions are estimates from the listing photo: measure the real board. u runs along the socket edge, v toward the FFC edge.
+sd_board, sd_hole = 28.0, 2.7
+sd_holes = ((24.5, 3.5), (3.5, 24.5))        # hole centres (u, v) from the socket-side corner
+sd_sock_u, sd_sock_w = 10.0, 14.0            # socket centre along u, socket width
+sd_x, sd_card_z, sd_inset = 17.0, 39.0, 1.0  # slot centre X, card plane height, socket mouth behind the front face
 bx, bz = -(W / 2) + 13.5, 13.5                              # badge centre
 
 C = []
@@ -182,6 +188,46 @@ silo_cut("Silo", "Housing", silo_x, silo_y, z_bot, z_top + 1)
 c("solid.cylinder", diameter=6.6, height=3.0, base=[silo_x, silo_y, round(z_seat, 3)], axis="Z", operation="cut", targets=["Housing"], name="SiloSeat")
 c("solid.box", length=5, width=4, height=3, center=[silo_x + 2.5, silo_y, round(z_top - 1.6 + 1.5, 3)], operation="cut", targets=["Housing"], name="SiloFingerNotch")
 
+# microSD remote board behind the floppy slot: shelf from the front plate, teardrop pins through its holes,
+# the socket mouth set into the front plate, and two snap-on U-clips (separate parts, printed flat).
+sd_pcb_top = sd_card_z - 1.0
+sd_pcb_bot = sd_pcb_top - 1.6
+sd_x0 = sd_x - sd_sock_u                     # board's socket-side corner
+sd_y0 = sd_inset + 0.3                       # board front edge (socket overhangs it by about 0.3)
+c("solid.box", length=round(sd_sock_w + 0.4, 3), width=t + 2, height=2.2, center=[sd_x, t / 2, sd_card_z - 0.05], operation="cut", targets=["Housing"], name="SdMouth")
+c("solid.box", length=sd_board + 2, width=round(t + 0.1 - sd_y0 + 0.1, 3), height=2.0, center=[round(sd_x0 + sd_board / 2, 3), round((sd_y0 - 0.1 + t + 0.1) / 2, 3), round(sd_pcb_bot + 0.8, 3)],
+  operation="cut", targets=["Housing"], name="SdBoardPocket")
+c("solid.box", length=sd_board + 1.6, width=round(sd_y0 + sd_board + 2.2 - t, 3), height=2.0, center=[round(sd_x0 + sd_board / 2, 3), round((t + sd_y0 + sd_board + 2.2) / 2, 3), round(sd_pcb_bot - 1.0, 3)],
+  operation="join", targets=["Housing"], name="SdShelf")
+for i, (u, v) in enumerate(sd_holes):
+    px, py, r = sd_x0 + u, sd_y0 + v, (sd_hole - 0.3) / 2
+    k = r * math.sqrt(0.5)
+    c("sketch.create", plane="XY", offset=round(sd_pcb_bot, 3), name=f"SdPinSketch{i}")
+    c("sketch.circle.center", center=[round(px, 3), round(py, 3)], radius=round(r, 3))
+    yc = sd_hole / 2 - 0.15                 # teardrop (up in print) cut flat so it still fits the round hole
+    xc = yc - k
+    c("sketch.line", points=[[round(px - k, 3), round(py + k, 3)], [round(px + k, 3), round(py + k, 3)], [round(px + xc, 3), round(py + yc, 3)], [round(px - xc, 3), round(py + yc, 3)]], closed=True)
+    c("sketch.finish")
+    c("solid.extrude", sketch=f"SdPinSketch{i}", distance=2.6, operation="join", targets=["Housing"], name=f"SdPin{i}")
+# FFC guide: a channel on the inside of the front plate below the TF-slot plug, so the ribbon hangs straight
+tf_x = bc + 3.65                             # TF socket centre (board x about +3.6 mm, from the photo)
+for sx in (-1, 1):
+    c("solid.box", length=1.2, width=18, height=13, center=[round(tf_x + sx * 7.0, 3), t + 9, 48.5], operation="join", targets=["Housing"], name=f"SdFfcGuide{'LR'[sx > 0]}")
+def sd_clip(name, x, y, z_mid, along_x):
+    """U-clip that pinches the shelf and the board together: 3.3 mm gap over a 3.6 mm stack."""
+    w, leg, gap, th, base = 8.0, 5.0, 3.3, 1.2, 1.6
+    if along_x:   # slides on from +X
+        c("solid.box", length=base, width=w, height=gap + 2 * th, center=[round(x + base / 2, 3), y, z_mid], operation="new", body_name=name, name=name + "Base")
+        for sz in (-1, 1):
+            c("solid.box", length=leg, width=w, height=th, center=[round(x - leg / 2, 3), y, round(z_mid + sz * (gap + th) / 2, 3)], operation="join", targets=[name], name=f"{name}Leg{sz:+d}")
+    else:         # slides on from +Y
+        c("solid.box", length=w, width=base, height=gap + 2 * th, center=[x, round(y + base / 2, 3), z_mid], operation="new", body_name=name, name=name + "Base")
+        for sz in (-1, 1):
+            c("solid.box", length=w, width=leg, height=th, center=[x, round(y - leg / 2, 3), round(z_mid + sz * (gap + th) / 2, 3)], operation="join", targets=[name], name=f"{name}Leg{sz:+d}")
+sd_stack_mid = (sd_pcb_bot - 2.0 + sd_pcb_top) / 2
+sd_clip("SdClipBack", sd_x0 + 9.5, sd_y0 + sd_board + 2.2, sd_stack_mid, False)
+sd_clip("SdClipSide", sd_x0 + sd_board + 1.0, sd_y0 + 14, sd_stack_mid, True)
+
 # Back panel (recessed 2.7 mm)
 hw_D = W / 2 - step - (D - bez) * a
 phw, ptop, pbot = round(hw_D - 5 + math.sqrt(25 - (5 - 2.7) ** 2) - t - 0.4, 2), rear_top(panel_back) - t - 0.6, t + 0.3
@@ -335,6 +381,19 @@ c("solid.box", length=12, width=26, height=25, center=[SX + silo_x, silo_y - 3, 
 silo_cut("CpSilo", "CouponSilo", SX + silo_x, silo_y, 85, 115)
 c("solid.cylinder", diameter=6.6, height=3.0, base=[SX + silo_x, silo_y, 110.5], axis="Z", operation="cut", targets=["CouponSilo"], name="CpSiloSeat")
 stylus("Cp", SX + silo_x, silo_y + 30, 110.5, 22)
+
+# microSD test: a scrap of front plate with the slot, mouth, board pocket, shelf and pins, two clips and a dummy card
+DX = 420
+c("solid.box", length=sd_board + 6, width=t, height=10, center=[round(DX + sd_x0 + sd_board / 2, 3), t / 2, sd_card_z], operation="new", body_name="CouponSd", name="CouponSdPlate")
+c("solid.box", length=26, width=2.4, height=2.4, center=[DX + sd_x, 0.2, sd_card_z], operation="cut", targets=["CouponSd"], name="CpSdFloppy")
+c("solid.box", length=round(sd_sock_w + 0.4, 3), width=t + 2, height=2.2, center=[DX + sd_x, t / 2, sd_card_z - 0.05], operation="cut", targets=["CouponSd"], name="CpSdMouth")
+c("solid.box", length=sd_board + 2, width=round(t + 0.1 - sd_y0 + 0.1, 3), height=2.0, center=[round(DX + sd_x0 + sd_board / 2, 3), round((sd_y0 - 0.1 + t + 0.1) / 2, 3), round(sd_pcb_bot + 0.8, 3)], operation="cut", targets=["CouponSd"], name="CpSdBoardPocket")
+c("solid.box", length=sd_board + 1.6, width=round(sd_y0 + sd_board + 2.2 - t, 3), height=2.0, center=[round(DX + sd_x0 + sd_board / 2, 3), round((t + sd_y0 + sd_board + 2.2) / 2, 3), round(sd_pcb_bot - 1.0, 3)], operation="join", targets=["CouponSd"], name="CpSdShelf")
+for i, (u, v) in enumerate(sd_holes):
+    c("solid.cylinder", diameter=round(sd_hole - 0.3, 3), height=2.6, base=[DX + sd_x0 + u, round(sd_y0 + v, 3), round(sd_pcb_bot, 3)], axis="Z", operation="join", targets=["CouponSd"], name=f"CpSdPin{i}")
+sd_clip("CpSdClipBack", DX + sd_x0 + 9.5, sd_y0 + sd_board + 2.2, sd_stack_mid, False)
+sd_clip("CpSdClipSide", DX + sd_x0 + sd_board + 1.0, sd_y0 + 14, sd_stack_mid, True)
+c("solid.box", length=11, width=15, height=0.8, center=[DX + sd_x, -25, sd_card_z], operation="new", body_name="CouponSdCard", name="CouponSdCard")
 
 json.dump({"commands": C}, open(sys.argv[1], "w"), indent=1)
 print(f"phw={phw} JX={JX} JZ={JZ} rear_y={rear_y:.2f} zs={zs:.3f} pcb_y={pcb_y} panel y {panel_front:.2f}..{panel_back:.2f} top {ptop:.3f} btn_z={btn_z:.3f} steps={len(C)}")
