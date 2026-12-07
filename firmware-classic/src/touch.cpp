@@ -247,3 +247,17 @@ float touch_calibrate(TFT_eSPI &tft, uint32_t timeout_ms)
     Serial.println("[cal] saved to NVS (namespace touch, key aff)");
     return sum / 5;
 }
+
+// Proof that the bit-banged link works without a finger on the panel: the
+// controller's own temperature diode (TEMP0) and its VBAT input answer with
+// steady mid-range numbers only if every clock and bit is right.
+void touch_diag()
+{
+    for (int i = 0; i < 3; i++) {
+        digitalWrite(PIN_TOUCH_CS, LOW);
+        int t0 = channel(0x84), vbat = channel(0xA4), x = channel(0xD0);
+        digitalWrite(PIN_TOUCH_CS, HIGH);
+        Serial.printf("[touch] diag: TEMP0 %d, VBAT %d, X (no touch) %d\n", t0, vbat, x);
+        delay(50);
+    }
+}

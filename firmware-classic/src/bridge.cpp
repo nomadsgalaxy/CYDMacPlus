@@ -130,7 +130,7 @@ void bridge_send_hello(bool auth)
     d["fw"] = TINYMAC_FW_VERSION;
     d["id"] = bridge_device_id();
     JsonArray caps = d["caps"].to<JsonArray>();
-    for (const char *c : {"now", "art", "cmd", "brightness", "config", "wifi"}) caps.add(c);
+    for (const char *c : {"now", "art", "cmd", "brightness", "config", "wifi", "ota"}) caps.add(c);
     d["auth"] = auth;
     d["heap"] = ESP.getFreeHeap();
     d["min_heap"] = ESP.getMinFreeHeap();
@@ -485,6 +485,7 @@ static void handle_line(char *line, size_t len)
     else if (!strcmp(type, "_touch")) classic_inject_touch(doc["x"] | 0, doc["y"] | 0, doc["down"] | false);
     else if (!strcmp(type, "_stats")) classic_print_stats();
     else if (!strcmp(type, "_blsweep")) backlight_sweep();
+    else if (!strcmp(type, "_touchdiag")) touch_diag();
     else if (!strcmp(type, "_token") && reply_link == LINK_USB) {  // USB is trusted: a LAN token without the on-screen code
         String t = lan_new_token();
         char buf[96];
