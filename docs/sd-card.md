@@ -75,7 +75,7 @@ The board remembers up to five networks (`wifi_ssid` to `wifi5_ssid`, each with 
 
 ## Partitions
 
-A plain card with one FAT32 partition works. For the paged guest RAM (when it lands), the card also wants a raw scratch partition at the end:
+A plain card with one FAT32 partition works. For paged guest RAM (`ram_cache`, below), the card also wants a raw scratch partition at the end:
 
 | | Type | Size | What |
 |---|---|---|---|
@@ -95,3 +95,10 @@ diskutil partitionDisk /dev/diskN MBR FAT32 TINYMAC R "Free Space" SCRATCH 64M
 ```
 
 then set the second partition's type with `sudo fdisk -e /dev/diskN`, `setpid 2`, `DA`, `write`, `quit`.
+
+### Paged guest RAM
+
+With `ram_cache=32` (KB) in `tinymac.cfg`, the Mac's memory lives on the scratch partition and only 32 KB of it stays in the board's own RAM, plus the screen and the first 8 KB of the Mac's memory, which never leave. That frees about 75 KB of the board's RAM for other things (Bluetooth needs it). The Mac doesn't notice: once an app is running it hardly touches pages that aren't in RAM, so Now Playing runs at full speed. Launching an app is slower, about 20 seconds for the Finder instead of 10, while the pages it needs come off the card.
+
+The catch: the Mac's memory is on the card, so pulling the card can't work like ejecting a floppy. The screen says the card is out, and the Tiny Mac starts again when it's back. `ram_cache=0` (the default) keeps everything in the board's RAM, and a pulled card ejects the disk instead.
+

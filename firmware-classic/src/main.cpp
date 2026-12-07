@@ -24,6 +24,7 @@
 #include "wizard.h"
 #include "tinymac_update.h"
 #include "card.h"
+#include "paging.h"
 
 // The 68000 runs in loop(); it needs little stack, and the heap needs the 2 KB.
 SET_LOOP_TASK_STACK_SIZE(6 * 1024);
@@ -70,6 +71,7 @@ static const void *map_partition(const char *name, size_t size)
     return ptr;
 }
 
+static volatile bool mac_stopped = false;  // an update took the Mac's memory, or the card went with it
 static bool rom_has_vbl = false;  // load_rom(): the ROM's Sony driver can be told a disk went in
 static volatile bool want_restart_mac = false;  // a disk went in: boot the Mac from it
 
@@ -194,6 +196,23 @@ void classic_card_back()
     else want_restart_mac = true;
 }
 
+// The card went while the Mac's memory was paged onto it: the Mac can't go
+// on. Say so, and start again when a card is back. Runs on the Mac's core.
+void classic_ram_card_gone()
+{
+    mac_stopped = true;  // core 0 stops drawing the Mac
+    delay(50);
+    Serial.println("[ram] the card is out and the Mac's memory was on it: restarting when it's back");
+    wizard_message(tft, "The Card Is Out", "The Mac's memory was on it.");
+    tft.setTextColor(TFT_BLACK, TFT_WHITE);
+    tft.drawCentreString("Put the card back to start again.", LCD_W / 2, 140, 2);
+    card_unmount();
+    for (;;) {
+        delay(500);
+        if (card_begin()) ESP.restart();
+    }
+}
+
 // ---- the second drive
 //
 // The B button opens a list of /tinymac/disks/. A disk goes in at once if the
@@ -278,6 +297,9 @@ static bool alloc_guest_ram()
     memset(fb, 0, FB_PAGES << RAM_PAGE_SHIFT);
     const uint32_t fb_first = FB_START >> RAM_PAGE_SHIFT, fb_pages = FB_PAGES;
     for (uint32_t i = 0; i < fb_pages; i++) umac_ram_pages[fb_first + i] = fb + (i << RAM_PAGE_SHIFT);
+    // ram_cache=N (KB): the Mac's RAM on the card's scratch partition, N KB of it in SRAM.
+    int cache_kb = config_get("ram_cache").toInt();
+    if (cache_kb > 0 && cache_kb < UMAC_MEMSIZE && paging_begin(cache_kb, 8, fb_first, HEAP_RESERVE)) return true;
 
     uint32_t page = 0;
     while (page < RAM_PAGES) {
@@ -308,6 +330,7 @@ static bool alloc_guest_ram()
                       (unsigned)heap_caps_get_largest_free_block(CAPS), (unsigned)HEAP_RESERVE);
         return false;
     }
+    memcpy(umac_ram_wpages, umac_ram_pages, sizeof(umac_ram_wpages));  // all in SRAM: writes never fault
     return true;
 }
 
@@ -819,7 +842,6 @@ static void draw_hint()
     hint_dirty = false;
 }
 
-static volatile bool mac_stopped = false;  // an update took the Mac's memory
 
 static void render()
 {
@@ -955,6 +977,15 @@ void classic_print_stats()
                   (unsigned)((vsyncs - last_vsyncs) * 1000 / dt), (unsigned)((frames_drawn - last_frames) * 1000 / dt),
                   (unsigned)rows_drawn, (unsigned)heap_caps_get_free_size(CAPS), (unsigned)ESP.getMinFreeHeap(),
                   (unsigned)heap_caps_get_largest_free_block(CAPS), cur_app);
+    if (paging_active()) {
+        static PagingStats last;
+        const PagingStats &p = paging_stats();
+        Serial.printf("[ram] per second: %u faults (%u card reads, %u writes), %u from SRAM; card time %u ms/s\n",
+                      (unsigned)((p.faults - last.faults) * 1000 / dt), (unsigned)((p.reads - last.reads) * 1000 / dt),
+                      (unsigned)((p.writes - last.writes) * 1000 / dt), (unsigned)((p.soft - last.soft) * 1000 / dt),
+                      (unsigned)((p.io_us - last.io_us) / dt));
+        last = p;
+    }
     last_ms = now, last_emu = e, last_frames = frames_drawn, last_vsyncs = vsyncs;
 }
 
@@ -1000,7 +1031,8 @@ static void io_task(void *)
     uint32_t last_draw = 0, last_stats = 0, last_app = 0;
     for (;;) {
         bridge_poll();
-        if (mac_stopped) {  // an update has the Mac's memory: only the links run
+        if (mac_stopped) {  // an update has the Mac's memory (or the card went with it): only the links run
+            wizard_service();  // panel dumps still work, for the screen that says why
             net_poll();
             lan_poll();
             vTaskDelay(pdMS_TO_TICKS(2));

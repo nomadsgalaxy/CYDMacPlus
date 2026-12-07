@@ -53,5 +53,16 @@ Flash is fine now: a BLE HID host (NimBLE plus the controller) is roughly 250 to
 
 RAM is the wall. The BLE controller and the NimBLE host need roughly 50 to 70 KB. With BT off, the IDF hands the controller's reserved RAM back to the heap, which is part of why the Mac fits at all. With Wi-Fi joined and the 128K Mac running there's about 10 KB left, so Bluetooth needs RAM freed first:
 
-- **Paged guest RAM** (guest memory on the card's scratch partition with a smaller cache in SRAM) frees part of the Mac's 128 KB. This comes first.
-- **Wi-Fi off while Bluetooth is on** frees about 51 KB. That's the fallback if paging doesn't free enough.
+- **Paged guest RAM** (`ram_cache`, December 2026) puts the Mac's memory on the card's scratch partition with a smaller cache in SRAM. Measured with Wi-Fi joined, in Now Playing:
+
+  | `ram_cache` | Free heap (largest block) | Page faults once running | Speed |
+  |---|---|---|---|
+  | 0 (all in SRAM) | 6 KB (4.6 KB) | none | 101% of a Plus |
+  | 64 KB | 50 KB (47 KB) | 0/s | 101% |
+  | 48 KB | 67 KB (63 KB) | 0/s | 101% |
+  | 32 KB | 81 KB (78 KB) | 0/s | 101% |
+
+  Launching the Finder takes about 20 s with 32 KB instead of 10 s, while 30-ish pages a second come off the card. The cache counts against the 106 KB of the Mac's RAM outside the screen, so 96 KB saves only about 10 KB.
+
+  The checks paging needs cost every memory access a little: about 7% of the Mac's speed (101% of a Plus, was about 110%), paged or not. Writes go through their own page table, so marking pages dirty costs nothing after a page's first write; a dirty bitmap updated on every write cost 20%.
+- **Wi-Fi off while Bluetooth is on** frees about 51 KB. The fallback if paging isn't on.

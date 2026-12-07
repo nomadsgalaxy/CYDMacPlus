@@ -34,6 +34,8 @@ static const Key KEYS[] = {
     {"lat", "net", "lat", NUMBER, "-90|90", "latitude for the weather", ""},
     {"lon", "net", "lon", NUMBER, "-180|180", "longitude for the weather", ""},
     {"units", "net", "units", CHOICE, "f|c", "temperature units", "f"},
+    {"ram_cache", "tmclassic", "rcache", NUMBER, "0|128",
+     "KB of the Mac's RAM kept in SRAM, the rest paged to the card's scratch partition (0: all in SRAM)", "0"},
     {"disk", "tmclassic", "disk", CHOICE, "real|fast", "floppy timing: like a real 800K drive, or no waiting", "real"},
     {"brightness_mode", "disp", "bmode", CHOICE, "host|auto|fixed",
      "host: follow the host's display (default); auto: the light sensor; fixed: brightness", "host"},

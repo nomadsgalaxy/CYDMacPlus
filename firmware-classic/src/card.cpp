@@ -12,6 +12,7 @@
 #include <esp_partition.h>
 #include <pngle.h>
 #include "card.h"
+#include "paging.h"
 extern "C" {
 #include "rom.h"
 }
@@ -233,8 +234,19 @@ static bool hold(uint32_t offset, const uint8_t *data)
     return true;
 }
 
+// Forget the mount (the card went), so card_begin() looks for a card again.
+void card_unmount()
+{
+    if (disk_file) disk_file.close();
+    card = nullptr;
+#ifndef TINYMAC_TEST_CARD
+    SD.end();
+#endif
+}
+
 static void card_lost()
 {
+    if (paging_active()) classic_ram_card_gone();  // the Mac's memory was on it: start again
     pulled = true;
     if (disk_file) disk_file.close();
     card = nullptr;
