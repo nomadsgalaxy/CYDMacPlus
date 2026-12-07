@@ -43,7 +43,13 @@ extern portMUX_TYPE g_state_lock;
 extern volatile uint8_t g_host_cmd;  // 1 playpause, 2 next, 3 prev; 0 = none (set by guest, sent by core 0)
 extern volatile bool g_host_seen;    // a hello/now frame has arrived since boot
 
-void bridge_poll();  // core 0: read serial lines, send queued commands
+void bridge_begin();  // allocates the line buffer; call early, it's 18 KB
+void bridge_poll();   // core 0: read serial lines, send queued commands
+void bridge_feed(char c, bool wifi);
+void bridge_set_net_time(int64_t local_epoch);
+void bridge_set_net_weather(Weather w, const char *place);
+bool classic_touch_sample(int *sx, int *sy);  // one filtered reading (or an injected touch)
+void classic_paneldump();
 void bridge_send_line(const char *json);
 
 // Debug hooks the bridge calls (implemented in main.cpp).

@@ -42,7 +42,7 @@ To go back to the regular Tiny Mac app, `cd ../firmware && pio run -t upload`. T
 | Screen | `classic512`: anti-aliased to 320×240 (see below). `classic`: ROM patched to 320×240, drawn 1:1. Only rows that changed are sent to the panel |
 | ROM | 128 KB, memory-mapped from the `macrom` partition |
 | Disk | memory-mapped from the `macdisk` partition, read-only |
-| Flash | app 1.56 MB at 0x10000, ROM at 0x1A0000 (192 KB), disk at 0x1D0000 (2.1 MB) |
+| Flash | app 1.94 MB at 0x10000, ROM at 0x200000 (192 KB), disk at 0x230000 (1.69 MB, room for a 1.44 MB image), config LittleFS at 0x3E0000 (64 KB) |
 
 ### RAM
 

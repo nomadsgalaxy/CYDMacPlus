@@ -1,0 +1,10 @@
+// The on-screen Wi-Fi wizard (wizard.cpp), run before the Mac starts.
+#pragma once
+#include <Arduino.h>
+#include <TFT_eSPI.h>
+
+void wizard_run(TFT_eSPI &tft);        // choose a network, join, pick a town, show the address
+void wizard_show_address();            // the 10-second "Connected" screen
+bool wizard_join_saved(TFT_eSPI &tft); // boot with a saved network: join it (up to 60 s)
+bool wizard_keypad(const char *title, String &text, bool secret, const char *ok_label, const char *cancel_label);
+void wizard_service();                 // test hooks while a wizard screen waits (panel dumps)

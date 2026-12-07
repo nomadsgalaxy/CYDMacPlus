@@ -63,7 +63,7 @@ class Board:
             if line is None:
                 continue
             self._emit(line)
-            if until and until in line:
+            if until and any(u in line for u in ([until] if isinstance(until, str) else until)):
                 return line
         return None
 
@@ -75,7 +75,7 @@ class Board:
         self.s.rts = True   # EN low
         time.sleep(0.1)
         self.s.rts = False
-        if not self.pump(6, until="emulator started"):
+        if not self.pump(75, until=("Mac powered on", "[wizard] found", "STOP")):
             raise SystemExit("the board didn't start the emulator (see the log above)")
 
     def touch(self, x, y, down):
@@ -220,6 +220,33 @@ def shot_all(board, prefix, scale=2):
     board._emit(f"[ctl] saved {prefix}-{{fit,fill,nearest,native}}.png (gamma {g}, contrast {c})")
 
 
+def panel_shot(board, path, scale=2):
+    """What's really on the glass: the panel's memory read back over SPI."""
+    board.send({"type": "_paneldump"})
+    end, rows, started = time.time() + 60, {}, False
+    while time.time() < end:
+        line = board.readline()
+        if line is None:
+            continue
+        if line.startswith("PANELDUMP"):
+            started = True
+        elif line == "PANELEND":
+            break
+        elif started and line.startswith("P") and line[1:5].isdigit():
+            rows[int(line[1:5])] = base64.b64decode(line[6:])
+        else:
+            board._emit(line)
+    if sorted(rows) != list(range(LCD_H)):
+        raise RuntimeError(f"panel dump incomplete: {len(rows)} rows")
+    img = Image.new("RGB", (LCD_W, LCD_H))
+    for y, raw in rows.items():
+        for x in range(LCD_W):
+            v = raw[2 * x] | raw[2 * x + 1] << 8  # TFT_eSPI hands back RGB565 in host order
+            img.putpixel((x, y), ((v >> 11) << 3, ((v >> 5) & 63) << 2, (v & 31) << 3))
+    img.resize((LCD_W * scale, LCD_H * scale), Image.NEAREST).save(path)
+    board._emit(f"[ctl] saved {path} (panel memory)")
+
+
 def run_script(board, path):
     for raw in open(path):
         line = raw.strip()
@@ -238,6 +265,8 @@ def run_script(board, path):
             board.pump(float(args[0]))
         elif cmd == "shot":
             shot(board, args[0], args[1] if len(args) > 1 else None)
+        elif cmd == "panelshot":
+            panel_shot(board, args[0])
         elif cmd == "shotall":
             shot_all(board, args[0])
         elif cmd == "stats":

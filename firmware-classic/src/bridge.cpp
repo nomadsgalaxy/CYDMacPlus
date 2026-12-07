@@ -3,6 +3,7 @@
 // that 68k programs use to read it.
 #include <ArduinoJson.h>
 #include "classic.h"
+#include "net.h"
 #include "touch.h"
 #include "umac_ipc.h"
 
@@ -16,6 +17,8 @@ static const size_t LINE_BYTES = 18 * 1024;  // as the Tiny Mac app
 static int64_t clock_epoch = 0;  // unix seconds + offset, as of clock_ms
 static uint32_t clock_ms = 0;
 static bool have_time = false;
+static uint32_t host_time_ms = 0, host_weather_ms = 0;  // when the Mac app last sent them
+static bool reply_wifi = false;  // answer on the link the last line came from
 
 // ---------------------------------------------------------------- text
 
@@ -68,8 +71,31 @@ static void mailbox_debug(int cmd, int arg);
 
 void bridge_send_line(const char *json)
 {
+    if (reply_wifi && net_client_connected()) return net_send_line(json);
     Serial.print(json);
     Serial.print('\n');
+}
+
+// Time and weather from the network count only when the Mac app hasn't sent
+// its own lately; it knows the Mac's settings best.
+void bridge_set_net_time(int64_t local_epoch)
+{
+    if (host_time_ms && millis() - host_time_ms < 10 * 60000) return;
+    portENTER_CRITICAL(&g_state_lock);
+    clock_epoch = local_epoch;
+    clock_ms = millis();
+    have_time = true;
+    portEXIT_CRITICAL(&g_state_lock);
+}
+
+void bridge_set_net_weather(Weather w, const char *place)
+{
+    if (host_weather_ms && millis() - host_weather_ms < 30 * 60000) return;
+    utf8_to_pstr(w.place, sizeof(w.place), place);
+    portENTER_CRITICAL(&g_state_lock);
+    w.seq = g_weather.seq + 1;
+    g_weather = w;
+    portEXIT_CRITICAL(&g_state_lock);
 }
 
 static void send_hello()
@@ -128,6 +154,7 @@ static void handle_line(char *line, size_t len)
         clock_ms = millis();
         have_time = true;
         portEXIT_CRITICAL(&g_state_lock);
+        host_time_ms = millis();
     } else if (!strcmp(type, "now")) {
         static NowPlaying n;  // parse outside the lock, then swap in
         utf8_to_pstr(n.title, sizeof(n.title), doc["title"]);
@@ -159,11 +186,19 @@ static void handle_line(char *line, size_t len)
         w.seq = g_weather.seq + 1;
         g_weather = w;
         portEXIT_CRITICAL(&g_state_lock);
-    } else if (!strcmp(type, "wifi")) {
-        bridge_send_line("{\"type\":\"wifi\",\"ok\":false}");  // this firmware is USB-only for now
+        host_weather_ms = millis();
+    } else if (!strcmp(type, "wifi")) {  // the Tiny Mac app's "Use Wi-Fi instead of the cable"
+        const char *ssid = doc["ssid"] | "";
+        if (*ssid) net_save_wifi(ssid, doc["pass"] | "");
+        else net_forget();
+        bridge_send_line("{\"type\":\"wifi\",\"ok\":true}");
+        Serial.flush();
+        delay(300);
+        ESP.restart();  // joins on the next boot, before the Mac starts
     }
     // Debug/test hooks; the Mac app never sends these.
     else if (!strcmp(type, "_fbdump")) classic_fbdump();
+    else if (!strcmp(type, "_paneldump")) classic_paneldump();
     else if (!strcmp(type, "_view")) classic_set_view(doc["mode"] | "", doc["gamma"] | 0.0f, doc["contrast"] | 0.0f);
     else if (!strcmp(type, "_touch")) classic_inject_touch(doc["x"] | 0, doc["y"] | 0, doc["down"] | false);
     else if (!strcmp(type, "_stats")) classic_print_stats();
@@ -178,27 +213,39 @@ static void handle_line(char *line, size_t len)
     // "config" and "art" are for the LVGL app; art lines are dropped by size anyway.
 }
 
+static char *line;  // fits one base64 art line
+static size_t len = 0;
+static bool overflow = false, line_wifi = false;
+
+void bridge_begin() { line = (char *)malloc(LINE_BYTES); }
+
+void bridge_feed(char c, bool wifi)
+{
+    if (wifi != line_wifi) {  // a line never mixes the two links
+        len = 0;
+        overflow = false;
+        line_wifi = wifi;
+    }
+    if (c == '\r') return;
+    if (c == '\n') {
+        if (!overflow && len && line[0] == '{') {
+            line[len] = 0;
+            reply_wifi = wifi;
+            handle_line(line, len);
+        }
+        len = 0;
+        overflow = false;
+    } else if (line && len < LINE_BYTES - 1) {
+        line[len++] = c;
+    } else {
+        overflow = true;  // too long: skip the whole line rather than parse half of it
+    }
+}
+
 void bridge_poll()
 {
-    static char *line = (char *)malloc(LINE_BYTES);  // fits one base64 art line
-    static size_t len = 0;
-    static bool overflow = false;
-    while (Serial.available()) {
-        char c = Serial.read();
-        if (c == '\r') continue;
-        if (c == '\n') {
-            if (!overflow && len && line[0] == '{') {
-                line[len] = 0;
-                handle_line(line, len);
-            }
-            len = 0;
-            overflow = false;
-        } else if (line && len < LINE_BYTES - 1) {
-            line[len++] = c;
-        } else {
-            overflow = true;  // too long: skip the whole line rather than parse half of it
-        }
-    }
+    if (!line) bridge_begin();
+    while (Serial.available()) bridge_feed(Serial.read(), false);
     static const char *names[] = {"", "playpause", "next", "prev"};
     uint8_t cmd = g_host_cmd;
     if (cmd) {
@@ -225,6 +272,9 @@ enum {
     MB_TOUCH_CALIBRATE = 0x60,
     MB_TOUCH_SET = 0x61,
     MB_TOUCH_GET = 0x62,
+    MB_NET_STATUS = 0x70,
+    MB_NET_SETUP = 0x71,
+    MB_NET_FORGET = 0x72,
 };
 
 static uint8_t req_cmd, req_len, req_data[254];
@@ -326,6 +376,23 @@ static void mailbox_run()
         if (req_len >= 2) classic_set_touch_mode(req_data[0], req_data[1]);
         else resp_status = 0xFF;
         break;
+    case MB_NET_STATUS: {  // state (0 off, 1 joining, 2 online), signal dBm, IP, network name
+        char ssid[33];
+        uint32_t ip;
+        int rssi;
+        net_status(ssid, sizeof(ssid), &ip, &rssi);
+        *p++ = net_state();
+        *p++ = (int8_t)rssi;
+        memcpy(p, &ip, 4);  // already in network order
+        p += 4;
+        size_t n = strlen(ssid);
+        *p++ = n;
+        memcpy(p, ssid, n);
+        p += n;
+        break;
+    }
+    case MB_NET_SETUP: net_request_setup(); break;
+    case MB_NET_FORGET: net_forget(); break;
     case MB_TOUCH_GET:
         *p++ = classic_touch_mode();
         *p++ = classic_touch_offset();

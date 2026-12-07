@@ -6,3 +6,4 @@ guest/build/
 *.rom
 *.dsk
 *.img
+data/

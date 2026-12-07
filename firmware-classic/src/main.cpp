@@ -17,6 +17,8 @@
 #include <mbedtls/base64.h>
 #include "classic.h"
 #include "touch.h"
+#include "net.h"
+#include "wizard.h"
 extern "C" {
 #include "umac.h"
 }
@@ -110,6 +112,26 @@ static const uint8_t *load_disk(uint32_t *size)
     if (crc != h.crc32) return asset_error = "disk partition is corrupt (crc mismatch)", nullptr;
     *size = h.size;
     return d + 0x1000;
+}
+
+// Floppy pacing. A Mac Plus's 800K drive moves 500 kbit/s (62.5 KB/s) off the
+// disk surface; with GCR decoding and the sector interleave a whole read runs
+// at about half that, and every jump to another place on the disk costs a
+// seek and a little rotation. So each read the Mac asks for takes
+// len / 31 KB/s, plus 30 ms when it isn't the continuation of the last one.
+// The emulator thread just waits, as the real Mac did. Set "fastdisk" (NVS,
+// or disk=fast in tinymac.cfg) to skip it.
+static bool disk_fast = false;
+static uint32_t mac_start_ms = 0, disk_bytes = 0, disk_wait_ms = 0, disk_next = UINT32_MAX;
+
+extern "C" void umac_disc_access(uint32_t offset, uint32_t len)
+{
+    disk_bytes += len;
+    if (disk_fast) return;
+    uint32_t ms = len * 1000 / (31 * 1024) + (offset == disk_next ? 0 : 30);
+    disk_next = offset + len;
+    disk_wait_ms += ms;
+    vTaskDelay(pdMS_TO_TICKS(ms));
 }
 
 // Called by umac when the guest ejects a disc; the default resets the machine.
@@ -493,6 +515,17 @@ static void contact_end()
     }
 }
 
+bool classic_touch_sample(int *sx, int *sy)
+{
+    if (inject_active) {
+        *sx = inject_x, *sy = inject_y;
+        if (!inject_down) inject_active = false;  // one "up" reading, then back to the panel
+        return inject_down;
+    }
+    int rx, ry;
+    return touch_read(&rx, &ry) > TOUCH_Z_DOWN && touch_map(rx, ry, sx, sy);
+}
+
 static void touch_task_step()
 {
     static bool contact = false;
@@ -644,6 +677,35 @@ static void dump_base64(const uint8_t *p, size_t n)
     }
 }
 
+// The panel's own memory, read back over SPI: proof of what's really on the
+// glass, wizard screens included. 18 s at 115200 baud.
+static volatile bool want_paneldump = false;
+void classic_paneldump() { want_paneldump = true; }
+
+static void do_paneldump()
+{
+    static uint16_t row[LCD_W];
+    Serial.printf("PANELDUMP %d %d\n", LCD_W, LCD_H);
+    for (int y = 0; y < LCD_H; y++) {
+        tft.readRect(0, y, LCD_W, 1, row);
+        unsigned char out[880];
+        size_t olen = 0;
+        mbedtls_base64_encode(out, sizeof(out), &olen, (const unsigned char *)row, sizeof(row));
+        Serial.printf("P%04d ", y);
+        Serial.write(out, olen);
+        Serial.write('\n');
+    }
+    Serial.println("PANELEND");
+}
+
+void wizard_service()
+{
+    if (want_paneldump) {
+        want_paneldump = false;
+        do_paneldump();
+    }
+}
+
 static volatile bool want_fbdump = false;
 void classic_fbdump() { want_fbdump = true; }
 
@@ -699,8 +761,10 @@ static void watch_app()
     name[len] = 0;
     if (strcmp(name, cur_app)) {
         strcpy(cur_app, name);
-        Serial.printf("[mac] app \"%s\" at %u ms (guest time %u ms)\n", name, (unsigned)(millis() - boot_ms),
-                      (unsigned)(emu_us / 1000));
+        Serial.printf("[mac] app \"%s\" at %u ms (%u ms after Mac power-on, guest time %u ms; disk read %u KB, "
+                      "floppy wait %u ms)\n",
+                      name, (unsigned)(millis() - boot_ms), (unsigned)(millis() - mac_start_ms),
+                      (unsigned)(emu_us / 1000), (unsigned)(disk_bytes / 1024), (unsigned)disk_wait_ms);
     }
 }
 
@@ -722,6 +786,13 @@ static void io_task(void *)
             want_fbdump = false;
             do_fbdump();
         }
+        if (want_paneldump) {
+            emu_paused = true;
+            delay(20);
+            wizard_service();
+            emu_paused = false;
+        }
+        net_poll();
         if (now - last_draw >= 30) {
             last_draw = now;
             render();
@@ -776,6 +847,8 @@ void setup()
     pinMode(PIN_BL, OUTPUT);
     digitalWrite(PIN_BL, HIGH);
 
+    bridge_begin();  // the 18 KB line buffer, while the heap is still in one piece
+    bool have_file = net_read_config_file();  // before the touch SPI starts: the microSD borrows it
     touch_begin();
     prefs.begin("tmclassic", false);
     touch_mode = prefs.getInt("tmode", TOUCH_DIRECT);
@@ -783,10 +856,20 @@ void setup()
     bool have_cal = touch_load_cal();
     Serial.printf("[touch] %s; mode %s, offset %d\n", have_cal ? "calibration from NVS" : "not calibrated yet",
                   touch_mode ? "trackpad" : "direct", touch_offset);
-    // Calibrate on first boot, or when BOOT or a finger is held down at power-up.
-    bool held = digitalRead(PIN_BOOT) == LOW;
+    // BOOT held for 3 s at power-up: the Wi-Fi wizard.
+    bool boot_held = false;
+    if (digitalRead(PIN_BOOT) == LOW) {
+        tft.setTextColor(TFT_WHITE, TFT_BLACK);
+        tft.drawCentreString("Keep holding B for Wi-Fi setup", LCD_W / 2, LCD_H / 2 - 8, 2);
+        uint32_t t0 = millis();
+        while (millis() - t0 < 3000 && digitalRead(PIN_BOOT) == LOW) delay(20);
+        boot_held = millis() - t0 >= 3000;
+        tft.fillScreen(TFT_BLACK);
+    }
+    // A finger held on the screen at power-up (or no calibration yet): calibrate.
+    bool held = false;
     int rx, ry;
-    if (!held && touch_read(&rx, &ry) > TOUCH_Z_DOWN) {
+    if (touch_read(&rx, &ry) > TOUCH_Z_DOWN) {
         tft.setTextColor(TFT_WHITE, TFT_BLACK);
         tft.drawCentreString("Keep holding to calibrate touch", LCD_W / 2, LCD_H / 2 - 8, 2);
         uint32_t t0 = millis();
@@ -796,6 +879,18 @@ void setup()
     }
     if (held || !have_cal) touch_calibrate(tft, have_cal ? 0 : 45000);
     tft.fillScreen(TFT_BLACK);
+
+    // Wi-Fi before the Mac: the wizard has the whole heap to itself, and the
+    // Wi-Fi driver's buffers are in place before guest RAM takes the rest.
+    uint32_t t_net = millis();
+    if (net_wants_setup(boot_held && !have_file)) wizard_run(tft);
+    else if (!cfg.ssid.isEmpty() && !wizard_join_saved(tft)) wizard_run(tft);
+    net_begin();
+    Serial.printf("[boot] Wi-Fi done after %u ms (%u ms in this step), heap free %u largest %u\n",
+                  (unsigned)(millis() - boot_ms), (unsigned)(millis() - t_net), (unsigned)heap_caps_get_free_size(CAPS),
+                  (unsigned)heap_caps_get_largest_free_block(CAPS));
+    tft.fillScreen(TFT_BLACK);
+    disk_fast = prefs.getBool("fastdisk", false);
 
     const uint8_t *rom = load_rom();
     uint32_t disk_size = 0;
@@ -817,7 +912,9 @@ void setup()
     discs[0].read_only = 1;
     umac_init(umac_ram_pages[0], (void *)rom, fb, discs);
     xTaskCreatePinnedToCore(io_task, "io", 6144, nullptr, 2, nullptr, 0);
-    Serial.printf("[classic] emulator started at %u ms\n", (unsigned)(millis() - boot_ms));
+    mac_start_ms = millis();
+    Serial.printf("[boot] Mac powered on at %u ms (disk timing: %s)\n", (unsigned)(mac_start_ms - boot_ms),
+                  disk_fast ? "fast" : "real 800K floppy");
 }
 
 void loop()

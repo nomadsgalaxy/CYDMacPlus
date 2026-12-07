@@ -49,9 +49,9 @@ ENVS = {  # must match platformio.ini
 ROM_SIZE = 0x20000
 PLUS_V3 = 0x4D1F8172
 PLUS_V2 = 0x4D1EEAE1  # same patch sites as v3 (checked byte for byte), so umac's patches apply
-MACROM_OFFSET = 0x1A0000  # partitions.csv
-MACDISK_OFFSET = 0x1D0000
-MACDISK_SIZE = 0x220000
+MACROM_OFFSET = 0x200000  # partitions.csv
+MACDISK_OFFSET = 0x230000
+MACDISK_SIZE = 0x1B0000
 
 
 def mac_rom_checksum(rom):

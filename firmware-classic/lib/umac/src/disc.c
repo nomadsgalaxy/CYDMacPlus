@@ -42,6 +42,9 @@ void    disc_init(disc_descr_t discs[DISC_NUM_DRIVES])
 /* This is the entrypoint redirected from the PV .Sony replacement driver.
  * Largely re-uses code from Basilisk!
  */
+/* Tiny Mac: called before every read or write; the default does nothing. */
+__attribute__((weak)) void umac_disc_access(uint32_t offset, uint32_t len) { (void)offset; (void)len; }
+
 int     disc_pv_hook(uint8_t opcode)
 {
         uint32_t a0 = m68k_get_reg(NULL, M68K_REG_A0);
@@ -299,6 +302,7 @@ int16_t SonyPrime(uint32_t pb, uint32_t dce)
         }
 
 	size_t actual = 0;
+        umac_disc_access(position, length);  /* Tiny Mac: lets the platform pace the floppy */
 	if ((ReadMacInt16(pb + ioTrap) & 0xff) == aRdCmd) {
                 DDBG("DISC: READ %ld from +0x%x\n", length, position);
                 if (info->data) {
