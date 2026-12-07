@@ -13,11 +13,11 @@ Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original c
 |---|---|
 | `3mf/housing.3mf` | Body: bezel, CRT well, chin, drafted sides, handle groove, plinth. Single colour |
 | `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount and the RESET/BOOT button guide |
-| `3mf/buttons.3mf` | RESET and BOOT plungers (standing, head down) and their snap clips |
+| `3mf/buttons.3mf` | RESET and BOOT plungers (standing, head down) and their snap clips, plus the two microSD board clips |
 | `3mf/stylus.3mf` | Printable stylus that lives in the silo (standing, cap down) |
 | `3mf/accents-dark.3mf` | Screen mask and badge, for a dark accent colour |
 | `3mf/housing-2color.3mf` | Two-colour version: body on tool 1, badge and screen mask on tool 2 |
-| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons, short plungers and clips, and 25 mm of the stylus silo with a short stylus |
+| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons, short plungers and clips, 25 mm of the stylus silo with a short stylus, and the microSD mount (front-plate scrap, shelf, pins, both clips, a dummy card) |
 | `stl/*.stl` | The same parts in assembled orientation (Z up = top of the Mac) |
 | `tiny-mac-cyd.sc`, `tiny-mac-cyd.step` | SolidCraft design, and STEP for other CAD tools |
 | `src/gen_build.py` | Writes the SolidCraft build script. Every dimension lives at the top of this file |
@@ -31,12 +31,12 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 
 | Plate | Orientation | Time | Filament |
 |---|---|---|---|
-| Housing | Front face down | 3h 30m | 166.0 g |
+| Housing | Front face down | 3h 36m | 168.7 g |
 | Back panel | Outside face down | 1h 50m | 37.0 g |
-| Buttons (2 plungers + 2 clips) | Plungers standing head down, clips flat | 17m | 1.6 g |
+| Buttons + SD clips | Plungers standing head down, clips flat | 21m | 2.0 g |
 | Accents (mask + badge) | Flat | 7m | 2.5 g |
 | Stylus | Standing, cap down | 11m | 1.5 g |
-| Test coupon | Hook, jack and button plates flat, catch, silo and plungers upright | 35m | 12.3 g |
+| Test coupon | Hook, jack and button plates flat, catch, silo, SD mount and plungers upright | 44m | 15.6 g |
 
 Numbers are from the PrusaSlicer 2.9.7 command line.
 
@@ -107,6 +107,25 @@ Fitting them: with the back panel off, push each plunger in from the outside, ro
 
 Print the coupon first. It has a scrap of panel with both pockets, 15 mm of guide, short plungers and clips, so you can check the click, the fit and the head depth in under half an hour. If a button won't reach the switch, lower `gap` or raise `sw_h`. If it's held pressed at rest, do the opposite.
 
+### microSD card in the floppy slot
+
+A UCTRONICS-style microSD extension puts the card where the floppy went. The config file (`tinymac.cfg`) and the disk images live on that card.
+
+- **Where it sits:** the 28 x 28 mm remote board lies flat behind the floppy slot, socket facing forward. The socket mouth sits in a pocket in the front plate, so a latched card ends about 1 mm behind the front face, inside the slot. Push it with a fingernail to latch or release it, then pull it out by its end. The slot keeps the floppy-slot look: a 26 mm recess with the card opening in its middle.
+- **Mount:** the board sits on a shelf that grows from the inside of the front plate. Two pins go through its corner holes, and two snap-on U-clips pinch board and shelf together, one at the back edge and one at the right edge. The pins have flattened teardrop tops so they print without supports, and the clips print flat. No glue, no screws.
+- **Cable:**
+  - The plug end goes into the CYD's TF slot, which is on the board's bottom long edge in landscape and opens downward, a little right of centre. The plug hangs straight down below the board.
+  - From the plug, the ribbon drops through a guide channel on the inside of the front plate, folds gently over toward the back of the remote board, and plugs into its connector from behind.
+  - There's about 50 mm of spare ribbon. Let it form a loose loop behind the remote board, and don't crease it.
+  - It stays well clear of the USB-C ribbon, the button plungers, the stylus silo and the snap hooks.
+- **Measure these when it arrives:** the board's hole diameter (`sd_hole`, 2.7 mm estimated) and hole positions (`sd_holes`, estimated at two opposite corners 3.5 mm in), plus the socket position along the edge (`sd_sock_u`). They're all at the top of `src/gen_build.py`. Print the coupon's SD section with the real board and a card to check the latch travel before printing the housing.
+
+**Assembly order**
+1. Seat the remote board on the shelf, socket first, with its pins through the holes, and push on the two SD clips.
+2. Plug the ribbon into the remote board, then the plug into the CYD's TF slot.
+3. Mount the CYD on its ledges and clips.
+4. Route the ribbon down the guide channel, then fit the USB-C cable and the back panel.
+
 ### Stylus
 
 A silo for the stylus is built into the housing at the back-left corner (as you face the screen), entered from the top just in front of the handle groove's end. You can't see it from the front, and it stays clear of the board, the ribbon, the button plungers and the snap hooks.
@@ -128,6 +147,7 @@ A 28 mm round speaker press-fits into the ring behind the lower-left grille, as 
 - ESP32-2432S028R, 2USB revision (USB-C plus micro-USB)
 - Flat USB-C extension, 100 mm: 90° male to female, 5.6 × 0.6 mm ribbon
 - Optional: a 28 mm round speaker with a 1.25 mm JST plug
+- microSD extension, UCTRONICS-style: microSD plug, about 100 mm FFC, 28 x 28 mm push-push socket board
 
 ## Badge
 
@@ -181,5 +201,6 @@ Designed for a 0.4 nozzle at 0.2 mm:
 - That the plungers land on the RESET and BOOT actuators, and the switch height (`sw_h`). Print the coupon first.
 - The female overmould's real width, thickness, length and shoulder. Print the coupon first.
 - The included stylus's diameter and length, against `stylus_bore` and `stylus_depth`.
+- The microSD remote board's hole size and positions and socket position (`sd_hole`, `sd_holes`, `sd_sock_u`), and that a card latches and ejects through the slot.
 - That the 100 mm ribbon reaches the jack with a little slack.
 - That the screen window frames the picture with an even dark border. If it's off, change `margin` in `src/gen_build.py`.
