@@ -710,6 +710,9 @@ def cmd_status(args):
     for p in serial_ports():
         print(f"USB {p}")
     for d in ([{"host": args.host, "port": args.port or 80}] if args.host else lan_devices()):
+        if d.get("proto") == 0:
+            print(f"LAN {d['host']}:{d['port']} {d.get('name', '')} (old firmware, protocol 0: no status endpoint)")
+            continue
         try:
             st, r = http_json(d["host"], d["port"], "GET", "/api/status")
             print(f"LAN {d['host']}:{d['port']} {dumps(r)}")
