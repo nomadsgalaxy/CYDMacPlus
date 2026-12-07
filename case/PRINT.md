@@ -1,78 +1,148 @@
 # Tiny Mac case: printing and assembly
 
-Two parts, no supports, no glue. Outside size is 78 × 70 × 142 mm (W × D × H, feet included).
+A compact-Mac-shaped case for the ESP32-2432S028R "2USB" board (USB-C plus micro-USB), screen in landscape. It clips together: no screws, no glue. Print it in PLA.
 
-| File | Part |
+Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original compact Mac's 1 : 1.40 : 1.12, scaled just big enough for the board and its cable.
+
+![front](renders/render-front.png) ![three-quarter](renders/render-three-quarter.png)
+![side](renders/render-side.png) ![back](renders/render-back.png)
+
+## Files
+
+| File | What it is |
 |---|---|
-| `front-shell.stl` / `.3mf` | Front face, sides, slanted top, bottom and feet in one piece |
-| `back-cover.stl` / `.3mf` | Back panel with vents, speaker grille, cable notch and the reset/boot pin guide |
-| `tiny-mac-cyd.sc` | SolidCraft design (parametric: `W`, `H`, `D`, `t`, `zc`, `fit`, window size) |
-| `tiny-mac-cyd.step` | Both bodies, assembled, for other CAD tools |
-| `render-front.png`, `render-back.png` | Renders |
+| `3mf/housing.3mf` | Body: bezel, CRT well, chin, drafted sides, handle groove, plinth. Single colour |
+| `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount and reset/boot pin guide |
+| `3mf/accents-dark.3mf` | Screen mask and badge inlay, for a dark accent colour |
+| `3mf/housing-2color.3mf` | Two-colour version: body on tool 1, badge and screen mask on tool 2 |
+| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, plus the USB-C jack mount on a small plate |
+| `stl/*.stl` | The same parts in assembled orientation (Z up = top of the Mac) |
+| `tiny-mac-cyd.sc`, `tiny-mac-cyd.step` | SolidCraft design, and STEP for other CAD tools |
+| `src/gen_build.py` | Writes the SolidCraft build script. Every dimension lives at the top of this file |
+| `src/make3mf.py` | Turns the STLs into print-oriented 3MF plates with tool assignments |
 
-The STL and 3MF files are in assembled orientation (Z up = top of the Mac), so rotate them in PrusaSlicer before slicing.
+The 3MF plates are already rotated for printing. The STLs aren't.
 
-## Settings
+## Print settings
 
-Prusa CORE One, 0.4 nozzle, PETG, 0.20mm SPEED profile, default perimeters (2), default 15% infill, no brim, no supports. Light beige or platinum PETG.
+Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimeters (2), no brim, no supports.
 
-## Orientation
+| Plate | Orientation | Time | Filament |
+|---|---|---|---|
+| Housing | Front face down | 3h 22m | 162.5 g |
+| Back panel | Outside face down | 1h 50m | 36.6 g |
+| Accents (mask + badge inlay) | Flat | 7m | 2.6 g |
+| Test coupon | Hook and jack plate flat, catch upright | 20m | 4.9 g |
 
-- **Front shell:** front face down on the bed (rotate X +90°). The screen bezel is a 45° chamfer and every wall runs straight up from the front, so nothing overhangs. The badge and floppy slot are shallow pockets on the bed side and bridge cleanly.
-- **Back cover:** outside face down (rotate X −90°). The speaker ring and the pin-guide block print straight up from it.
+Numbers are from the PrusaSlicer 2.9.7 command line.
 
-## Slicer check (PrusaSlicer 2.9.7 CLI, profiles above)
+- **Bridging warning:** the slicer flags "long bridging" on the housing. That's the side and top of the badge pocket, the floppy slot and the panel grooves, all under 15 mm, and PLA handles them fine.
+- **Coupon catch:** the slicer suggests a brim on the coupon's catch, because it stands upright and is small. Add one to that part only if your plate's adhesion is marginal.
 
-| Part | Time | Filament |
-|---|---|---|
-| Front shell | 2h 40m | 98.8 g |
-| Back cover | 1h 19m | 25.0 g |
+### Accent colour, single extruder
 
-Both fit the CORE One bed together if you want one plate.
+The mask and the badge inlay are separate small parts. Print `accents-dark.3mf` in black or dark grey: that's the only colour change, and it happens between plates, so there's no M600.
 
-## Hardware
+The inlay is 0.1 mm smaller than its pocket on each side and presses in from the front. The mask drops into the well from the inside before the board goes in.
 
-- 4 × M2.5 × 6 self-tapping screws (pan head): board to the front shell. They go through the PCB's 3.2 mm holes into 2.1 mm pilot holes in the bosses. M2.5 leaves slack in the PCB holes, which matters because the USB-C board revision has its holes 0.4 mm further apart than the original.
-- 4 × M3 × 10 self-tapping screws (pan head): back cover to the corner columns (3.4 mm clearance holes, 2.5 mm pilots, 12 mm deep).
-- Optional: a 28 mm round speaker. It press-fits into the ring behind the lower grille (bore 28.4 mm).
+### Accent colour, multi-material
 
-## Assembly
+`housing-2color.3mf` puts the body on tool 1 and the badge and mask on tool 2. The badge is the housing's first five layers (1.0 mm). The mask is a separate 0.8 mm object on the same plate. So the second colour only shows up in the first five layers, and purge stays small.
 
-1. Lay the board face down into the shell so the screen sits behind the window and the USB port points down into the chin. Screw it in with the four M2.5 screws. Snug is enough; the LCD floats 0.1 mm behind the front panel so the glass isn't pressed.
-2. Plug the USB cable in, run it down through the chin and out through the notch at the bottom of the back cover. A straight micro-USB plug has about 40 mm of room below the board; a USB-C board works too because the whole chin is open.
-3. If you're using a speaker, push it into the ring on the back cover and plug it into the board's speaker connector.
-4. Screw the back cover on with the four M3 screws.
+- **CORE One INDX:** set up for the INDX 4T. The housing is 115.8 mm tall as printed, which is under the INDX profile's height limit. I measured that limit at about 123.6 mm in PrusaSlicer 2.9.7. An earlier, bigger version of this case didn't fit.
+- **Original Prusa XL:** the 2T or 5T works too. Open the 3MF and switch the printer.
+- **Not measured:** time and purge for the two-colour job. The PrusaSlicer 2.9.7 command line ignored the per-part tool assignments in every test, even on a two-cube test file, so it printed everything with tool 1. The assignments are saved in the 3MF, and PrusaSlicer reads them back. Slice it in the GUI and check the preview shows the badge and mask in tool 2 before printing.
+
+## How it goes together
+
+### Board
+
+- **Ledges and pins:** the board sits face-down on four ledges behind the screen. Ø2.8 mm pins go through its 3.2 mm corner holes, so it can't slide.
+- **Clips:** three flex clips click over the back of the PCB. Two are on the antenna end, one is on the port end between the P5 header and the corner hole.
+- **Screen fit:** the LCD presses the 0.8 mm screen mask against the back of the well, so the glass sits tight behind the window.
+- **Removing it:** to get the board out, ease the three clips outward with a fingernail.
+
+### USB-C cable
+
+This is set up for the 100 mm flat cable: a 90° USB-C male plug on one end and a USB-C female socket on the other.
+
+1. **Plug in the 90° end.** Plug the right-angle end into the board's USB-C port with the metal flange flat against the board edge. The ribbon has to leave the flange heading toward the back of the case, away from the screen. If it points toward the screen, unplug it, turn the plug over (USB-C is reversible) and plug it back in.
+2. **Run the ribbon.** It runs straight back, lying flat against the inside of the right wall (right as you face the screen). Tuck it under the two small lips just behind the bezel. From there it angles in toward the jack and twists a quarter turn so the socket sits horizontal.
+3. **Fit the socket.** Push the female end into the jack pocket on the back panel from the inside until both latches click behind it. The metal shell pokes through to sit flush with the outside, and the black overmould's shoulder bears on the wall. That wall takes the pull when a cable comes out. The two latches take the push when a cable goes in, and they bear on the overmould, not the ribbon.
+4. **Taking it out.** Lift both latch tongues with a small flat screwdriver through their slits and slide the socket back out.
+
+**Socket position:** the jack is on the back, right of centre at the port's height, not centred down low like the original's ports. With 100 mm of cable the ribbon only reaches about 12 mm off the straight line from the port to the back panel. A 150-200 mm version of the same cable would let the jack move to the bottom centre, and that's a two-number change in `src/gen_build.py` (`JX`, `JZ`).
+
+**Overmould size:** my numbers come from the listing photo: 12.0 W × 4.6 T × 20.0 L, with 1.5 mm of metal shell in front of the overmould. Measure the real one and change `jack_w`, `jack_t`, `jack_l` and `shoulder` at the top of `src/gen_build.py`. Then reprint the coupon (20 minutes) before the back panel. The pocket has 0.15 mm clearance and six 0.2 mm crush ribs.
+
+### Back panel
+
+- **Putting it on:** the panel snaps in with four cantilever hooks, two on the top edge and two on the bottom. Hook the bottom edge in first, then press the top until it clicks.
+- **Hook design for PLA:**
+  - Each arm is 13.5 mm long and 1.6 mm thick, with a 0.8 mm catch.
+  - The arms lie flat in the print layers, so bending runs along the extrusions, not across them.
+  - Snapping in strains the plastic about 0.6–1%, well under PLA's 2–3%.
+- **Opening it:** for reflashing or service, put a flat screwdriver in the notch at the top centre of the back rim and lever the panel's top edge out. The catches have 45° faces on both sides, so it releases without breaking anything.
+
+### Reset and boot
+
+Two vertical slots near the top of the back panel line up with the board's RESET and BOOT buttons. They're on the left side as you face the front, which is the right side as you face the back. A guide block carries them most of the way to the board.
+
+Push a straightened paperclip straight in until you feel the click. The slots are 4.4 mm tall because the sources disagree by a couple of millimetres on the buttons' exact height, so slide the pin up or down until you find the button.
+
+### Speaker (optional)
+
+A 28 mm round speaker press-fits into the ring behind the lower-left grille, as seen from the back. Its lead has to reach the board's SPEAK connector, which is near the board's top edge, about 18 mm right of the screen centre.
+
+## What to buy
+
+- ESP32-2432S028R, 2USB revision (USB-C plus micro-USB)
+- Flat USB-C extension, 100 mm: 90° male to female, 5.6 × 0.6 mm ribbon
+- Optional: a 28 mm round speaker with a 1.25 mm JST plug
 
 ## Badge
 
-The apple under the screen, bottom left, is a 0.6 mm deep inset (a plain apple with a stem and a leaf, drawn for this case). Paint it in stripes with a fine brush or a paint pen.
-
-## Reset and boot buttons
-
-The two holes near the top corner of the back cover line up with the board's two buttons. A straightened paperclip slides down the guide block and presses the button about 55 mm in. Which hole is reset and which is boot isn't confirmed yet; label them once the board is in hand.
-
-The microSD slot sits on the board's left edge inside the case, so take the back cover off to get at the card.
+The badge is a plain apple I drew from circles: two lobes, a stem and a leaf, no bite. It's a 1.0 mm deep pocket bottom-left on the chin. Fill it with the accent colour, paint it, or leave it as an engraving.
 
 ## Board numbers this case is built on
 
 | What | Value | Source |
 |---|---|---|
-| PCB outline | 50 × 86 mm, R4 corners | Manufacturer drawing `OriginalDocumentation/3-Structure_Diagram/Dimensions.png` in [witnessmenow/ESP32-Cheap-Yellow-Display](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display) |
-| Mounting holes | 3.2 mm, 4 mm in from each edge, 42 × 78 mm spacing | Same drawing; confirmed in Havenview's CYD STEP model in the same repo (`3dModels/Havenview_CYD_CAD`) |
-| Hole spacing, USB-C revision | 42 × 78.4 mm | Michał's USB-C enclosure STEP, [Printables 744864](https://www.printables.com/model/744864) |
-| LCD module | 50 × 69.2 mm, centred on the PCB, glass 3.6 mm above the PCB | JC2432A028N datasheet (`OriginalDocumentation/4-Driver_IC_Data_Sheet`), height from Havenview's model |
-| Active area | 43.2 × 57.6 mm, offset 2.75 mm from the PCB centre away from the USB end | JC2432A028N datasheet (3.05 mm from the module edge); Havenview's model agrees within 0.25 mm |
-| Screen window | Active area + 0.5 mm each side | Datasheet recommends at least +0.3 mm |
-| Micro-USB | Short edge, centre 9.3 mm off the board centreline, 2.5 mm deep under the PCB | Havenview's model, matches the manufacturer drawing |
-| Reset/boot buttons | Back side, 9.4 and 13.4 mm from the end opposite the USB, 20.2 mm (Havenview) or 21.7 mm (744864) off centre | Both models; the guide holes sit in between at 21 mm |
-| microSD slot | Back side, on a long edge, centre 38 mm from the USB end | Havenview's model, matches the drawing and the slot in 744864 |
-| Speaker connector | Back side, 2-pin, near a long edge, about 28 mm from the USB end | Havenview's model |
-| Tallest back-side parts | 4.95 mm below the PCB | Floor clearance in the 744864 back cover |
+| PCB | 50 × 86 mm, R4 corners | Manufacturer drawing, `OriginalDocumentation/3-Structure_Diagram/Dimensions.png` in [witnessmenow/ESP32-Cheap-Yellow-Display](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display) |
+| Mounting holes | Ø3.2 mm, 42 × 78.4 mm on the 2USB board (42 × 78 on the original) | Drawing gives Ø3.2 and the original spacing; 78.4 is from Michał's USB-C enclosure STEP, [Printables 744864](https://www.printables.com/model/744864) |
+| Active area | 43.2 × 57.6 mm, 2.75 mm off the PCB centre away from the ports | JC2432A028N datasheet in the same repo, confirmed by Havenview's CYD STEP model (`3dModels/Havenview_CYD_CAD`) |
+| LCD stack | 3.6 mm from PCB face to glass | Havenview's model |
+| USB-C and micro-USB | Short edge; USB-C about 1.8 mm off the board centreline, micro-USB about 12.5 mm, P5 header about 8.5 mm the other way | Measured off Anthony's photo (`board-photo-2usb.png`), about ±0.7 mm |
+| RESET and BOOT | About 29 and 33 mm from the board centre toward the antenna end, 18.5–21.7 mm off the centreline | Photo, Havenview's model and 744864 disagree by up to 3 mm, hence the tall slots |
+| Light sensor (front) | Antenna end, beside the LCD | Havenview's model; the board clips and ledges stay clear of it |
+| Back-side parts | Up to 4.95 mm tall | Floor clearance in the 744864 back cover |
 
-## Check against the real board
+## Fit and tolerances
 
-- Screen window position: hold the board behind the shell before screwing it down. If the window cuts into the picture, change `aa_off` or `win_m` in the design.
-- Reset/boot hole positions, and which is which.
-- Boss height: the LCD should sit just behind the front panel, not pressed against it and not rattling.
-- Which USB connector your board has, and that the plug clears the bottom wall.
-- Speaker size, if you use one.
+Designed for a 0.4 nozzle at 0.2 mm:
+
+| Joint | Clearance |
+|---|---|
+| Panel to opening | At least 0.4 mm per side |
+| Board pins in holes | 0.2 mm per side |
+| Mask holes over the ledges | 0.2 mm per side |
+| Board edge to clips | 0.2 mm |
+| Jack pocket | 0.15 mm, plus 0.2 mm crush ribs |
+| Badge inlay | 0.1 mm per side (press fit) |
+
+## Changed in this revision
+
+- **Bigger case:** the case grew from 78 × 142 × 70 to 103 × 145 × 116 to match the compact Mac's proportions. The screen is now landscape.
+- **USB-C mounting holes:** the board ledges now use the 78.4 mm hole spacing of the USB-C board.
+- **No screws:** four snap hooks hold the back panel, and pins plus three flex clips hold the board.
+- **Screen mask:** it's a new separate part. It gives the screen its dark border and presses the glass tight.
+- **USB:** USB now leaves through a panel jack on the back, fed by the flat cable, instead of a cable straight out of the board.
+
+## Check against the real board and cable
+
+- USB-C port position along the short edge, and whether the receptacle sticks out past the PCB edge. The flange has about 1.2 mm to spare before the wall.
+- That the three clip spots on the PCB edges are free of parts. They're placed from the photo.
+- That RESET and BOOT fall inside the two slots.
+- The female overmould's real width, thickness, length and shoulder. Print the coupon first.
+- That the 100 mm ribbon reaches the jack with a little slack.
+- That the screen window frames the picture with an even dark border. If it's off, change `margin` in `src/gen_build.py`.
