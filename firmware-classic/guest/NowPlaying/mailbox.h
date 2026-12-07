@@ -20,7 +20,10 @@ enum {
     MB_HOST_CMD = 0x58,    /* <- 1 play/pause, 2 next, 3 previous */
     MB_TOUCH_CALIBRATE = 0x60, /* runs the 5-point touch calibration on the panel */
     MB_TOUCH_SET = 0x61,   /* <- mode (0 direct, 1 trackpad), pointer offset px */
-    MB_TOUCH_GET = 0x62    /* -> mode, pointer offset px */
+    MB_TOUCH_GET = 0x62,   /* -> mode, pointer offset px */
+    MB_NET_STATUS = 0x70,  /* -> state (0 off, 1 joining, 2 online), dBm, IPv4 x4, network name (Pascal) */
+    MB_NET_SETUP = 0x71,   /* restarts the board into the Wi-Fi wizard */
+    MB_NET_FORGET = 0x72   /* forgets the network, then the same */
 };
 enum { MB_CMD_PLAYPAUSE = 1, MB_CMD_NEXT = 2, MB_CMD_PREV = 3 };
 

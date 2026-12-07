@@ -114,11 +114,10 @@ static const uint8_t *load_disk(uint32_t *size)
     return d + 0x1000;
 }
 
-// Floppy pacing. A Mac Plus's 800K drive moves 500 kbit/s (62.5 KB/s) off the
-// disk surface; with GCR decoding and the sector interleave a whole read runs
-// at about half that, and every jump to another place on the disk costs a
-// seek and a little rotation. So each read the Mac asks for takes
-// len / 31 KB/s, plus 30 ms when it isn't the continuation of the last one.
+// Floppy pacing. A Mac Plus's 800K drive moves up to 500 kbit/s (62.5 KB/s)
+// off the disk surface, less on the slower inner zones; with GCR decoding and
+// the 2:1 sector interleave a long read runs at roughly 24 KB/s, and every
+// jump to another place on the disk costs a seek and some rotation (~30 ms).
 // The emulator thread just waits, as the real Mac did. Set "fastdisk" (NVS,
 // or disk=fast in tinymac.cfg) to skip it.
 static bool disk_fast = false;
@@ -128,7 +127,7 @@ extern "C" void umac_disc_access(uint32_t offset, uint32_t len)
 {
     disk_bytes += len;
     if (disk_fast) return;
-    uint32_t ms = len * 1000 / (31 * 1024) + (offset == disk_next ? 0 : 30);
+    uint32_t ms = len * 1000 / (24 * 1024) + (offset == disk_next ? 0 : 30);
     disk_next = offset + len;
     disk_wait_ms += ms;
     vTaskDelay(pdMS_TO_TICKS(ms));
@@ -371,17 +370,38 @@ static const int DRAG_PX = 8;
 static const uint32_t SETTLE_MS = 100;
 static const uint32_t TAP_MS = 250;
 
+// Test touches from the serial hook. They're queued, and a press is held for
+// at least 4 readings before its release applies, so a burst of serial lines
+// read in one go still comes out as separate taps.
+struct Injected {
+    int16_t x, y;
+    bool down;
+};
+static QueueHandle_t inject_q;
 static volatile bool inject_active = false;
-static volatile bool inject_down = false;
-static volatile int inject_x = 0, inject_y = 0;
+static bool inject_down = false;
+static int inject_x = 0, inject_y = 0, inject_held = 0;
 
 void classic_inject_touch(int x, int y, bool down)
 {
-    inject_x = x;
-    inject_y = y;
-    inject_down = down;
+    if (!inject_q) inject_q = xQueueCreate(32, sizeof(Injected));
+    Injected e = {(int16_t)x, (int16_t)y, down};
+    xQueueSend(inject_q, &e, 0);
     inject_active = true;
     Serial.printf("[touch] inject %s %d,%d\n", down ? "down" : "up", x, y);
+}
+
+// The current injected state; false once the queue is empty and released.
+static bool inject_step()
+{
+    Injected e;
+    if (!(inject_down && inject_held < 4) && xQueuePeek(inject_q, &e, 0) == pdTRUE) {
+        xQueueReceive(inject_q, &e, 0);
+        inject_x = e.x, inject_y = e.y, inject_down = e.down, inject_held = 0;
+    }
+    inject_held++;
+    if (!inject_down && inject_held > 3 && uxQueueMessagesWaiting(inject_q) == 0) inject_active = false;
+    return inject_down;
 }
 
 // The Mac's DoubleTime (low memory 0x2F0, in ticks) as milliseconds.
@@ -518,9 +538,9 @@ static void contact_end()
 bool classic_touch_sample(int *sx, int *sy)
 {
     if (inject_active) {
+        bool down = inject_step();
         *sx = inject_x, *sy = inject_y;
-        if (!inject_down) inject_active = false;  // one "up" reading, then back to the panel
-        return inject_down;
+        return down;
     }
     int rx, ry;
     return touch_read(&rx, &ry) > TOUCH_Z_DOWN && touch_map(rx, ry, sx, sy);
@@ -533,7 +553,7 @@ static void touch_task_step()
     bool pressed;
     int sx = 0, sy = 0;
     if (inject_active) {
-        pressed = inject_down;
+        pressed = inject_step();
         sx = inject_x, sy = inject_y;
     } else {
         int rx, ry, z = touch_read(&rx, &ry);
@@ -561,13 +581,12 @@ static void touch_task_step()
     } else if (below >= 2) {
         contact = false;
         contact_end();
-        if (inject_active && !inject_down) inject_active = false;  // back to the real panel
     }
 }
 
 // ---------------------------------------------------------------- display
 
-static uint16_t line_buf[LCD_W * 8];
+static uint16_t line_buf[LCD_W * 2];  // two rows per push: RAM is tight with Wi-Fi up
 static uint32_t row_hash[DISP_HEIGHT];
 static bool row_dirty[DISP_HEIGHT];
 static volatile uint32_t frames_drawn = 0, rows_drawn = 0;
@@ -653,7 +672,7 @@ static void render()
             if (run_n == 0) run_y = ly;
             run_n++;
         }
-        if (run_n && (!d || run_n == 8 || ly == LCD_H - 1)) {
+        if (run_n && (!d || run_n == 2 || ly == LCD_H - 1)) {
             push_rows(run_y, run_n);
             run_n = 0;
         }
@@ -827,7 +846,7 @@ static void halt(const char *why)
 void setup()
 {
     boot_ms = millis();
-    Serial.setRxBufferSize(4096);
+    Serial.setRxBufferSize(2048);
     Serial.begin(115200);
     for (int p : {PIN_LED_R, PIN_LED_G, PIN_LED_B}) {
         pinMode(p, OUTPUT);

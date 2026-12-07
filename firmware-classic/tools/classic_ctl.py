@@ -75,7 +75,7 @@ class Board:
         self.s.rts = True   # EN low
         time.sleep(0.1)
         self.s.rts = False
-        if not self.pump(75, until=("Mac powered on", "[wizard] found", "STOP")):
+        if not self.pump(75, until=("Mac powered on", "[wizard] found", "[wizard] joining saved", "STOP")):
             raise SystemExit("the board didn't start the emulator (see the log above)")
 
     def touch(self, x, y, down):

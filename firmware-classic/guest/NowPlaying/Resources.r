@@ -45,3 +45,18 @@ resource 'BNDL' (128) {
 };
 type 'TMnp' as 'STR ';
 resource 'TMnp' (0) { "Now Playing for Tiny Mac Classic" };
+
+resource 'ALRT' (129) {
+    {60, 60, 210, 452}, 129,
+    { OK, visible, silent; OK, visible, silent; OK, visible, silent; OK, visible, silent },
+    noAutoCenter
+};
+
+resource 'DITL' (129) {
+    {
+        {116, 296, 136, 376}, Button { enabled, "OK" };
+        {116, 140, 136, 270}, Button { enabled, "Set Up Wi-Fi\0xC9" };
+        {116, 20, 136, 120}, Button { enabled, "Forget" };
+        {14, 20, 100, 376}, StaticText { disabled, "Network: ^0\rAddress: ^1\rSignal: ^2\r\rSet Up Wi-Fi restarts Tiny Mac into the setup screens." }
+    }
+};

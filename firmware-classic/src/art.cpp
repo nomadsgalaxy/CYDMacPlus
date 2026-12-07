@@ -2,7 +2,6 @@
 // TJpgDec, scaled to ART_SIZE square and dithered to 1-bit. Only the 1-bit
 // result (800 bytes) is kept; the JPEG and the grey buffers are freed again.
 #include <esp32/rom/tjpgd.h>
-#include <mbedtls/base64.h>
 #include "classic.h"
 
 ArtBits g_art;
@@ -36,81 +35,95 @@ static UINT jpg_out(JDEC *jd, void *bitmap, JRECT *r)
     return 1;
 }
 
-// Error diffusion to 1 bit. Mac convention: a set bit is black.
-static void dither(int16_t *g, uint8_t *bits)
+// Box-filters one row of the centre square of the grey picture to ART_SIZE.
+static void scale_row(const Src &s, int side, int ox, int oy, int y, int16_t *out)
 {
-    const int N = ART_SIZE;
-    memset(bits, 0, ART_ROWBYTES * N);
-    for (int y = 0; y < N; y++)
-        for (int x = 0; x < N; x++) {
-            int old = g[y * N + x], val = old < 128 ? 0 : 255, err = old - val;
-            if (!val) bits[y * ART_ROWBYTES + x / 8] |= 0x80 >> (x & 7);
-            auto add = [&](int dx, int dy, int num, int den) {
-                int xx = x + dx, yy = y + dy;
-                if (xx >= 0 && xx < N && yy < N) g[yy * N + xx] += err * num / den;
-            };
-            if (use_floyd) {
-                add(1, 0, 7, 16), add(-1, 1, 3, 16), add(0, 1, 5, 16), add(1, 1, 1, 16);
-            } else {  // Atkinson: 3/4 of the error, which keeps highlights clean
-                add(1, 0, 1, 8), add(2, 0, 1, 8), add(-1, 1, 1, 8), add(0, 1, 1, 8), add(1, 1, 1, 8), add(0, 2, 1, 8);
-            }
-        }
+    int y0 = oy + y * side / ART_SIZE, y1 = oy + (y + 1) * side / ART_SIZE;
+    if (y1 <= y0) y1 = y0 + 1;
+    for (int x = 0; x < ART_SIZE; x++) {
+        int x0 = ox + x * side / ART_SIZE, x1 = ox + (x + 1) * side / ART_SIZE;
+        if (x1 <= x0) x1 = x0 + 1;
+        int sum = 0, n = 0;
+        for (int yy = y0; yy < y1; yy++)
+            for (int xx = x0; xx < x1; xx++) sum += s.grey[yy * s.w + xx], n++;
+        out[x] = sum / n;
+    }
 }
 
-bool art_load(const char *id, const char *b64, size_t b64_len)
+// Error diffusion to 1 bit, a row at a time through a 3-row ring (Atkinson
+// pushes error two rows down), so it needs 768 bytes instead of 32 KB.
+// Mac convention: a set bit is black.
+static void dither(const Src &s, int side, int ox, int oy, uint8_t *bits)
+{
+    const int N = ART_SIZE;
+    static int16_t ring[3][ART_SIZE];
+    memset(bits, 0, ART_ROWBYTES * N);
+    for (int r = 0; r < 3 && r < N; r++) scale_row(s, side, ox, oy, r, ring[r]);
+    for (int y = 0; y < N; y++) {
+        int16_t *row = ring[y % 3], *r1 = ring[(y + 1) % 3], *r2 = ring[(y + 2) % 3];
+        for (int x = 0; x < N; x++) {
+            int old = row[x], val = old < 128 ? 0 : 255, err = old - val;
+            if (!val) bits[y * ART_ROWBYTES + x / 8] |= 0x80 >> (x & 7);
+            auto add = [&](int16_t *rr, int xx, int num, int den, int dy) {
+                if (xx >= 0 && xx < N && y + dy < N) rr[xx] += err * num / den;
+            };
+            if (use_floyd) {
+                add(row, x + 1, 7, 16, 0), add(r1, x - 1, 3, 16, 1), add(r1, x, 5, 16, 1), add(r1, x + 1, 1, 16, 1);
+            } else {  // Atkinson: 3/4 of the error, which keeps highlights clean
+                add(row, x + 1, 1, 8, 0), add(row, x + 2, 1, 8, 0), add(r1, x - 1, 1, 8, 1), add(r1, x, 1, 8, 1),
+                    add(r1, x + 1, 1, 8, 1), add(r2, x, 1, 8, 2);
+            }
+        }
+        if (y + 3 < N) scale_row(s, side, ox, oy, y + 3, ring[y % 3]);  // refill the row just finished
+    }
+}
+
+// Takes a decoded JPEG (the bridge decodes the base64 as it arrives) and
+// frees it. Peak use: the JPEG, TJpgDec's 3.1 KB pool and the grey picture
+// (14 KB for a 120x120 cover, or a quarter of that at half scale when the
+// heap is tight, as it is with Wi-Fi up).
+bool art_load_jpeg(const char *id, uint8_t *jpg, size_t jlen)
 {
     uint32_t t0 = millis();
-    size_t jlen = 0;
-    mbedtls_base64_decode(nullptr, 0, &jlen, (const unsigned char *)b64, b64_len);
-    if (!jlen || jlen > 16 * 1024) return false;
-    uint8_t *jpg = (uint8_t *)malloc(jlen);
-    void *pool = malloc(4096);
+    void *pool = malloc(3200);
     bool ok = false;
     Src s = {jpg, jlen, 0, nullptr, 0};
-    int16_t *g = nullptr;
     JDEC jd;
-    if (!jpg || !pool || mbedtls_base64_decode(jpg, jlen, &jlen, (const unsigned char *)b64, b64_len)) goto out;
-    s.len = jlen;
-    if (jd_prepare(&jd, jpg_in, pool, 4096, &s) != JDR_OK) goto out;
+    int scale = 0;
+    if (!jpg || !pool || jd_prepare(&jd, jpg_in, pool, 3200, &s) != JDR_OK) goto out;
     {
-        // Decode at the smallest 1/2^n scale that's still at least ART_SIZE.
-        int scale = 0;
+        // The smallest 1/2^n scale that's still at least ART_SIZE, or smaller
+        // if the heap can't hold it.
         while (scale < 3 && (int)(jd.width >> (scale + 1)) >= ART_SIZE && (int)(jd.height >> (scale + 1)) >= ART_SIZE)
             scale++;
-        int w = (jd.width + (1 << scale) - 1) >> scale, h = (jd.height + (1 << scale) - 1) >> scale;
-        s.w = w;
-        s.grey = (uint8_t *)malloc(w * h);
-        g = (int16_t *)malloc(sizeof(int16_t) * ART_SIZE * ART_SIZE);
-        if (!s.grey || !g || jd_decomp(&jd, jpg_out, scale) != JDR_OK) goto out;
-        // Box-filter the centre square down to ART_SIZE.
-        int side = w < h ? w : h, ox = (w - side) / 2, oy = (h - side) / 2;
-        for (int y = 0; y < ART_SIZE; y++)
-            for (int x = 0; x < ART_SIZE; x++) {
-                int x0 = ox + x * side / ART_SIZE, x1 = ox + (x + 1) * side / ART_SIZE;
-                int y0 = oy + y * side / ART_SIZE, y1 = oy + (y + 1) * side / ART_SIZE;
-                int sum = 0, n = 0;
-                for (int yy = y0; yy < (y1 > y0 ? y1 : y0 + 1); yy++)
-                    for (int xx = x0; xx < (x1 > x0 ? x1 : x0 + 1); xx++) sum += s.grey[yy * w + xx], n++;
-                g[y * ART_SIZE + x] = sum / n;
-            }
-        uint8_t bits[ART_ROWBYTES * ART_SIZE];
-        dither(g, bits);
+        for (; scale <= 3 && !s.grey; scale++) {
+            s.w = (jd.width + (1 << scale) - 1) >> scale;
+            int h = (jd.height + (1 << scale) - 1) >> scale;
+            s.grey = (uint8_t *)malloc(s.w * h);
+            if (s.grey && jd_decomp(&jd, jpg_out, scale) != JDR_OK) goto out;
+            if (s.grey) break;
+        }
+        if (!s.grey) goto out;
+        int h = (jd.height + (1 << scale) - 1) >> scale;
+        int side = s.w < h ? s.w : h, ox = (s.w - side) / 2, oy = (h - side) / 2;
+        static uint8_t bits[ART_ROWBYTES * ART_SIZE];
+        dither(s, side, ox, oy, bits);
         portENTER_CRITICAL(&g_state_lock);
         memcpy(g_art.bits, bits, sizeof(bits));
         snprintf(g_art.id, sizeof(g_art.id), "%s", id);
         g_art.valid = true;
         g_art.seq++;
         portEXIT_CRITICAL(&g_state_lock);
-        Serial.printf("[art] %s: %ux%u JPEG (%u B) -> %dx%d %s in %u ms, heap free %u\n", id, jd.width, jd.height,
-                      (unsigned)jlen, ART_SIZE, ART_SIZE, use_floyd ? "Floyd-Steinberg" : "Atkinson",
+        Serial.printf("[art] %s: %ux%u JPEG (%u B), decoded at 1/%d -> %dx%d %s in %u ms, heap free %u\n", id, jd.width,
+                      jd.height, (unsigned)jlen, 1 << scale, ART_SIZE, ART_SIZE, use_floyd ? "Floyd-Steinberg" : "Atkinson",
                       (unsigned)(millis() - t0), (unsigned)ESP.getFreeHeap());
         ok = true;
     }
 out:
-    free(g);
     free(s.grey);
     free(pool);
     free(jpg);
-    if (!ok) Serial.printf("[art] %s: couldn't decode\n", id);
+    if (!ok) Serial.printf("[art] %s: couldn't decode (heap free %u, largest %u)\n", id, (unsigned)ESP.getFreeHeap(),
+                           (unsigned)ESP.getMaxAllocHeap());
     return ok;
 }

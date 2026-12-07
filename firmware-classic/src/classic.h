@@ -34,7 +34,7 @@ struct ArtBits {
     uint8_t bits[ART_ROWBYTES * ART_SIZE];
 };
 extern ArtBits g_art;
-bool art_load(const char *id, const char *b64, size_t b64_len);
+bool art_load_jpeg(const char *id, uint8_t *jpg, size_t len);  // takes the buffer and frees it
 void art_set_dither(bool floyd);
 
 extern NowPlaying g_now;

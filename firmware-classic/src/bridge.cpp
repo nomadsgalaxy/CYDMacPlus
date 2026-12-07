@@ -13,7 +13,7 @@ portMUX_TYPE g_state_lock = portMUX_INITIALIZER_UNLOCKED;
 volatile uint8_t g_host_cmd = 0;
 volatile bool g_host_seen = false;
 
-static const size_t LINE_BYTES = 18 * 1024;  // as the Tiny Mac app
+static const size_t LINE_BYTES = 2048;  // art lines go through the scanner instead
 static int64_t clock_epoch = 0;  // unix seconds + offset, as of clock_ms
 static uint32_t clock_ms = 0;
 static bool have_time = false;
@@ -108,20 +108,105 @@ static void send_hello()
     bridge_send_line(buf);
 }
 
-// Art lines are big (base64 JPEG up to ~16 KB), so they're picked apart by
-// hand instead of copied into a JSON document.
-static bool handle_art_line(char *line, size_t len)
+// Art lines are big (base64 JPEG up to ~16 KB) and the Mac app's JSON keys
+// come in any order, so every line also goes through this little scanner,
+// which decodes the "jpeg" string's base64 straight into a JPEG buffer as the
+// bytes arrive. Ordinary lines fit the 2 KB line buffer; an art line never
+// needs to.
+static struct {
+    enum { OUT, KEY, COLON, VALUE, STR, ESC, OTHER } st;
+    char key[8], type[8], id[40];
+    int klen, vlen;
+    uint8_t *jpg;
+    size_t jlen, cap;
+    uint32_t quad;
+    int qn;
+} sc;
+
+static int b64(char c)
 {
-    if (!strstr(line, "\"type\":\"art\"")) return false;
-    char *id = strstr(line, "\"id\":\""), *jpeg = strstr(line, "\"jpeg\":\"");
-    if (!id || !jpeg) return true;
-    id += 6;
-    jpeg += 8;
-    char *id_end = strchr(id, '"'), *jpeg_end = strchr(jpeg, '"');
-    if (!id_end || !jpeg_end || id_end - id >= 40) return true;
-    *id_end = 0;
-    art_load(id, jpeg, jpeg_end - jpeg);
-    return true;
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    return c == '+' ? 62 : c == '/' ? 63 : -1;
+}
+
+static void scan_reset()
+{
+    free(sc.jpg);
+    sc = {};
+}
+
+static void scan_value_char(char c)
+{
+    if (!strcmp(sc.key, "jpeg")) {
+        int v = b64(c);
+        if (v < 0 || sc.cap == SIZE_MAX) return;  // '=' padding, or a picture already dropped
+        if (sc.jlen + 3 > sc.cap) {  // grow 4 KB, 8 KB, 16 KB: covers are 2-12 KB
+            size_t cap = sc.cap ? sc.cap * 2 : 4096;
+            uint8_t *p = cap <= 16 * 1024 ? (uint8_t *)realloc(sc.jpg, cap) : nullptr;
+            if (!p) {  // no room: drop this picture
+                free(sc.jpg);
+                sc.jpg = nullptr;
+                sc.cap = SIZE_MAX;
+                return;
+            }
+            sc.jpg = p, sc.cap = cap;
+        }
+        sc.quad = sc.quad << 6 | v;
+        if (++sc.qn == 4) {
+            for (int k = 2; k >= 0; k--) sc.jpg[sc.jlen++] = sc.quad >> (8 * k);
+            sc.qn = 0;
+            sc.quad = 0;
+        }
+    } else if (!strcmp(sc.key, "id") && sc.vlen < 39) {
+        sc.id[sc.vlen++] = c;
+    } else if (!strcmp(sc.key, "type") && sc.vlen < 7) {
+        sc.type[sc.vlen++] = c;
+    }
+}
+
+static void scan_char(char c)
+{
+    switch (sc.st) {
+    case sc.OUT:
+        if (c == '"') sc.st = sc.KEY, sc.klen = 0, memset(sc.key, 0, sizeof(sc.key));
+        break;
+    case sc.KEY:
+        if (c == '"') sc.st = sc.COLON;
+        else if (sc.klen < 7) sc.key[sc.klen++] = c;
+        break;
+    case sc.COLON:
+        if (c == ':') sc.st = sc.VALUE;
+        break;
+    case sc.VALUE:
+        if (c == '"') sc.st = sc.STR, sc.vlen = 0;
+        else if (c != ' ') sc.st = sc.OTHER;
+        break;
+    case sc.STR:
+        if (c == '\\') sc.st = sc.ESC;
+        else if (c == '"') sc.st = sc.OUT;
+        else scan_value_char(c);
+        break;
+    case sc.ESC:
+        scan_value_char(c);  // \/ and friends: the character itself
+        sc.st = sc.STR;
+        break;
+    case sc.OTHER:
+        if (c == ',' || c == '}') sc.st = sc.OUT;
+        break;
+    }
+}
+
+// End of a line: an art line hands its JPEG over.
+static void scan_line_end()
+{
+    if (!strcmp(sc.type, "art") && sc.jpg && sc.jlen) {
+        uint8_t *jpg = sc.jpg;
+        sc.jpg = nullptr;
+        art_load_jpeg(sc.id, jpg, sc.jlen);
+    }
+    scan_reset();
 }
 
 // Asks the host for art the current track names but the board doesn't have,
@@ -141,7 +226,6 @@ static void maybe_ask_for_art(const char *id)
 
 static void handle_line(char *line, size_t len)
 {
-    if (handle_art_line(line, len)) return;
     JsonDocument doc;
     if (deserializeJson(doc, line, len)) return;
     const char *type = doc["type"] | "";
@@ -210,7 +294,7 @@ static void handle_line(char *line, size_t len)
         classic_set_touch_mode(doc["mode"] | classic_touch_mode(), doc["offset"] | classic_touch_offset());
         if (doc["edge"].is<int>()) touch_set_edge(doc["edge"]);
     }
-    // "config" and "art" are for the LVGL app; art lines are dropped by size anyway.
+    // "config" is for the LVGL app. "art" is handled by the scanner above.
 }
 
 static char *line;  // fits one base64 art line
@@ -225,9 +309,13 @@ void bridge_feed(char c, bool wifi)
         len = 0;
         overflow = false;
         line_wifi = wifi;
+        scan_reset();
     }
     if (c == '\r') return;
+    if (c != '\n') scan_char(c);
     if (c == '\n') {
+        reply_wifi = wifi;
+        scan_line_end();
         if (!overflow && len && line[0] == '{') {
             line[len] = 0;
             reply_wifi = wifi;
@@ -238,7 +326,7 @@ void bridge_feed(char c, bool wifi)
     } else if (line && len < LINE_BYTES - 1) {
         line[len++] = c;
     } else {
-        overflow = true;  // too long: skip the whole line rather than parse half of it
+        overflow = true;  // too long for JSON parsing (art is handled by the scanner)
     }
 }
 

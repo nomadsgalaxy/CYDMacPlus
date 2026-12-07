@@ -12,13 +12,14 @@
 #define GENEVA 3 /* font family number */
 
 enum { APPLE_MENU = 128, FILE_MENU = 129, TOUCH_MENU = 130 };
-enum { TOUCH_CALIBRATE = 1, TOUCH_TRACKPAD = 3, TOUCH_OFFSET = 4 };
+enum { TOUCH_CALIBRATE = 1, TOUCH_TRACKPAD = 3, TOUCH_OFFSET = 4, TOUCH_NETWORK = 6 };
 #define POINTER_OFFSET 14 /* px above the finger */
 
 static WindowPtr win;
 static ControlHandle btn_prev, btn_play, btn_next;
 static Boolean quit;
 static void update_touch_menu(void);
+static void network_alert(void);
 
 static struct {
     unsigned char seq, playing;
@@ -388,6 +389,8 @@ static void do_menu(long choice)
         unsigned char set[2];
         if (item == TOUCH_CALIBRATE) {
             mb_call(MB_TOUCH_CALIBRATE, 0, 0);
+        } else if (item == TOUCH_NETWORK) {
+            network_alert();
         } else if (mb_call(MB_TOUCH_GET, 0, 0) == 0) {
             set[0] = mb_byte(0);
             set[1] = mb_byte(1);
@@ -429,6 +432,42 @@ static void do_mouse(EventRecord *e)
     }
 }
 
+/* Network status from the firmware, with buttons to rerun the Wi-Fi wizard
+ * (the board restarts into it) or forget the network. */
+static void network_alert(void)
+{
+    Str255 name, addr, sig;
+    short n, i, item;
+    if (mb_call(MB_NET_STATUS, 0, 0) != 0) return;
+    n = mb_byte(6);
+    if (n > 32) n = 32;
+    name[0] = n;
+    for (i = 0; i < n; i++) name[1 + i] = mb_byte(7 + i);
+    if (!n) BlockMove("\pNot set up (USB only)", name, 22);
+    if (mb_byte(0) == 2) {
+        Str15 part;
+        addr[0] = 0;
+        for (i = 0; i < 4; i++) {
+            NumToString(mb_byte(2 + i), part);
+            BlockMove(part + 1, addr + 1 + addr[0], part[0]);
+            addr[0] += part[0];
+            if (i < 3) addr[++addr[0]] = '.';
+        }
+        NumToString((signed char)mb_byte(1), sig);
+        sig[++sig[0]] = ' ';
+        sig[++sig[0]] = 'd';
+        sig[++sig[0]] = 'B';
+        sig[++sig[0]] = 'm';
+    } else {
+        BlockMove(mb_byte(0) == 1 ? "\pJoining\311" : "\pOff", addr, 12);
+        sig[0] = 0;
+    }
+    ParamText(name, addr, sig, "\p");
+    item = Alert(129, 0);
+    if (item == 2) mb_call(MB_NET_SETUP, 0, 0);
+    else if (item == 3) mb_call(MB_NET_FORGET, 0, 0);
+}
+
 /* Check marks show the firmware's current touch settings. */
 static void update_touch_menu(void)
 {
@@ -449,7 +488,7 @@ static void setup_menus(void)
     InsertMenu(m, 0);
     if (mb_present()) {
         m = NewMenu(TOUCH_MENU, "\pTouch");
-        AppendMenu(m, "\pCalibrate Touch\311;(-;Trackpad Mode;Pointer Above Finger");
+        AppendMenu(m, "\pCalibrate Touch\311;(-;Trackpad Mode;Pointer Above Finger;(-;Network\311");
         InsertMenu(m, 0);
         update_touch_menu();
     }

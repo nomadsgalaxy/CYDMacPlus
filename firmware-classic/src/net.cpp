@@ -141,6 +141,7 @@ static void fetch_weather()
              cfg.lat, cfg.lon, cfg.fahrenheit ? "&temperature_unit=fahrenheit" : "");
     HTTPClient http;
     http.setTimeout(8000);
+    http.useHTTP10(true);  // no chunked encoding, so the stream is plain JSON
     if (!http.begin(url)) return;
     int code = http.GET();
     if (code != 200) {
@@ -158,7 +159,10 @@ static void fetch_weather()
     JsonDocument doc;
     DeserializationError err = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
     http.end();
-    if (err) return;
+    if (err) {
+        Serial.printf("[net] weather: %s\n", err.c_str());
+        return;
+    }
     Weather w = {};
     w.valid = true;
     w.temp = lroundf(doc["current"]["temperature_2m"] | 0.0f);

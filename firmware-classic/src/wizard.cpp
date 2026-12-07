@@ -270,7 +270,7 @@ static Pick choose(Net *nets, int n, int *chosen)
             tft->drawString(name, 12, y + 7, 2);
             if (!e.open) padlock(262, y + 9);
             bars(278, y + 8, e.rssi);
-            tft->drawFastHLine(6, y + RH - 1, W - 12, TFT_LIGHTGREY);
+            tft->drawFastHLine(6, y + RH - 1, W - 12, TFT_BLACK);
         }
         if (!n) tft->drawCentreString("No networks found", W / 2, 100, 2);
         tft->drawFastHLine(0, 207, W, TFT_BLACK);
@@ -348,6 +348,7 @@ static void choose_place()
         for (char c : q) enc += isalnum((unsigned char)c) ? String(c) : String("%") + String((uint8_t)c, HEX);
         HTTPClient http;
         http.setTimeout(8000);
+        http.useHTTP10(true);
         http.begin("http://geocoding-api.open-meteo.com/v1/search?count=5&language=en&name=" + enc);
         JsonDocument doc;
         if (http.GET() == 200) {
@@ -366,7 +367,7 @@ static void choose_place()
             String line = String((const char *)(res[i]["name"] | "")) + ", " + (const char *)(res[i]["admin1"] | "") +
                           " " + (const char *)(res[i]["country_code"] | "");
             tft->drawString(line, 12, 30 + i * 34, 2);
-            tft->drawFastHLine(6, 52 + i * 34, W - 12, TFT_LIGHTGREY);
+            tft->drawFastHLine(6, 52 + i * 34, W - 12, TFT_BLACK);
         }
         const Button back_b = {110, 206, 100, 28, "Back"};
         button(back_b);
