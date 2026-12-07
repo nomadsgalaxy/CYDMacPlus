@@ -275,6 +275,8 @@ static void     kbd_check_work(void)
         }
 }
 
+int     umac_kbd_busy(void) { return kbd_pending_evt >= 0; }
+
 void    umac_kbd_event(uint8_t scancode, int down)
 {
         if (kbd_pending_evt >= 0) {

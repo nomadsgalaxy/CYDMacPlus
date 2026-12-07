@@ -38,6 +38,12 @@ To dump your own ROM you need a Mac Plus (or its two ROM chips and an EPROM read
 
 `firmware-classic/tools/prepare_assets.py` makes the disk for you from a stock System disk: it adds the Now Playing app, makes it the startup application, and writes `build/assets-classic512/tinymac.dsk`, which you copy to the card as `/tinymac/system.dsk`.
 
+### Pulling the card
+
+The card works like the Mac's floppy, so you can pull it while the Mac runs. The Tiny Mac notices within half a second and presses Command-Shift-1 for you, the Mac's own eject key: the Mac puts the disk away and keeps running from memory. When it needs the disk again, it asks the way a Plus would, "Please insert the disk: System Tools". Put the same card back and it carries on.
+
+Anything the Mac writes while the card is out (it tidies the disk as it ejects it) waits in memory, up to 4 KB, and goes onto the card when it comes back. It's only written if it's the same disk, unchanged: same size, and its volume header exactly as the Mac left it. A different card, or the same one edited on a computer in the meantime, is never written; the Mac keeps asking for its disk until you put the right one back or restart. The ROM copy in the board's flash isn't touched by any of this.
+
 ### The logo
 
 Optional. A PNG (any kind, transparency counts as white) or an uncompressed BMP (1, 8, 24 or 32 bits), any size. It's shrunk to fit, keeping its shape, and turned black and white at half brightness, in two sizes: 16×16 for the title bars and 48×48 for the start-up screen. Simple, high-contrast shapes come out best. Without one, the Tiny Mac draws its own little compact-computer icon.

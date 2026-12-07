@@ -99,3 +99,5 @@ void backlight_poll(int local_hour);
 void backlight_sweep();
 float backlight_level();
 int bridge_local_hour();  // -1 until the time is known
+// Keys for the Mac: the keyboard's own bytes, (key << 1) | 1, plus 0x80 to release.
+void classic_type_keys(const uint8_t *k, int n);

@@ -17,7 +17,8 @@ extern unsigned char m68ki_cycles[][0x10000];
 #else
 /* Opcode handler table is already built at compile time */
 static inline void m68ki_build_opcode_table(void) {}
-extern void (*const m68ki_static_instruction_jump_table[0x10000])(void);
+extern void (*const m68ki_static_instruction_handlers[])(void);
+extern const unsigned short m68ki_static_instruction_index[0x10000];
 
 #if M68K_CYCLE_COUNTING
 /* To support cycle counting in a static-tables scenario, extend

@@ -58,8 +58,9 @@ void (**instruction_jump_table)(void) = m68ki_instruction_jump_table;
 extern unsigned char m68ki_cycles[][0x10000];
 #endif
 #else
-extern void (*const m68ki_static_instruction_jump_table[0x10000])(void);
-void (**instruction_jump_table)(void) = (void (**)(void))m68ki_static_instruction_jump_table;
+/* Tiny Mac: a 16-bit index per opcode into the handlers (tools/compact_jump_table.py) */
+extern void (*const m68ki_static_instruction_handlers[])(void);
+extern const unsigned short m68ki_static_instruction_index[0x10000];
 #endif
 
 /* ======================================================================== */
@@ -1025,7 +1026,11 @@ int M68K_FAST_FUNC(m68k_execute)(int num_cycles)
 #endif
 			/* Read an instruction and call its handler */
 			REG_IR = m68ki_read_opcode_16();
+#if M68K_DYNAMIC_INSTR_TABLES
 			instruction_jump_table[REG_IR]();
+#else
+			m68ki_static_instruction_handlers[m68ki_static_instruction_index[REG_IR]]();
+#endif
 			USE_CYCLES(CYC_INSTRUCTION(REG_IR));
 
 			/* Trace m68k_exception, if necessary */

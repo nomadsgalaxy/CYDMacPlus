@@ -29,6 +29,7 @@
 SET_LOOP_TASK_STACK_SIZE(6 * 1024);
 extern "C" {
 #include "umac.h"
+#include "keymap.h"
 }
 
 #ifndef TINYMAC_ROTATION
@@ -69,6 +70,9 @@ static const void *map_partition(const char *name, size_t size)
     return ptr;
 }
 
+static bool rom_has_vbl = false;  // load_rom(): the ROM's Sony driver can be told a disk went in
+static volatile bool want_restart_mac = false;  // a disk went in: boot the Mac from it
+
 static const uint8_t *load_rom()
 {
     const uint8_t *rom = (const uint8_t *)map_partition("macrom", 0x20000 + sizeof(RomHeader));
@@ -85,10 +89,15 @@ static const uint8_t *load_rom()
                  h.height, h.memsize_kb, DISP_WIDTH, DISP_HEIGHT, UMAC_MEMSIZE);
         return asset_error = asset_msg, nullptr;
     }
+    // A copy patched by an older firmware has no disk-inserted VBL task in its
+    // Sony driver (its Open isn't at 0x9c); it's refreshed the next time the
+    // card has the ROM on it. Until then a pulled card restarts the Mac.
+    rom_has_vbl = rom[0x17d30 + 8] == 0x00 && rom[0x17d30 + 9] == 0x9c;
     return rom;
 }
 
 static const char *no_disk_hint = nullptr;
+static uint32_t last_disk_ms = 0;
 // The no-disk hint sits over the bottom of the picture; it's redrawn after
 // any frame that touched those rows.
 static const int HINT_Y = LCD_H - 22;
@@ -127,6 +136,7 @@ static void sector_place(int lba, int *track, int *per_track, float *rev_ms)
 extern "C" void umac_disc_access(uint32_t offset, uint32_t len)
 {
     disk_bytes += len;
+    last_disk_ms = millis();
     if (disk_fast) return;
     float ms = 0;
     for (uint32_t lba = offset / 512; lba < (offset + len + 511) / 512; lba++) {
@@ -146,8 +156,50 @@ extern "C" void umac_disc_access(uint32_t offset, uint32_t len)
     vTaskDelay(pdMS_TO_TICKS((uint32_t)ms));
 }
 
-// Called by umac when the guest ejects a disc; the default resets the machine.
-extern "C" void umac_disc_ejected(void) {}
+// Keys typed for the Mac, one at a time as it reads them (umac holds one).
+// Each byte is the keyboard's own: (key << 1) | 1, plus 0x80 for a release.
+static uint8_t keys_out[8];
+static int nkeys_out;
+
+static void type_keys(const uint8_t *k, int n)
+{
+    for (int i = 0; i < n && nkeys_out < 8; i++) keys_out[nkeys_out++] = k[i];
+}
+
+void classic_type_keys(const uint8_t *k, int n) { type_keys(k, n); }
+
+static void feed_keys()
+{
+    if (!nkeys_out || umac_kbd_busy()) return;
+    umac_kbd_event(keys_out[0] & 0x7f, !(keys_out[0] & 0x80));
+    memmove(keys_out, keys_out + 1, --nkeys_out);
+}
+
+// The card went: eject the disk the way a Mac user would, with
+// Command-Shift-1. The Mac flushes the disk (card.cpp holds those writes),
+// takes it offline and asks the driver to eject, which now goes through.
+void classic_card_pulled()
+{
+    disc_arm_eject();
+    static const uint8_t cmd_shift_1[] = {MKC_Command << 1 | 1, MKC_Shift << 1 | 1, MKC_1 << 1 | 1,
+                                          MKC_1 << 1 | 0x81, MKC_Shift << 1 | 0x81, MKC_Command << 1 | 0x81};
+    type_keys(cmd_shift_1, sizeof(cmd_shift_1));
+}
+
+// The same disk is back: it goes in, and the Mac mounts it again (or the
+// "Please insert the disk" alert goes away).
+void classic_card_back()
+{
+    if (rom_has_vbl) disc_insert();
+    else want_restart_mac = true;
+}
+
+// Called by umac when an armed eject went through (the card was pulled).
+extern "C" void umac_disc_ejected(void)
+{
+    Serial.println("[disk] the Mac ejected the disk");
+    if (card_disk_in()) disc_insert();  // the card was back before the Mac got round to ejecting
+}
 
 // ---------------------------------------------------------------- guest RAM
 
@@ -703,7 +755,6 @@ static void draw_hint()
 }
 
 static volatile bool mac_stopped = false;  // an update took the Mac's memory
-static volatile bool want_restart_mac = false;  // a disk went in: boot the Mac from it
 
 static void render()
 {
@@ -1190,6 +1241,14 @@ void loop()
             apply_mouse();
             vsyncs++;
         }
+    }
+    feed_keys();
+    // The card has no card-detect pin: look for it going (and coming back)
+    // while the disk is quiet, on this core, so it never meets a disk read.
+    static uint32_t last_card_poll = 0;
+    if (!no_disk_hint && millis() - last_card_poll >= 500 && millis() - last_disk_ms >= 300) {
+        last_card_poll = millis();
+        card_poll();
     }
     // The 1 Hz tick drives the Mac's clock, so it follows real time.
     if (millis() - last_1hz >= 1000) {

@@ -26,6 +26,13 @@
 
 extern void umac_disc_ejected(void);
 
+/* Tiny Mac: pulling the card. The platform arms an eject (and types the
+ * Mac's own eject key), and asks for the disk to go back in when the same
+ * card returns; the driver's VBL task then posts the disk-inserted event. */
+static int eject_armed, insert_pending;
+void    disc_arm_eject(void) { eject_armed = 1; }
+void    disc_insert(void) { insert_pending = 1; }
+
 // B2 decls:
 static int16_t SonyOpen(uint32_t pb, uint32_t dce, uint32_t status);
 static int16_t SonyPrime(uint32_t pb, uint32_t dce);
@@ -33,6 +40,7 @@ static int16_t SonyControl(uint32_t pb, uint32_t dce);
 static int16_t SonyStatus(uint32_t pb, uint32_t dce);
 
 static void    SonyInit(disc_descr_t discs[DISC_NUM_DRIVES]);
+static uint32_t SonyVblPoll(void);
 
 void    disc_init(disc_descr_t discs[DISC_NUM_DRIVES])
 {
@@ -68,6 +76,9 @@ int     disc_pv_hook(uint8_t opcode)
         case 3: // Status
                 DDBG("[Disc: STATUS]\n");
                 d0 = SonyStatus(ADR24(a0), ADR24(a1));
+                break;
+        case 4: // Tiny Mac: the driver's VBL task asks if a disk went in
+                d0 = SonyVblPoll();
                 break;
 
         default:
@@ -174,6 +185,17 @@ void SonyInit(disc_descr_t discs[DISC_NUM_DRIVES])
         drives[0].op_read = discs[0].op_read;
         drives[0].op_write = discs[0].op_write;
         // FIXME: Disc 2
+}
+
+/* Tiny Mac: the VBL task's question. A disk to put in: mark it in place and
+ * return the drive number (the task posts diskEvt with it); else 0. */
+static uint32_t SonyVblPoll(void)
+{
+        if (!insert_pending || !drives[0].status)
+                return 0;
+        insert_pending = 0;
+        WriteMacInt8(drives[0].status + dsDiskInPlace, 1);
+        return drives[0].num;
 }
 
 /*
@@ -421,6 +443,12 @@ int16_t SonyControl(uint32_t pb, uint32_t dce)
 
 		case 7:			// Eject
 			if (ReadMacInt8(info->status + dsDiskInPlace) > 0) {
+                                if (eject_armed) {  /* Tiny Mac: the card was pulled */
+                                        eject_armed = 0;
+                                        WriteMacInt8(info->status + dsDiskInPlace, 0);
+                                        umac_disc_ejected();
+                                        break;
+                                }
                                 DERR("DISC: EJECT (suppressed)\n");
                                 // Don't clear dsDiskInPlace or call eject handler.
                                 // The Mac ROM probes/ejects during startup but we

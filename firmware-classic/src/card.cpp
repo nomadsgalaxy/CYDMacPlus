@@ -33,15 +33,24 @@ static bool test_card_out()
     p.end();
     return out;
 }
+static bool test_mounted;
+#endif
+
+// {"type":"_card","out":true} over USB: act as if the card were pulled (in
+// every build, so the normal firmware tests the eject with the real card in
+// the slot). The test build also keeps it in NVS for the next boot.
+static bool sim_out;
 void card_test_set_out(bool out)
 {
+    sim_out = out;
+#ifdef TINYMAC_TEST_CARD
     Preferences p;
     p.begin("tmclassic", false);
     p.putBool("cardout", out);
     p.end();
+#endif
     Serial.printf("[card] test: card %s\n", out ? "out" : "in");
 }
-#endif
 
 // Mounts the card if one is in. Safe to call again to look for a card (the
 // slot has no card-detect pin): a failed try costs a few milliseconds.
@@ -49,8 +58,10 @@ bool card_begin()
 {
     static bool said_none = false;
     if (card) return true;
+    if (sim_out) return false;
 #ifdef TINYMAC_TEST_CARD
-    if (!test_card_out() && test_card.begin(false, "/card", 5, "testcard")) card = &test_card;
+    if (!test_card_out() && (test_mounted || (test_mounted = test_card.begin(false, "/card", 5, "testcard"))))
+        card = &test_card;
 #else
     sd_spi.begin(18, 19, 23, 5);
     // One file open at a time (the disk): each file the SD driver allows costs
@@ -162,6 +173,56 @@ void rom_install_from_card()
 static File disk_file;
 static String disk_path;
 static bool disk_ro;
+static size_t disk_size;
+
+// ---- pulling the card
+//
+// The card is the floppy, and pulling it works like ejecting one: the Mac is
+// told (with Command-Shift-1, its own eject key), puts the disk away, and
+// asks for it ("Please insert the disk") the next time it needs it. Writes it
+// makes while the card is out (the System tidying the disk as it ejects it)
+// wait in RAM, and go onto the card only when the same disk comes back: same
+// size, and its volume header exactly as the Mac last left it. A different
+// card, or the same one changed on a computer meanwhile, is never written.
+static bool pulled;
+static uint32_t mdb_crc;  // the volume header (offset 1024) as it is on the card
+struct Held {
+    uint32_t offset;
+    uint8_t data[512];
+};
+static Held *held[8];  // 4 KB at most: the heap is tight with Wi-Fi and the Mac
+static int nheld;
+
+static int held_find(uint32_t offset)
+{
+    for (int i = 0; i < nheld; i++)
+        if (held[i]->offset == offset) return i;
+    return -1;
+}
+
+static bool hold(uint32_t offset, const uint8_t *data)
+{
+    int i = held_find(offset);
+    if (i < 0) {
+        if (nheld == 8 || ESP.getFreeHeap() < 6 * 1024 || !(held[nheld] = (Held *)malloc(sizeof(Held)))) return false;
+        i = nheld++;
+        held[i]->offset = offset;
+    }
+    memcpy(held[i]->data, data, 512);
+    return true;
+}
+
+static void card_lost()
+{
+    pulled = true;
+    if (disk_file) disk_file.close();
+    card = nullptr;
+#ifndef TINYMAC_TEST_CARD
+    SD.end();
+#endif
+    Serial.println("[card] pulled: the Mac ejects the disk");
+    classic_card_pulled();
+}
 
 // Closes the disk so another file can be opened (the card allows one at a
 // time); the caller has the Mac paused. card_disk_resume() reopens it.
@@ -172,20 +233,91 @@ void card_disk_suspend()
 
 void card_disk_resume()
 {
-    if (disk_path.length()) disk_file = card->open(disk_path, disk_ro ? FILE_READ : "r+");
+    if (disk_path.length() && card && !pulled) disk_file = card->open(disk_path, disk_ro ? FILE_READ : "r+");
 }
 
 static int disk_read(void *, uint8_t *data, unsigned int offset, unsigned int len)
 {
-    return disk_file.seek(offset) && disk_file.read(data, len) == (int)len ? 0 : -1;
+    int i = held_find(offset);
+    if (i >= 0 && len == 512) {
+        memcpy(data, held[i]->data, 512);
+        return 0;
+    }
+    if (pulled || !disk_file) return -1;
+    if (disk_file.seek(offset) && disk_file.read(data, len) == (int)len) return 0;
+    card_lost();
+    return -1;
 }
 
 static int disk_write(void *, uint8_t *data, unsigned int offset, unsigned int len)
 {
-    if (!disk_file.seek(offset) || disk_file.write(data, len) != len) return -1;
-    disk_file.flush();  // a pulled card loses at most this sector
-    return 0;
+    if (!pulled && disk_file && disk_file.seek(offset) && disk_file.write(data, len) == len) {
+        disk_file.flush();  // a pulled card loses at most this sector
+        if (offset == 1024) mdb_crc = crc32_le(0, data, 512);
+        return 0;
+    }
+    if (!pulled) card_lost();
+    return len == 512 && hold(offset, data) ? 0 : -1;
 }
+
+// Is the card still there? One sector read, straight from the card.
+static bool probe()
+{
+    if (sim_out) return false;
+#ifdef TINYMAC_TEST_CARD
+    return true;
+#else
+    uint8_t *b = (uint8_t *)malloc(512);
+    bool ok = b && SD.readRAW(b, 0);
+    free(b);
+    return ok || !b;  // no memory to look with: assume it's there
+#endif
+}
+
+// Called from the Mac's loop when the disk has been quiet for a moment.
+void card_poll()
+{
+    if (!disk_path.length()) return;
+    if (!pulled) {
+        if (!probe()) card_lost();
+        return;
+    }
+    static bool said_other;
+    if (!card_begin()) {
+        said_other = false;
+        return;
+    }
+    File f = card->open(disk_path, disk_ro ? FILE_READ : "r+");
+    uint8_t *mdb = (uint8_t *)malloc(512);
+    bool same = f && mdb && f.size() == disk_size && f.seek(1024) && f.read(mdb, 512) == 512 &&
+                crc32_le(0, mdb, 512) == mdb_crc;
+    free(mdb);
+    if (!same) {
+        if (!said_other) Serial.println("[card] a different disk is in: waiting for the one the Mac was using");
+        said_other = true;
+        if (f) f.close();
+        card = nullptr;
+#ifndef TINYMAC_TEST_CARD
+        SD.end();
+#endif
+        return;
+    }
+    int n = nheld;
+    for (int i = 0; i < nheld; i++) {
+        f.seek(held[i]->offset);
+        f.write(held[i]->data, 512);
+        if (held[i]->offset == 1024) mdb_crc = crc32_le(0, held[i]->data, 512);
+        free(held[i]);
+    }
+    nheld = 0;
+    f.flush();
+    disk_file = f;
+    pulled = said_other = false;
+    Serial.printf("[card] back: the same disk, %d held write%s put on it\n", n, n == 1 ? "" : "s");
+    classic_card_back();
+}
+
+bool card_disk_in() { return disk_file && !pulled; }
 
 const char *card_open_disk(disc_descr_t *d)
 {
@@ -208,8 +340,12 @@ const char *card_open_disk(disc_descr_t *d)
         return "No disk: system.dsk isn't a boot floppy";
     }
     Serial.printf("[disk] %s: %u KB, %s\n", path, (unsigned)(size / 1024), ro ? "read-only" : "writable");
+    uint8_t mdb[512];
+    disk_file.seek(1024);
+    mdb_crc = disk_file.read(mdb, 512) == 512 ? crc32_le(0, mdb, 512) : 0;
     disk_path = path;
     disk_ro = ro;
+    disk_size = size;
     d->size = size;
     d->read_only = ro;
     d->op_read = disk_read;

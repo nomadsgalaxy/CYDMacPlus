@@ -259,7 +259,15 @@ static int scan(Net *nets, int max)
 {
     window("Choose a Wi-Fi Network");
     tft->drawCentreString("Looking for networks...", W / 2, 110, 2);
+    // A join still trying in the background (the saved network that just
+    // timed out) makes the scan fail, which reads as no networks at all.
+    WiFi.disconnect();
     int n = WiFi.scanNetworks(), count = 0;
+    if (n < 0) {
+        Serial.printf("[wizard] scan failed (%d), trying again\n", n);
+        delay(500);
+        n = WiFi.scanNetworks();
+    }
     for (int i = 0; i < n && count < max; i++) {
         String s = WiFi.SSID(i);
         bool dup = s.isEmpty();

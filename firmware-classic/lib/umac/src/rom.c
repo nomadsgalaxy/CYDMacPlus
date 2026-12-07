@@ -55,6 +55,40 @@ static const uint8_t sony_driver[] = {
 #include "sonydrv.h"
 };
 
+/* Tiny Mac: a new Open for the driver, put after it (the PV address stays
+ * the driver's last long word, where its PC-relative loads expect it). Like
+ * the real Sony driver it installs a VBL task, which asks the platform every
+ * half second (PV op 4) whether a disk went in and posts diskEvt if so: how
+ * the Mac learns the card is back. Offsets are from the driver's start.
+ *   9c  movem.l a0-a1,-(sp)       a0  moveq #$2c,d0 (DrvSts + VBL task)
+ *   a2  _NewPtrSysClear           a4  movea.l a0,a2
+ *   a6  movem.l (sp)+,a0-a1       aa  cmpa.l #0,a2
+ *   b0  beq.w $48 (openErr)       b4  movea.l pv(pc),a3
+ *   b8  move.b #0,(a3) [PV open]  bc  lea $1e(a2),a1 (the VBL task)
+ *   c0  move.w #1,4(a1) (vType)   c6  lea vbl(pc),a3
+ *   ca  move.l a3,6(a1) (vblAddr) ce  move.w #30,10(a1) (vblCount)
+ *   d4  movea.l a1,a0             d6  _VInstall
+ *   d8  move.l #$1fffb,d0         de  movea.l a2,a0
+ *   e0  addq.l #6,a0              e2  _AddDrive
+ *   e4  rts
+ * vbl:
+ *   e6  move.w #30,10(a0) (again in half a second)
+ *   ec  movea.l pv(pc),a1         f0  move.b #4,(a1) [PV: d0 = drive or 0]
+ *   f4  tst.l d0                  f6  beq.s $fe
+ *   f8  movea.w #7,a0 (diskEvt)   fc  _PostEvent (d0 = the drive)
+ *   fe  rts
+ */
+static const uint8_t sony_open_vbl[] = {
+        0x48, 0xe7, 0x00, 0xc0, 0x70, 0x2c, 0xa7, 0x1e, 0x24, 0x48, 0x4c, 0xdf, 0x03, 0x00,
+        0xb5, 0xfc, 0x00, 0x00, 0x00, 0x00, 0x67, 0x00, 0xff, 0x96, 0x26, 0x7a, 0xff, 0xe2,
+        0x16, 0xbc, 0x00, 0x00, 0x43, 0xea, 0x00, 0x1e, 0x33, 0x7c, 0x00, 0x01, 0x00, 0x04,
+        0x47, 0xfa, 0x00, 0x1e, 0x23, 0x4b, 0x00, 0x06, 0x33, 0x7c, 0x00, 0x1e, 0x00, 0x0a,
+        0x20, 0x49, 0xa0, 0x33, 0x20, 0x3c, 0x00, 0x01, 0xff, 0xfb, 0x20, 0x4a, 0x5c, 0x88,
+        0xa0, 0x4e, 0x4e, 0x75,
+        0x31, 0x7c, 0x00, 0x1e, 0x00, 0x0a, 0x22, 0x7a, 0xff, 0xaa, 0x12, 0xbc, 0x00, 0x04,
+        0x4a, 0x80, 0x67, 0x06, 0x30, 0x7c, 0x00, 0x07, 0xa0, 0x2f, 0x4e, 0x75,
+};
+
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -100,6 +134,8 @@ static void     rom_patch_plusv3(uint8_t *rom_base)
         for (unsigned i = 0; i < sizeof(sony_driver); i++) RB(ROM_PLUSv3_SONYDRV + i) = sony_driver[i];
         /* Register the FaultyRegion for the Sony driver: */
         ROM_WR32(ROM_PLUSv3_SONYDRV + sizeof(sony_driver) - 4, PV_SONY_ADDR);
+        for (unsigned i = 0; i < sizeof(sony_open_vbl); i++) RB(ROM_PLUSv3_SONYDRV + sizeof(sony_driver) + i) = sony_open_vbl[i];
+        ROM_WR16(ROM_PLUSv3_SONYDRV + 8, sizeof(sony_driver));  /* drvrOpen: the new Open */
 
         /* To do:
          *

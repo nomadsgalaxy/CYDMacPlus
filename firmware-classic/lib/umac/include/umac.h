@@ -34,7 +34,8 @@ int     umac_loop(void);
 void    umac_reset(void);
 void    umac_opt_disassemble(int enable);
 void    umac_mouse(int deltax, int deltay, int button);
-void    umac_kbd_event(uint8_t scancode, int down);
+void    umac_kbd_event(uint8_t scancode, int down);  /* scancode: the keyboard's byte, (key << 1) | 1 */
+int     umac_kbd_busy(void);  /* a key event is still waiting for the Mac to read it */
 
 static inline void      umac_vsync_event(void)
 {
