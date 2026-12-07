@@ -15,11 +15,11 @@ Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original c
 | `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount, and the RESET/BOOT buttons printed in place |
 | `3mf/board-caps.3mf` | The four board caps, printed flat |
 | `3mf/board-retention-test.3mf` | Five-minute test: one ledge with its pin standing up as in the housing, and one board cap |
-| `3mf/stylus.3mf` | Printable stylus that lives in the silo (lying on its flat) |
-| `3mf/button-silo-test.3mf` | Quick test, about 17 minutes: the button frame on its own (both pads, hinge arms, the funnel behind them and stalk stubs), 15 mm of the stylus silo, and a short stylus |
+| `3mf/button-silo-test.3mf` | Quick test, about 16 minutes: the button frame on its own (both pads, hinge arms, the funnel behind them and stalk stubs), and the top 15 mm of the stylus holder |
+| `3mf/holder-test.3mf` | Quick test, about 12 minutes: the top 15 mm of the stylus holder on its own, printed the way the housing prints. Push the CYD's stylus in and check it seats flush, holds, and flicks out |
 | `3mf/accents-dark.3mf` | Screen mask and badge, for a dark accent colour |
 | `3mf/housing-2color.3mf` | Two-colour version: body on tool 1, badge and screen mask on tool 2 |
-| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons printed in place on short stalks, 15 mm of the stylus silo with a short stylus, the microSD mount (front-plate scrap with the slide-in rails and detents, plus a dummy card), and one board ledge with its cap |
+| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons printed in place on short stalks, the top 15 mm of the stylus holder, the microSD mount (front-plate scrap with the slide-in rails and detents, plus a dummy card), and one board ledge with its cap |
 | `stl/*.stl` | The same parts in assembled orientation (Z up = top of the Mac) |
 | `tiny-mac-cyd.sc`, `tiny-mac-cyd.step` | SolidCraft design, and STEP for other CAD tools |
 | `src/gen_build.py` | Writes the SolidCraft build script. Every dimension lives at the top of this file |
@@ -38,9 +38,9 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 | Board caps | Flat | 2m | 0.3 g |
 | Board-retention test | Pin standing up, cap flat | 5m | 0.8 g |
 | Accents (mask + badge) | Flat | 6m | 2.5 g |
-| Stylus | Lying on its flat side | 3m | 1.1 g |
-| Test coupon | Hook, jack and button plates flat; catch, silo, SD mount and ledge upright; stylus lying on its flat | 45m | 14.9 g |
-| Button and silo quick test | Button frame outside face down, silo upright, stylus on its flat | 17m | 4.6 g |
+| Test coupon | Hook, jack and button plates flat; catch, holder, SD mount and ledge upright | 44m | 14.6 g |
+| Button and holder quick test | Button frame outside face down, holder upright | 16m | 4.3 g |
+| Stylus holder test | Upright, like the housing | 12m | 2.2 g |
 
 Numbers are from the PrusaSlicer 2.9.7 command line.
 
@@ -48,7 +48,7 @@ The slicer gives three warnings, and all three were there before this revision:
 
 - **Bridging (housing):** the slicer flags "long bridging" on the housing. That's the side and top of the badge pocket, the floppy slot and the panel grooves, all under 15 mm, and PLA handles them fine.
 - **Low bed adhesion (back panel):** this is the panel's own thin rim. It has always printed fine without a brim.
-- **Low bed adhesion (coupon and stylus):** the small upright parts on the coupon (the catch, the silo and the button scrap), and the stylus, which is 86 mm long and only about 4 mm wide on the bed. Add a brim to the catch, the silo and both styluses if your plate's adhesion is marginal.
+- **Low bed adhesion (coupon and quick test):** the small parts on the coupon (the catch and the button scrap) and the button test. Add a brim to those if your plate's adhesion is marginal, but not round the button pads (below).
 - **No brim round the button pads.** Each pad is an island inside the panel, held by its hinge arm, and a brim there would weld it to the panel. PrusaSlicer's default outer-only brim leaves the pads alone.
 
 ### Designed for a 0.4 mm nozzle
@@ -59,7 +59,7 @@ Every part is sized for a 0.4 mm nozzle at 0.2 mm layers, which is what the prof
 - **Thin features** (ribs, pins, hooks, lips, the button hinges) are at least 0.8 mm wide, so the slicer never drops them or prints them as a single wobbly line.
 - **Print-in-place gaps** are at least 0.3 mm sideways and one layer (0.2 mm) vertically. The button slots are 0.6 mm, the stalks have 0.5 mm all round, and behind each pad is a 0.8 mm gap (4 layers) and then a 45-degree funnel, so nothing over a pad is a bridge. Those are sized for PETG, which fuses and sags more than PLA.
 - **Sunk text and vents** are at least 0.4 mm wide. The R and B are bold, so their strokes are about 0.6 mm.
-- **Heights** that matter land on 0.2 mm layers: the panel (2.4), the hinge arms (1.0), the gap behind the pads (0.8), the caps (2.0), the mask (0.8), the badge (0.6) and the stylus (3.2).
+- **Heights** that matter land on 0.2 mm layers: the panel (2.4), the hinge arms (1.0), the gap behind the pads (0.8), the caps (2.0), the mask (0.8) and the badge (0.6).
 
 **Orientation:** the 3MF plates already have these. I checked each STL with a script that tries the six flat orientations and scores overhang and bed contact.
 
@@ -69,9 +69,8 @@ Every part is sized for a 0.4 mm nozzle at 0.2 mm layers, which is what the prof
 | Back panel | Outside face down | Flat on the bed; the hooks and hinge arms lie in the layers, so they bend along the lines |
 | Board caps | Flat | The crush ribs flex in the layer plane |
 | Screen mask, badge | Flat | 0.8 mm and 0.6 mm plates |
-| Stylus | Lying on its flat side, tab down | Layers run the length of it. A standing stylus snaps between layers |
 | Button test | Outside face down | Same as the back panel |
-| Coupon catch and silo | Front face down, like the housing | They test the housing's real layer direction, so they print the way the housing does, not the way the script would pick |
+| Coupon catch and stylus holder | Front face down, like the housing | They test the housing's real layer direction, so they print the way the housing does, not the way the script would pick |
 | Other coupon parts | As their full-size parts | |
 
 ### Accent colour, single extruder
@@ -181,20 +180,16 @@ A UCTRONICS-style microSD extension puts the card where the floppy went. The con
 
 ### Stylus
 
-A silo for the stylus is built into the housing at the back-left corner (as you face the screen), entered from the top just in front of the handle groove's end. You can't see it from the front, and it stays clear of the board, the ribbon, the button stalks and the snap hooks.
+There's no printed stylus: the case holds the one that comes with the CYD, which is a New 3DS XL stylus. Its holder is built into the housing at the back-left corner (as you face the screen), entered from the top just in front of the handle groove's end. You can't see it from the front, and it stays clear of the board, the ribbon, the button stalks and the snap hooks.
 
-- **Bore:** 5.0 mm across and 85 mm deep below a 6.6 mm, 5 mm-deep seat for the knob. That's 0.5 mm more than the 4.5 mm stylus, so it slides in and out in PLA or PETG. In the housing's print orientation (front face down) the bore lies horizontal, so it has a teardrop top that points up in print. The tube has a 45-degree keel down to the side wall, so it prints without supports.
-- **Retention:** no friction along the bore. Two short bumps, one each side just under the seat, stand 0.35 mm in and catch a 4.5 mm stylus by 0.1 mm a side over 2 mm. That's a light click, enough that it doesn't fall out when the Mac is tipped.
-- **Getting it out:** the knob sits flush, with a 6 mm-deep, 9 mm-wide finger scoop on one side of it. A fingertip goes in beside the knob, and a fingernail catches the groove round the knob or the tab, and lifts it out. The scoop has 45-degree roofs, so it prints without supports in the housing's orientation. The top of the tube is widened there so the scoop keeps at least 1 mm of wall round it. (The other side of the knob is the case wall, so there's no room for a pinch.)
+The sizes come from a reference model of that stylus (not in the repo): a 5.2 mm shaft, 76 mm long, and a curved fin on top, 6.8 mm wide, that sweeps over the end and about 6 mm down one side. It holds itself in, like it does in a 3DS: a thin split tine just under the fin has a bump that stands 0.8 mm proud and presses on the bore.
 
-**Printed stylus:** `3mf/stylus.3mf` is an original design that fits the silo: a 6 mm knob, 5 mm long, that sits flush in the top, a 4.5 mm body, and a short cone down to a 1.5 mm-radius rounded tip.
+- **Bore:** 5.5 mm across (0.3 over the shaft) and 2 mm deeper than the stylus. In the housing's print orientation (front face down) the bore lies horizontal, so it has a teardrop top that points up in print. The one exception is the 4 mm where the tine's bump rides, 6–10.5 mm down: that stretch is plain round, so the bump has a wall to press on. The tube has a 45-degree keel down to the side wall, so it prints without supports.
+- **Fin recess:** the fin's footprint plus 0.4 mm a side, 6.4 mm deep, so the stylus sits flush with the fin toward the front of the Mac. It's flat on the front side (the bed side in print) and round with a 45-degree roof at the back. A 0.4 mm lead-in runs round its mouth, and a 0.3 mm lead-in round the bore below it.
+- **Getting it out:** a 4 mm-deep finger scoop on the side away from the case wall reaches the fin's edge. Flick the fin up with a fingernail, like on a 3DS. The scoop has 45-degree roofs, so it prints without supports in the housing's orientation.
+- **Fit check:** with the reference stylus dropped in, the only overlap with the housing is the tine's bump (0.6–0.7 mm, which the tine flexes into its slot). Everywhere else the shaft has 0.14 mm a side and the fin at least 0.4.
 
-- **It prints lying down.** A stylus printed standing up has its layer lines across it, and it snaps between them. Lying flat, every line runs the length of it.
-- **The flat:** the whole stylus is cut flat 0.95 mm below its axis, so it's a D in section, 3.2 mm tall. The flat sits on the bed, so it doesn't roll and needs no supports. The flat is shallow enough that nothing under the round part overhangs more than 45 degrees, tip included.
-- **The knob:** a 0.8 mm groove, 0.6 mm deep, runs round it 2 mm below the top for a fingernail. A 1.4 mm tab at the top sits over the finger scoop, which keeps the flat facing the front, so the two detent bumps always meet the round sides.
-- **Printing:** lay it on its flat (the 3MF already does), and add a brim, since it's long and narrow on the bed. Before using it on the screen, smooth the tip with fine sandpaper (or a quick pass of a heat gun) so it can't scratch the resistive panel. For a softer touch, print the tip in PETG or TPU.
-
-**The CYD's own stylus:** the bore is still round, so a round stylus fits as before. The defaults assume a DS-style stylus about 4.5 mm across and 75–90 mm long. Measure the real one when the board's accessories arrive and change `stylus_bore` (aim for the stylus diameter plus 0.5) and `stylus_depth` at the top of `src/gen_build.py`. Then print the quick test's silo before the housing.
+**Testing it:** print `3mf/holder-test.3mf` (12 minutes). Push the stylus in with its fin toward the front and check that it seats flush, doesn't fall out when you turn the test upside down, and flicks out with a fingernail. If it's loose, lower `bore_cl` at the top of `src/gen_build.py`. If the fin won't seat, raise `recess_cl`.
 
 ### Speaker (optional)
 
@@ -243,7 +238,7 @@ Designed for a 0.4 nozzle at 0.2 mm:
 | Board caps on pins | 0.1 mm grip (3.0 mm hole, three 0.15 mm ribs on a 2.8 mm pin) |
 | Button pads in their slots | 0.6 mm per side |
 | Button stalks in the guide bore | 0.5 mm per side |
-| Stylus in the silo | 0.5 mm on the diameter, plus two 0.1 mm detent bumps |
+| CYD stylus in its holder | 0.3 mm on the shaft's diameter, 0.4 mm round the fin; the stylus's own spring bump grips |
 | microSD board in its rails | 0.2 mm per side, 0.35 mm under the lips, 0.45 mm detents |
 | Jack pocket | 0.15 mm, plus 0.2 mm crush ribs |
 | Badge (single colour) | 0.1 mm per side via XY size compensation (press fit) |
@@ -257,8 +252,8 @@ Designed for a 0.4 nozzle at 0.2 mm:
 - **USB:** USB now leaves through a panel jack on the back, fed by the flat cable, instead of a cable straight out of the board.
 - **Print in place:** the RESET/BOOT buttons print as part of the back panel on living hinges, and the microSD board slides into rails with detents. The plungers, their clips and the two SD U-clips are gone.
 - **0.4 mm nozzle pass:** every wall, rib, gap and label is now sized to whole 0.45 mm lines and 0.2 mm layers (see "Designed for a 0.4 mm nozzle"). The housing shell went from 2.0 to 1.8 mm. The outside size didn't change.
-- **Stylus prints flat:** it's now D-shaped with a key tab and prints lying down, so the layers run along it.
-- **Looser for PETG:** after the HT90 PETG test the buttons got softer hinges, more stalk clearance and more travel, and the stylus silo lost its friction ribs for 0.5 mm clearance, a light detent and a finger scoop. After the second PETG test, the gap behind the pads became a 45-degree funnel (no bridge to sag onto them), the stalks are whole again, the rest gap is 0.3 mm, and the stylus got a grooved knob in a deeper scoop. There's a 17-minute quick test for both.
+- **Looser for PETG:** after the HT90 PETG test the buttons got softer hinges, more stalk clearance and more travel, and the stylus silo lost its friction ribs for 0.5 mm clearance, a light detent and a finger scoop. After the second PETG test, the gap behind the pads became a 45-degree funnel (no bridge to sag onto them), the stalks are whole again, the rest gap is 0.3 mm, and there's a 16-minute quick test.
+- **No printed stylus:** the holder now takes the CYD's own New 3DS XL stylus, sized off a reference model of it, with a flush recess for its fin and a scoop to flick it out. The printed stylus is gone.
 
 ## Check against the real board and cable
 
@@ -266,7 +261,7 @@ Designed for a 0.4 nozzle at 0.2 mm:
 - That the board caps grip and come off cleanly. Print the board-retention test first.
 - That the button stalks land on the RESET and BOOT actuators, and the switch height (`sw_h`). Print the quick test first, and check both pads print free.
 - The female overmould's real width, thickness, length and shoulder. Print the coupon first.
-- The included stylus's diameter and length, against `stylus_bore` and `stylus_depth`.
+- That the CYD's stylus seats flush and holds in the holder test (`bore_cl`, `recess_cl`, and the stylus sizes at the top of `src/gen_build.py`).
 - The microSD remote board's hole size and positions and socket position (`sd_hole`, `sd_holes`, `sd_sock_u`), and that a card latches and ejects through the slot.
 - That the 100 mm ribbon reaches the jack with a little slack.
 - That the screen window frames the picture with an even dark border. If it's off, change `margin` in `src/gen_build.py`.

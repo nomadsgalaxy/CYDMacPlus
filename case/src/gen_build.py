@@ -23,12 +23,13 @@ sw_h = 2.5                                 # switch height above the PCB back, a
 gap = 0.3                                  # plunger tip to actuator at rest, so the switch clicks after 0.55 mm
 pocket_d = 0.8                             # straight gap behind each pad (4 layers); then a 45-degree funnel, so the pad stops at 1.4 mm
 arm_len, arm_t, bore_d = 13.0, 1.0, 4.0     # hinge arm length and thickness (5 layers), stalk bore (0.5 mm round the 3 mm stalk). Sized for PETG too
-# Stylus silo, entered from the top at the back-left corner. Defaults fit a DS-style stylus; measure the real one.
-stylus_bore, stylus_depth = 5.0, 85.0     # bore diameter (0.5 mm over a 4.5 mm stylus: slides in PLA and PETG), depth below the cap seat
-stylus_d = 4.5                             # printed stylus diameter
-bump = 0.35                                # two short detent bumps under the seat stand this far in: 0.1 mm grip each side, no friction below them
-stylus_flat = 0.95                         # printed stylus: flat 0.95 below its axis, so it prints lying down (3.2 mm tall)
-knob_len = 5.0                             # the stylus's 6 mm knob sits flush in a 5 mm seat, with a deep finger scoop beside it
+# Stylus silo, entered from the top at the back-left corner, for the stylus that comes with the CYD: a New 3DS XL stylus.
+# Measured off a reference model of it (not in the repo): a 5.2 mm shaft, 76 mm long, and a curved fin on top, 6.8 mm wide,
+# that sweeps over the end and 6 mm down one side. The grip is its own: a thin split tine under the fin with a bump that
+# stands 0.8 mm proud and presses on the bore, so the silo needs no detent.
+stock_len, stock_d = 76.0, 5.2             # overall length, shaft diameter
+fin_w, fin_side, fin_depth = 6.8, 3.45, 6.0  # fin width, how far it stands off the axis on its flat side, how far down it reaches
+bore_cl, recess_cl = 0.3, 0.4              # bore over the shaft (diameter), recess round the fin (a side)
 silo_x, silo_y = -43.5, 80.0
 # microSD extension (UCTRONICS-style): 28 x 28 mm remote board behind the floppy slot. Hole size and
 # positions are estimates from the listing photo: measure the real board. u runs along the socket edge, v toward the FFC edge.
@@ -154,47 +155,52 @@ def tear(name, body, cx, cy, r, z0, h, cap=None):
     c("sketch.line", points=[[round(cx - k, 3), round(cy + k, 3)], [round(cx + k, 3), round(cy + k, 3)]] + top, closed=True)
     c("sketch.finish")
     c("solid.extrude", sketch=f"{name}Sketch", distance=round(h, 3), operation="cut", targets=[body], name=name)
-def silo_cut(p, body, cx, cy, z0, z1, zb):
-    r = stylus_bore / 2
-    tear(f"{p}Bore", body, cx, cy, r, z0, z1 - z0)
-    for sx, nm in ((-1, "L"), (1, "R")):          # detent bumps 2 mm long, 1.0 wide (5 layers in print), centred at zb
-        c("solid.box", length=0.6, width=1.0, height=2.0, center=[round(cx + sx * (r - bump + 0.3), 3), cy, round(zb, 3)],
-          operation="join", targets=[body], name=f"{p}Bump{nm}")
+def silo_cut(p, body, cx, cy, z0, ztop):
+    """Bore for the stylus shaft. It's horizontal in the housing's print, so it has a 45-degree top, except where the
+    stylus's spring bump rides (6-10.5 mm down, on the back side): that stretch is plain round, so the bump grips."""
+    r = (stock_d + bore_cl) / 2
+    tear(f"{p}Bore", body, cx, cy, r, z0, ztop - 10.5 - z0)
+    c("solid.cylinder", diameter=round(2 * r, 3), height=11.5, base=[cx, cy, round(ztop - 10.5, 3)], axis="Z", operation="cut", targets=[body], name=f"{p}BoreGrip")
+def lead_in(name, body, cx, cy, r, z, d):
+    """A d-deep 45-degree lead-in round a hole of radius r whose mouth is at height z."""
+    c("sketch.create", plane="XY", offset=round(z + 0.01, 3), name=f"{name}Sketch")
+    c("sketch.circle.center", center=[cx, cy], radius=round(r + d, 3))
+    c("sketch.finish")
+    c("solid.extrude", sketch=f"{name}Sketch", distance=round(d + 0.03, 3), direction="negative", taper="-45 deg", operation="cut", targets=[body], name=name)
+def fin_outline(cx, cy, grow):
+    """The fin's footprint seen down the bore, grown by `grow`, as one closed outline: square on the front (-Y) side where
+    the fin's flat part is, round on the back (+Y) with a 45-degree roof on top (the recess is horizontal in the housing's
+    print). One outline, because overlapping sketch shapes leave their overlap uncut."""
+    a = fin_w / 2 + grow
+    k = a * math.sqrt(0.5)
+    top = min(a * math.sqrt(2), 4.1)                 # capped: keeps 0.9 mm of the silo head behind it
+    q = lambda ang: [round(cx + a * math.cos(math.radians(ang)), 3), round(cy + a * math.sin(math.radians(ang)), 3)]
+    pts = [[round(cx - a, 3), cy], [round(cx - a, 3), round(cy - fin_side - grow, 3)], [round(cx + a, 3), round(cy - fin_side - grow, 3)], [round(cx + a, 3), cy]]
+    c("sketch.line", points=pts)
+    c("sketch.arc.three_point", start=[round(cx + a, 3), cy], end=q(45), through=q(22.5))
+    c("sketch.line", points=[q(45), [round(cx + 2 * k - top, 3), round(cy + top, 3)], [round(cx - 2 * k + top, 3), round(cy + top, 3)], q(135)])
+    c("sketch.arc.three_point", start=q(135), end=[round(cx - a, 3), cy], through=q(157.5))
 def silo_top(p, body, cx, cy, ztop):
-    """Seat for the knob, and a 6 mm-deep finger scoop on the +X side with 45-degree roofs (it's a tunnel in print)."""
-    tear(f"{p}Seat", body, cx, cy, 3.3, ztop - knob_len, knob_len + 1, cap=4.0)
-    c("sketch.create", plane="XY", offset=round(ztop - 6, 3), name=f"{p}ScoopSketch")
-    c("sketch.line", points=[[cx, round(cy - 3.5, 3)], [cx + 9, round(cy - 3.5, 3)], [cx + 9, round(cy + 0.5, 3)], [round(cx + 5.5, 3), cy + 4.0], [cx, cy + 4.0]], closed=True)
+    """Recess for the fin so it sits flush, lead-ins on its mouth and on the bore, and a finger scoop on the +X side that
+    reaches the fin's edge (45-degree roofs: it's a tunnel in the housing's print)."""
+    depth = fin_depth + recess_cl
+    c("sketch.create", plane="XY", offset=round(ztop - depth, 3), name=f"{p}RecessSketch")
+    fin_outline(cx, cy, recess_cl)
     c("sketch.finish")
-    c("solid.extrude", sketch=f"{p}ScoopSketch", distance=7, operation="cut", targets=[body], name=f"{p}Scoop")
-def stylus(p, cx, cy, z_seat, length):
-    """Original stylus, printed lying on its flat: a 6 mm knob seated flush in the counterbore, 4.5 mm body, cone,
-    1.5 mm round tip. Everything is cut flat `stylus_flat` below the axis on the front (-Y) side. That flat is the bed,
-    and it's shallow enough (under 0.7 x the tip radius) that nothing left below the axis overhangs past 45 degrees.
-    A 1.4 mm key tab on the knob drops into the silo's finger scoop, so the flat always faces the front and the two
-    detent bumps catch the round sides. A 0.8 mm groove round the knob, 2 mm down, takes a fingernail."""
-    d = stylus_d
-    z_tip = z_seat - length
-    zt = z_seat + knob_len                          # knob: 6 mm, with a 0.6 mm-deep, 0.8 mm groove 2 mm under the top
-    c("solid.cylinder", diameter=6.0, height=round(knob_len - 2.8, 3), base=[cx, cy, round(z_seat, 3)], axis="Z", operation="new", body_name=f"{p}Stylus", name=f"{p}StylusCap")
-    c("solid.cylinder", diameter=4.8, height=0.8, base=[cx, cy, round(zt - 2.8, 3)], axis="Z", operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusGroove")
-    c("solid.cylinder", diameter=6.0, height=2.0, base=[cx, cy, round(zt - 2.0, 3)], axis="Z", operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusKnobTop")
-    c("solid.cylinder", diameter=round(d, 3), height=round(length - 6, 3), base=[cx, cy, round(z_tip + 6, 3)], axis="Z", operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusBody")
-    c("sketch.create", plane="XY", offset=round(z_tip + 6, 3), name=f"{p}StylusConeSketch")
-    c("sketch.circle.center", center=[cx, cy], radius=round(d / 2, 3))
+    c("solid.extrude", sketch=f"{p}RecessSketch", distance=round(depth + 1, 3), operation="cut", targets=[body], name=f"{p}Recess")
+    c("sketch.create", plane="XY", offset=round(ztop + 0.01, 3), name=f"{p}RecessLeadInSketch")
+    fin_outline(cx, cy, recess_cl + 0.4)
     c("sketch.finish")
-    c("solid.extrude", sketch=f"{p}StylusConeSketch", distance=4.6, direction="negative", taper=f"-{round(math.degrees(math.atan((d / 2 - 1.5) / 4.6)), 3)} deg",
-      operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusCone")
-    c("solid.sphere", radius=1.5, center=[cx, cy, round(z_tip + 1.4, 3)], operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusTip")
-    c("solid.box", length=1.8, width=1.6, height=1.4, center=[cx + 3.5, round(cy - stylus_flat + 0.8, 3), round(zt - 0.7, 3)],
-      operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusTab")                 # r 2.6..4.4, 8 layers thick in print
-    c("solid.box", length=20, width=10, height=round(length + knob_len + 6, 3), center=[cx, round(cy - stylus_flat - 5, 3), round(z_tip - 3 + (length + knob_len + 6) / 2, 3)],
-      operation="cut", targets=[f"{p}Stylus"], name=f"{p}StylusFlat")
+    c("solid.extrude", sketch=f"{p}RecessLeadInSketch", distance=0.44, direction="negative", taper="-45 deg", operation="cut", targets=[body], name=f"{p}RecessLeadIn")
+    lead_in(f"{p}BoreLeadIn", body, cx, cy, (stock_d + bore_cl) / 2, ztop - depth, 0.3)
+    c("sketch.create", plane="XY", offset=round(ztop - 4, 3), name=f"{p}ScoopSketch")
+    c("sketch.line", points=[[cx, round(cy - 3.0, 3)], [cx + 8.5, round(cy - 3.0, 3)], [cx + 8.5, round(cy + 0.5, 3)], [round(cx + 5.5, 3), cy + 3.5], [cx, cy + 3.5]], closed=True)
+    c("sketch.finish")
+    c("solid.extrude", sketch=f"{p}ScoopSketch", distance=5, operation="cut", targets=[body], name=f"{p}Scoop")
 z_top = rear_top(silo_y)                          # top surface above the silo
-z_seat = z_top - knob_len                         # knob seat (counterbore floor)
-z_bot = z_top - 2.0 - stylus_depth
+z_bot = z_top - stock_len - 2.0                  # 2 mm under the stylus's tip
 c("sketch.create", plane="XY", offset=round(z_bot - 1.2, 3), name="SiloSketch")
-c("sketch.line", points=[[-47.6, silo_y - 10], [round(silo_x + 3.85, 3), round(silo_y - 10 + (silo_x + 3.85 + 47.6), 3)], [round(silo_x + 3.85, 3), silo_y + 5], [-47.6, silo_y + 5]], closed=True)   # 1.35 wall
+c("sketch.line", points=[[-47.6, silo_y - 10], [round(silo_x + 4.7, 3), round(silo_y - 10 + (silo_x + 4.7 + 47.6), 3)], [round(silo_x + 4.7, 3), silo_y + 5], [-47.6, silo_y + 5]], closed=True)   # 1.35 wall
 c("sketch.finish")
 c("solid.extrude", sketch="SiloSketch", distance=round(z_top - 1 - (z_bot - 1.2), 3), operation="join", targets=["Housing"], name="Silo")
 # The finger scoop runs past the tube, so the tube's top 7 mm is widened (same 45-degree keel, started lower) to
@@ -203,7 +209,7 @@ c("sketch.create", plane="XY", offset=round(z_top - 8, 3), name="SiloHeadSketch"
 c("sketch.line", points=[[-47.6, silo_y - 18], [round(silo_x + 10, 3), round(silo_y - 18 + (silo_x + 10 + 47.6), 3)], [round(silo_x + 10, 3), silo_y + 5], [-47.6, silo_y + 5]], closed=True)
 c("sketch.finish")
 c("solid.extrude", sketch="SiloHeadSketch", distance=7, operation="join", targets=["Housing"], name="SiloHead")
-silo_cut("Silo", "Housing", silo_x, silo_y, z_bot, z_top + 1, z_seat - 2.5)
+silo_cut("Silo", "Housing", silo_x, silo_y, z_bot, z_top)
 silo_top("Silo", "Housing", silo_x, silo_y, z_top)
 
 # microSD remote board behind the floppy slot: it slides in from behind along two C-rails that grow from the
@@ -396,14 +402,12 @@ c("solid.box", length=24, width=2.4, height=round(arm_len + 14, 3), center=[TX -
 c("solid.box", length=18, width=4.4, height=10, center=[TX - 28.5, panel_front + 0.4 - 2.2, btn_z], operation="join", targets=["ButtonTest"], name="ButtonTestGuide")
 buttons("Bt", "ButtonTest", TX, panel_back, panel_front + 0.4 - 4.4, panel_front + 0.4 - 4.4 - 2)
 
-stylus("", silo_x, silo_y, z_seat, round(z_seat - z_bot - 1, 3))
 
-# Silo test: 15 mm of the same bore (seat, scoop, detent bumps) in a block printed the same way as the housing, and a short stylus
+# Holder test: the top 15 mm of the silo (lip counterbore, lead-ins, scoop, bore) in a block printed the same way as the housing
 SX = 330
 c("solid.box", length=16, width=16, height=15, center=[SX + silo_x + 2, silo_y, 105], operation="new", body_name="CouponSilo", name="CouponSiloBlock")
-silo_cut("CpSilo", "CouponSilo", SX + silo_x, silo_y, 95, 115, 112.5 - knob_len - 2.5)
+silo_cut("CpSilo", "CouponSilo", SX + silo_x, silo_y, 95, 112.5)
 silo_top("CpSilo", "CouponSilo", SX + silo_x, silo_y, 112.5)
-stylus("Cp", SX + silo_x, silo_y + 30, 112.5 - knob_len, 22)
 
 # microSD test: a scrap of front plate with the slot, mouth, board pocket, shelf and pins, two clips and a dummy card
 DX = 420
