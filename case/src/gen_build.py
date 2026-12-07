@@ -235,13 +235,16 @@ for sx in (-1, 1):
 
 # Back panel (recessed 2.7 mm)
 hw_D = W / 2 - step - (D - bez) * a
-phw, ptop, pbot = round(hw_D - 5 + math.sqrt(25 - (5 - 2.7) ** 2) - t - 0.4, 2), rear_top(panel_back) - t - 0.6, t + 0.3
+# The panel goes in through the back rim, which the 5 mm rear corner rounds and the 3 mm top round narrow to
+# (hw_D - 5) x (rear_top(D) - 3). So the panel is sized to that lip with 0.3 mm a side, not to the wider seat behind it.
+lip_hw, lip_top = hw_D - 5, rear_top(D) - 3
+phw, ptop, pbot = round(lip_hw - 0.3, 2), round(lip_top - 0.3, 3), t + 0.3
 c("solid.box", length=2 * phw, width=2.4, height=round(ptop - pbot, 3), center=[0, round((panel_front + panel_back) / 2, 3), round((ptop + pbot) / 2, 3)],
   operation="new", body_name="BackPanel", name="PanelPlate")
 pc = (panel_front + panel_back) / 2
 c("solid.fillet", body="BackPanel", edges=[[phw, pc, ptop], [-phw, pc, ptop]], radius=4, name="PanelTopCorners")
 c("solid.fillet", body="BackPanel", edges=[[phw, pc, pbot], [-phw, pc, pbot]], radius=1, name="PanelLowCorners")
-def hook(prefix, body, xs, z_edge, down, y0, y1):
+def hook(prefix, body, xs, z_edge, down, y0, y1, h=0.8, back=0.8):
     """Cantilever hook cut into a panel edge: arm 1.8 thick (4 lines), 13.5 free, nub 0.8 with 45-degree faces."""
     for sx in xs:
         xr, xf = sx * 4.5 + xs_off(sx), sx * 18 + xs_off(sx)
@@ -256,12 +259,13 @@ def hook(prefix, body, xs, z_edge, down, y0, y1):
           operation="cut", targets=[body], name=f"{prefix}Free{sx:+d}")
         n0 = xf - sx * 4.0                    # nub spans 3 mm, ending 1 mm before the free end
         c("sketch.create", plane="YZ", offset=round(min(n0, n0 + sx * 3), 3), name=f"{prefix}NubSketch{sx:+d}")
-        c("sketch.line", points=[[y1, round(z_edge - d * 0.1, 3)], [round(y1 - 0.8, 3), round(z_edge + d * 0.8, 3)], [round(y0 + 0.8, 3), round(z_edge + d * 0.8, 3)], [y0, round(z_edge - d * 0.1, 3)]], closed=True)
+        c("sketch.line", points=[[y1, round(z_edge - d * 0.1, 3)], [round(y1 - back, 3), round(z_edge + d * h, 3)], [round(y0 + h, 3), round(z_edge + d * h, 3)], [y0, round(z_edge - d * 0.1, 3)]], closed=True)
         c("sketch.finish")
         c("solid.extrude", sketch=f"{prefix}NubSketch{sx:+d}", distance=3, operation="join", targets=[body], name=f"{prefix}Nub{sx:+d}")
 xs_off = lambda sx: 0
 hook("HookLow", "BackPanel", (-1, 1), pbot, True, panel_front, panel_back)
-hook("HookTop", "BackPanel", (-1, 1), ptop, False, panel_front, panel_back)
+# top nubs: 1.0 tall, 45-degree lead-in, 60-degree back face that catches behind the top lip (still pries out)
+hook("HookTop", "BackPanel", (-1, 1), ptop, False, panel_front, panel_back, h=1.0, back=0.58)
 c("solid.box", length=2, width=6, height=34, center=[-37.5, pc, 87], operation="cut", targets=["BackPanel"], name="VentSlit")
 c("solid.pattern.rectangular", features=["VentSlit"], dir1=[1, 0, 0], count1=13, spacing1=5, name="Vents")
 c("solid.cylinder", radius=16.0, height=4.4, base=[-20, panel_front - 4, 36], axis="Y", operation="join", targets=["BackPanel"], name="SpeakerRing")
@@ -305,7 +309,7 @@ def jack(p, body, JX, JZ, y_back, y_front):
         c("sketch.finish")
         c("solid.extrude", sketch=f"{p}LatchSketch{sz:+d}", distance=6.0, operation="join", targets=[body], name=f"{p}Latch{sz:+d}")
     return rear_y
-JX, JZ = 35.0, round(zs - 1.8, 3)
+JX, JZ = 34.1, round(zs - 1.8, 3)   # tube's outer edge 0.37 inside the rim lip, so it passes when the panel goes in
 rear_y = jack("Jack", "BackPanel", JX, JZ, panel_back, panel_front)
 pillar_end = pcb_y + 1.5 + 4.95 + 3.0      # guide block stops clear of the board's back-side parts
 c("solid.box", length=18, width=round(panel_front + 0.4 - pillar_end, 3), height=10, center=[-28.5, round((pillar_end + panel_front + 0.4) / 2, 3), round(btn_z, 3)],

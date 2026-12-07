@@ -118,12 +118,13 @@ This is set up for the 100 mm flat cable: a 90° USB-C male plug on one end and 
 
 ### Back panel
 
-- **Putting it on:** the panel snaps in with four cantilever hooks, two on the top edge and two on the bottom. Hook the bottom edge in first, then press the top until it clicks.
+- **Putting it on:** the panel snaps in with four cantilever hooks, two on the top edge and two on the bottom. Push it straight in through the back rim until all four click. The bottom hooks catch a groove in the floor. The top hooks catch behind the lip that the rounded top edge makes.
+- **Why it's sized to the rim:** the housing's rounded back corners (5 mm at the sides, 3 mm along the top) make the back rim narrower than the seat behind it. The panel has to pass through that rim, so it's sized to the rim with 0.3 mm a side. Earlier panels were sized to the seat, so they were about 2 mm too wide a side to get in.
 - **Hook design for PLA:**
-  - Each arm is 13.5 mm long and 1.8 mm thick (4 lines), with a 0.8 mm catch.
+  - Each arm is 13.5 mm long and 1.8 mm thick (4 lines). The bottom catches are 0.8 mm. The top ones are 1.0 mm, with a 60° back face so they hold behind the lip.
   - The arms lie flat in the print layers, so bending runs along the extrusions, not across them.
   - Snapping in strains the plastic about 0.7–1.1%, well under PLA's 2–3%.
-- **Opening it:** for reflashing or service, put a flat screwdriver in the notch at the top centre of the back rim and lever the panel's top edge out. The catches have 45° faces on both sides, so it releases without breaking anything.
+- **Opening it:** for reflashing or service, put a flat screwdriver in the notch at the top centre of the back rim and lever the panel's top edge out. The catches have 45° lead-ins and 45° or 60° back faces, so it releases without breaking anything.
 
 ### Reset and boot
 
@@ -236,7 +237,7 @@ Designed for a 0.4 nozzle at 0.2 mm:
 
 | Joint | Clearance |
 |---|---|
-| Panel to opening | At least 0.4 mm per side |
+| Panel through the back rim | 0.3 mm at the bottom, about 0.4 at the top and 0.45 at the sides |
 | Board pins in holes | 0.2 mm per side |
 | Mask holes over the ledges | 0.2 mm per side |
 | Board caps on pins | 0.1 mm grip (3.0 mm hole, three 0.15 mm ribs on a 2.8 mm pin) |
