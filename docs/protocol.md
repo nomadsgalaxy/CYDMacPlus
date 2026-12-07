@@ -26,21 +26,24 @@ The board's CH340 shows up as `/dev/ttyUSB*` on Linux and
   `\n`. A `\r` before it is ignored.
 - Lines from the device that don't start with `{` are log output (boot
   messages, `[net] …`, `[stats] …`). Hosts ignore them or show them as logs.
-- Opening the port toggles DTR/RTS, which resets the ESP32. A host waits
-  **2.5 s** after opening before its first `hello`, then repeats `hello` every
-  2 s until the device answers.
+- Opening the port toggles DTR/RTS, which can reset the ESP32 (it depends on
+  the OS and the driver: on Linux the board sometimes keeps running). A host
+  waits **2.5 s** after opening before its first `hello`, then repeats
+  `hello` every 2 s until the device answers.
 - USB needs no pairing. Whoever has the cable has the device.
 
-**Why not 921600?** Measured on the real board (see the report in
-`docs/connecting.md#numbers`): now-playing updates are about 200 bytes a
-second, 2% of the link at 115200. The only big thing is album art, and with
-the chunked transfer below a full 12 KB JPEG takes about 1.5 s at 115200,
-once per track, without blocking anything else. 921600 would cut that to
-0.2 s, but it also means the ROM bootloader's 115200 log and the app disagree,
-CH340 clones vary at that speed, and there's no flow control to catch a
-dropped byte while core 0 is busy drawing. Not worth it, so it stays at
-115200. If that changes, the device would advertise `"baud":921600` in
-`hello` and switch after the host acknowledges; nothing does that today.
+**Why not 921600?** Measured on the board (classic firmware, December 6,
+from Linux): a `hello` round trip takes 17–23 ms, and art lines of 5.0, 10.7
+and 13.7 KB took 0.46, 0.96 and 1.23 s, which is the wire speed (0.44, 0.93
+and 1.19 s at 10 bits a byte) plus a few ms. Nothing got dropped. Now-playing
+updates are about 200 bytes a second, 2% of the link. The only big thing is
+album art, once per track, and with the chunked transfer below it doesn't
+block anything else. 921600 would cut a cover from about 1.5 s to 0.2 s, but
+the ROM bootloader logs at 115200, CH340 clones vary at that speed, and
+there's no flow control to catch a dropped byte while core 0 is drawing. So
+it stays at 115200. If that ever changes, the device would advertise
+`"baud":921600` in `hello` and switch after the host acknowledges; nothing
+does that today.
 
 ### LAN
 
@@ -301,7 +304,9 @@ to version 1, in order of value:
 2. Chunked art (`need_art` with `off`, `art` with `off`/`data`/`size`/`crc`),
    and the line buffer drops from 18 KB to 2.3 KB. The art buffer (≤12 KB) is
    only allocated during a transfer. This is a heap win of about 16 KB most
-   of the time. `Serial.setRxBufferSize(2560)` before `Serial.begin`, so one
+   of the time. It's the most urgent one: on the board on December 6, with Wi-Fi
+   up, the heap was down to 7 KB free (largest block 4.6 KB) and every cover
+   failed with "couldn't decode", even `fake_mac.py`'s 1.9 KB test JPEG. `Serial.setRxBufferSize(2560)` before `Serial.begin`, so one
    chunk fits while core 0 is drawing.
 3. `brightness` and the `brightness_*` config keys.
 4. `config_get` / `config` with the `tinymac.cfg` keys, replacing `wifi`
