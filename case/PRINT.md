@@ -15,10 +15,11 @@ Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original c
 | `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount, and the RESET/BOOT buttons printed in place |
 | `3mf/board-caps.3mf` | The four board caps, printed flat |
 | `3mf/board-retention-test.3mf` | Five-minute test: one ledge with its pin standing up as in the housing, and one board cap |
-| `3mf/stylus.3mf` | Printable stylus that lives in the silo (standing, cap down) |
+| `3mf/stylus.3mf` | Printable stylus that lives in the silo (lying on its flat) |
+| `3mf/button-silo-test.3mf` | Quick test, about 16 minutes: the button frame on its own (both pads, hinge arms, stop gap and stalk stubs), 15 mm of the stylus silo, and a short stylus |
 | `3mf/accents-dark.3mf` | Screen mask and badge, for a dark accent colour |
 | `3mf/housing-2color.3mf` | Two-colour version: body on tool 1, badge and screen mask on tool 2 |
-| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons printed in place on short stalks, 25 mm of the stylus silo with a short stylus, the microSD mount (front-plate scrap with the slide-in rails and detents, plus a dummy card), and one board ledge with its cap |
+| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons printed in place on short stalks, 15 mm of the stylus silo with a short stylus, the microSD mount (front-plate scrap with the slide-in rails and detents, plus a dummy card), and one board ledge with its cap |
 | `stl/*.stl` | The same parts in assembled orientation (Z up = top of the Mac) |
 | `tiny-mac-cyd.sc`, `tiny-mac-cyd.step` | SolidCraft design, and STEP for other CAD tools |
 | `src/gen_build.py` | Writes the SolidCraft build script. Every dimension lives at the top of this file |
@@ -32,13 +33,14 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 
 | Plate | Orientation | Time | Filament |
 |---|---|---|---|
-| Housing | Front face down | 3h 46m | 169.2 g |
-| Back panel | Outside face down, buttons and stalks included | 1h 53m | 38.2 g |
+| Housing | Front face down | 3h 34m | 155.8 g |
+| Back panel | Outside face down, buttons and stalks included | 1h 53m | 37.7 g |
 | Board caps | Flat | 2m | 0.3 g |
 | Board-retention test | Pin standing up, cap flat | 5m | 0.8 g |
-| Accents (mask + badge) | Flat | 7m | 2.5 g |
-| Stylus | Standing, cap down | 11m | 1.5 g |
-| Test coupon | Hook, jack and button plates flat, catch, silo, SD mount and ledge upright | 48m | 17.0 g |
+| Accents (mask + badge) | Flat | 6m | 2.5 g |
+| Stylus | Lying on its flat side | 3m | 1.1 g |
+| Test coupon | Hook, jack and button plates flat; catch, silo, SD mount and ledge upright; stylus lying on its flat | 44m | 14.5 g |
+| Button and silo quick test | Button frame outside face down, silo upright, stylus on its flat | 16m | 4.3 g |
 
 Numbers are from the PrusaSlicer 2.9.7 command line.
 
@@ -46,8 +48,31 @@ The slicer gives three warnings, and all three were there before this revision:
 
 - **Bridging (housing):** the slicer flags "long bridging" on the housing. That's the side and top of the badge pocket, the floppy slot and the panel grooves, all under 15 mm, and PLA handles them fine.
 - **Low bed adhesion (back panel):** this is the panel's own thin rim. It has always printed fine without a brim.
-- **Low bed adhesion (coupon):** the small upright parts: the catch, the silo, the stylus and the button scrap. Add a brim to the catch, silo and stylus if your plate's adhesion is marginal.
-- **No brim round the button pads.** Each pad is an island inside the panel, held by its hinge arm, and a brim there would weld it to the panel. PrusaSlicer's default outer-only brim leaves the pads alone. Do add a brim to the 86 mm stylus on its own plate.
+- **Low bed adhesion (coupon and stylus):** the small upright parts on the coupon (the catch, the silo and the button scrap), and the stylus, which is 86 mm long and only about 4 mm wide on the bed. Add a brim to the catch, the silo and both styluses if your plate's adhesion is marginal.
+- **No brim round the button pads.** Each pad is an island inside the panel, held by its hinge arm, and a brim there would weld it to the panel. PrusaSlicer's default outer-only brim leaves the pads alone.
+
+### Designed for a 0.4 mm nozzle
+
+Every part is sized for a 0.4 mm nozzle at 0.2 mm layers, which is what the profile above prints (0.45 mm lines):
+
+- **Walls** are whole lines: the housing shell is 1.8 mm (4 lines, and 9 layers where it's the front plate), and nothing load-bearing is under 0.9 mm (2 lines).
+- **Thin features** (ribs, pins, hooks, lips, the button hinges) are at least 0.8 mm wide, so the slicer never drops them or prints them as a single wobbly line.
+- **Print-in-place gaps** are at least 0.3 mm sideways and one layer (0.2 mm) vertically. The button slots are 0.6 mm, the stalks have 0.5 mm all round, and the stop gap behind each pad is 1.0 mm (5 layers). Those are sized for PETG, which fuses more than PLA.
+- **Sunk text and vents** are at least 0.4 mm wide. The R and B are bold, so their strokes are about 0.6 mm.
+- **Heights** that matter land on 0.2 mm layers: the panel (2.4), the hinge arms (1.0), the stop gap (1.0), the caps (2.0), the mask (0.8), the badge (0.6) and the stylus (3.2).
+
+**Orientation:** the 3MF plates already have these. I checked each STL with a script that tries the six flat orientations and scores overhang and bed contact.
+
+| Part | Print it | Why |
+|---|---|---|
+| Housing | Front face down | Least overhang. The board pins, SD rails and silo all stand up or lie flat in this pose |
+| Back panel | Outside face down | Flat on the bed; the hooks and hinge arms lie in the layers, so they bend along the lines |
+| Board caps | Flat | The crush ribs flex in the layer plane |
+| Screen mask, badge | Flat | 0.8 mm and 0.6 mm plates |
+| Stylus | Lying on its flat side, tab down | Layers run the length of it. A standing stylus snaps between layers |
+| Button test | Outside face down | Same as the back panel |
+| Coupon catch and silo | Front face down, like the housing | They test the housing's real layer direction, so they print the way the housing does, not the way the script would pick |
+| Other coupon parts | As their full-size parts | |
 
 ### Accent colour, single extruder
 
@@ -68,7 +93,7 @@ The badge is the exact shape of its pocket, so in PrusaSlicer set XY size compen
 ### Board
 
 - **Ledges and pins:** the board sits face-down on four ledges behind the screen. Ø2.8 mm pins go through its 3.2 mm corner holes, so it can't slide.
-- **Caps:** the four corner pins stand 2 mm proud of the PCB's back. A small printed cap (6.5 mm across, 2 mm thick) pushes onto each one. Its hole is 3.0 mm with three 0.15 mm crush ribs, so it grips the 2.8 mm pin by about 0.1 mm. Pressing on the screen pushes the board into the ledges, so the caps only have to stop it lifting. They print flat, so the only thing that flexes is the crush ribs, in the layer plane.
+- **Caps:** the four corner pins stand 2 mm proud of the PCB's back. A small printed cap (6.6 mm across, 2 mm thick) pushes onto each one. Its hole is 3.0 mm with three crush ribs that stand 0.15 mm into it and are 0.8 mm wide, so it grips the 2.8 mm pin by about 0.1 mm. Pressing on the screen pushes the board into the ledges, so the caps only have to stop it lifting. They print flat, so the only thing that flexes is the crush ribs, in the layer plane.
 - **Screen fit:** the LCD presses the 0.8 mm screen mask against the back of the well, so the glass sits tight behind the window.
 - **Removing it:** pry the four caps off with a fingernail or a small flat screwdriver and lift the board off its pins. The caps are reusable.
 
@@ -95,22 +120,22 @@ This is set up for the 100 mm flat cable: a 90° USB-C male plug on one end and 
 
 - **Putting it on:** the panel snaps in with four cantilever hooks, two on the top edge and two on the bottom. Hook the bottom edge in first, then press the top until it clicks.
 - **Hook design for PLA:**
-  - Each arm is 13.5 mm long and 1.6 mm thick, with a 0.8 mm catch.
+  - Each arm is 13.5 mm long and 1.8 mm thick (4 lines), with a 0.8 mm catch.
   - The arms lie flat in the print layers, so bending runs along the extrusions, not across them.
-  - Snapping in strains the plastic about 0.6–1%, well under PLA's 2–3%.
+  - Snapping in strains the plastic about 0.7–1.1%, well under PLA's 2–3%.
 - **Opening it:** for reflashing or service, put a flat screwdriver in the notch at the top centre of the back rim and lever the panel's top edge out. The catches have 45° faces on both sides, so it releases without breaking anything.
 
 ### Reset and boot
 
-The board's RESET and BOOT switches are ordinary top-pressed 3 x 6 mm tact switches on the back of the PCB. They sit near the top-left corner as you face the screen and press toward the back panel. Two buttons bring them out to the back panel's upper corner (upper right as you face the back): round = RESET (R), square = BOOT (B), with a sunk letter beside each one.
+The board's RESET and BOOT switches are ordinary top-pressed 3 x 6 mm tact switches on the back of the PCB. They sit near the top-left corner as you face the screen and press toward the back panel. Two buttons bring them out to the back panel's upper corner (upper right as you face the back): round = RESET (R), square = BOOT (B), with a sunk bold letter beside each one.
 
 ![buttons](renders/render-buttons.png)
 
 They print in place, as part of the back panel. Nothing to fit, nothing to lose:
 
-- **Pad and hinge:** each button is a pad cut free of the panel by a 0.6 mm slot, hanging from a 10 mm arm that's 1.2 mm thick and 3 mm wide. The arm is the living hinge. It lies in the panel's first six layers, so it bends along the extrusions, not across them. At full stroke it bends about 1.5%, under PLA's 2%.
-- **Stalk:** a 3 mm stalk runs from the back of each pad through the guide block on the panel to the switch, about 92 mm. The guide block's bore is 3.8 mm, so there's 0.4 mm of clearance all round. The stalk is printed inside its bore, standing up from the pad, and the bore keeps it straight while it prints.
-- **Hard stop:** pressing moves the pad 0.4 mm to touch the switch, 0.25 mm to click it, then 0.2 mm more before it bottoms out on the guide block behind it. That gap's ceiling is a short bridge. A hard push lands on the panel, not the switch.
+- **Pad and hinge:** each button is a pad cut free of the panel by a 0.6 mm slot, hanging from a 13 mm arm that's 1.0 mm thick (5 layers) and 3.15 mm wide (7 lines). The arm is the living hinge. It lies in the panel's first five layers, so it bends along the extrusions, not across them. At full stroke it bends about 0.9%, well under PLA's 2%.
+- **Stalk:** a 3 mm stalk runs from the back of each pad through the guide block on the panel to the switch, about 92 mm. The guide block's bore is 4.0 mm, so there's 0.5 mm of clearance all round. The two stalks share one slot-shaped bore, because a wall between two separate bores would be thinner than two lines. Each stalk is printed inside the bore, standing up from its pad, and the bore keeps it straight while it prints.
+- **Hard stop:** pressing moves the pad 0.4 mm to touch the switch, 0.25 mm to click it, then 0.35 mm more before it bottoms out on the guide block behind it. That 1.0 mm stop gap is exactly 5 layers, and its ceiling is a short bridge. A hard push lands on the panel, not the switch.
 - **Return:** the hinge arm springs the pad back flush, and the switch's own spring helps.
 
 The two pads share one cut-out with 0.7 mm between them, because the switches are only 4.3 mm apart.
@@ -122,14 +147,16 @@ After printing, press each button a few times to break any stray strands in the 
 - `gap` is the rest gap, 0.4 mm.
 - `btn_x` and `btn_z` are the actuator centres.
 
-Print the coupon first. It has a scrap of panel with both buttons printed in place on short stalks, so you can check that they print free, the hinge feel and the click in under an hour. If a button won't reach the switch, lower `gap` or raise `sw_h`. If it's held pressed at rest, do the opposite.
+Print `3mf/button-silo-test.3mf` first (16 minutes). It's the button frame on its own, with both buttons printed in place on stalk stubs, so you can check that they print free and how the hinges feel. The full coupon adds a longer guide so you can check the click on the real switch.
+
+**Why the hinge changed:** the first PETG test print (on the HT90) came out too stiff and too tight. The hinge arm went from 10 x 1.2 mm to 13 x 1.0 mm, which makes it about four times softer. The stalk clearance went from 0.4 to 0.5 mm, and the travel from 0.85 to 1.0 mm. If a button won't reach the switch, lower `gap` or raise `sw_h`. If it's held pressed at rest, do the opposite.
 
 ### microSD card in the floppy slot
 
 A UCTRONICS-style microSD extension puts the card where the floppy went. The config file (`tinymac.cfg`) and the disk images live on that card.
 
 - **Where it sits:** the 28 x 28 mm remote board lies flat behind the floppy slot, socket facing forward. The socket mouth sits in a pocket in the front plate, so a latched card ends about 1 mm behind the front face, inside the slot. Push it with a fingernail to latch or release it, then pull it out by its end. The slot keeps the floppy-slot look: a 26 mm recess with the card opening in its middle.
-- **Mount:** the board slides into a pocket from behind. A shelf grows from the inside of the front plate, with a C-shaped rail down each side: the board's edges run under 1.2 mm lips with 0.2 mm side play and 0.35 mm of headroom. It goes in until its front edge stops in the front plate's pocket. Two 0.45 mm domes on the shelf then click into the board's two corner holes and hold it there. No clips, no glue, no screws.
+- **Mount:** the board slides into a pocket from behind. A shelf grows from the inside of the front plate, with a C-shaped rail down each side: the board's edges run under 1.2 mm-deep, 1.35 mm-thick lips with 0.2 mm side play and 0.35 mm of headroom. It goes in until its front edge stops in the front plate's pocket. Two 0.45 mm domes on the shelf then click into the board's two corner holes and hold it there. No clips, no glue, no screws.
 - **Printing it:** the housing prints front face down, so the rails stand upright in print and need no supports.
 
 ![SD rails](renders/render-floppy-sd.png)
@@ -150,13 +177,18 @@ A UCTRONICS-style microSD extension puts the card where the floppy went. The con
 
 A silo for the stylus is built into the housing at the back-left corner (as you face the screen), entered from the top just in front of the handle groove's end. You can't see it from the front, and it stays clear of the board, the ribbon, the button stalks and the snap hooks.
 
-- **Bore:** 4.8 mm across and 85 mm deep below a 6.6 mm seat for the cap. In the housing's print orientation (front face down) the bore lies horizontal, so it has a teardrop top that points up in print. The tube has a 45-degree keel down to the side wall, so it prints without supports.
-- **Retention:** three friction ribs stand 0.25 mm into the top 12 mm of the bore and grip a 4.5 mm stylus, so it stays put when the Mac is tipped.
-- **Getting it out:** a small finger notch beside the seat lets you catch the cap and pull.
+- **Bore:** 5.0 mm across and 85 mm deep below a 6.6 mm seat for the cap. That's 0.5 mm more than the 4.5 mm stylus, so it slides in and out in PLA or PETG. In the housing's print orientation (front face down) the bore lies horizontal, so it has a teardrop top that points up in print. The tube has a 45-degree keel down to the side wall, so it prints without supports.
+- **Retention:** no friction along the bore. Two short bumps, one each side just under the seat, stand 0.35 mm in and catch a 4.5 mm stylus by 0.1 mm a side over 2 mm. That's a light click, enough that it doesn't fall out when the Mac is tipped.
+- **Getting it out:** a 3 mm-deep finger scoop beside the seat. The stylus's tab sits over it with 1.6 mm underneath, so a fingernail gets under the tab and lifts it. The top of the tube is widened there so the scoop keeps at least 0.9 mm of wall round it.
 
-**Printed stylus:** `3mf/stylus.3mf` is an original design that fits the silo: a 6 mm cap that sits flush in the top, a 4.5 mm body, and a short cone down to a 1.5 mm-radius rounded tip. Print it standing, cap down, with a brim. Before using it on the screen, smooth the tip with fine sandpaper (or a quick pass of a heat gun) so it can't scratch the resistive panel. For a softer touch, print the tip in PETG or TPU.
+**Printed stylus:** `3mf/stylus.3mf` is an original design that fits the silo: a 6 mm cap that sits flush in the top, a 4.5 mm body, and a short cone down to a 1.5 mm-radius rounded tip.
 
-**The CYD's own stylus:** the defaults assume a DS-style stylus about 4.5 mm across and 75–90 mm long. Measure the real one when the board's accessories arrive and change `stylus_bore` (bore before the ribs; aim for the stylus diameter plus 0.3) and `stylus_depth` at the top of `src/gen_build.py`. Then print the coupon's 25 mm silo test before the housing.
+- **It prints lying down.** A stylus printed standing up has its layer lines across it, and it snaps between them. Lying flat, every line runs the length of it.
+- **The flat:** the whole stylus is cut flat 0.95 mm below its axis, so it's a D in section, 3.2 mm tall. The flat sits on the bed, so it doesn't roll and needs no supports. The flat is shallow enough that nothing under the round part overhangs more than 45 degrees, tip included.
+- **The tab:** a 1.4 mm tab on the cap sits over the silo's finger scoop. That keeps the flat facing the front, so the two detent bumps always meet the round sides. It's also what you lift it out by.
+- **Printing:** lay it on its flat (the 3MF already does), and add a brim, since it's long and narrow on the bed. Before using it on the screen, smooth the tip with fine sandpaper (or a quick pass of a heat gun) so it can't scratch the resistive panel. For a softer touch, print the tip in PETG or TPU.
+
+**The CYD's own stylus:** the bore is still round, so a round stylus fits as before. The defaults assume a DS-style stylus about 4.5 mm across and 75–90 mm long. Measure the real one when the board's accessories arrive and change `stylus_bore` (aim for the stylus diameter plus 0.5) and `stylus_depth` at the top of `src/gen_build.py`. Then print the quick test's silo before the housing.
 
 ### Speaker (optional)
 
@@ -204,7 +236,8 @@ Designed for a 0.4 nozzle at 0.2 mm:
 | Mask holes over the ledges | 0.2 mm per side |
 | Board caps on pins | 0.1 mm grip (3.0 mm hole, three 0.15 mm ribs on a 2.8 mm pin) |
 | Button pads in their slots | 0.6 mm per side |
-| Button stalks in the guide bore | 0.4 mm per side |
+| Button stalks in the guide bore | 0.5 mm per side |
+| Stylus in the silo | 0.5 mm on the diameter, plus two 0.1 mm detent bumps |
 | microSD board in its rails | 0.2 mm per side, 0.35 mm under the lips, 0.45 mm detents |
 | Jack pocket | 0.15 mm, plus 0.2 mm crush ribs |
 | Badge (single colour) | 0.1 mm per side via XY size compensation (press fit) |
@@ -217,12 +250,15 @@ Designed for a 0.4 nozzle at 0.2 mm:
 - **Screen mask:** it's a new separate part. It gives the screen its dark border and presses the glass tight.
 - **USB:** USB now leaves through a panel jack on the back, fed by the flat cable, instead of a cable straight out of the board.
 - **Print in place:** the RESET/BOOT buttons print as part of the back panel on living hinges, and the microSD board slides into rails with detents. The plungers, their clips and the two SD U-clips are gone.
+- **0.4 mm nozzle pass:** every wall, rib, gap and label is now sized to whole 0.45 mm lines and 0.2 mm layers (see "Designed for a 0.4 mm nozzle"). The housing shell went from 2.0 to 1.8 mm. The outside size didn't change.
+- **Stylus prints flat:** it's now D-shaped with a key tab and prints lying down, so the layers run along it.
+- **Looser for PETG:** after the HT90 PETG test the buttons got softer hinges, more stalk clearance and more travel, and the stylus silo lost its friction ribs for 0.5 mm clearance, a light detent and a finger scoop. There's a 16-minute quick test for both.
 
 ## Check against the real board and cable
 
 - USB-C port position along the short edge, and whether the receptacle sticks out past the PCB edge. The flange has about 1.2 mm to spare before the wall.
 - That the board caps grip and come off cleanly. Print the board-retention test first.
-- That the button stalks land on the RESET and BOOT actuators, and the switch height (`sw_h`). Print the coupon first, and check both pads print free.
+- That the button stalks land on the RESET and BOOT actuators, and the switch height (`sw_h`). Print the quick test first, and check both pads print free.
 - The female overmould's real width, thickness, length and shoulder. Print the coupon first.
 - The included stylus's diameter and length, against `stylus_bore` and `stylus_depth`.
 - The microSD remote board's hole size and positions and socket position (`sd_hole`, `sd_holes`, `sd_sock_u`), and that a card latches and ejects through the slot.

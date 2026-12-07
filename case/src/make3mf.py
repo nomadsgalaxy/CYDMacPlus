@@ -10,7 +10,6 @@ out.mkdir(parents=True, exist_ok=True)
 
 FRONT_DOWN = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)  # Mac front (y=0) onto the bed
 FLAT = np.eye(3)
-CAP_DOWN = np.diag([1.0, -1.0, -1.0])                              # stylus: cap on the bed, tip up
 BACK_DOWN = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)   # Mac back onto the bed
 
 
@@ -82,7 +81,7 @@ plate("coupon.3mf", [("Coupon hook", [("Coupon hook", "coupon-hook.stl", 1)], BA
                      ("Coupon jack", [("Coupon jack", "coupon-jack.stl", 1)], BACK_DOWN, (135, 70)),
                      ("Coupon buttons", [("Coupon buttons", "coupon-buttons.stl", 1)], BACK_DOWN, (180, 70)),
                      ("Coupon silo", [("Coupon silo", "coupon-silo.stl", 1)], FRONT_DOWN, (155, 130)),
-                     ("Coupon stylus", [("Coupon stylus", "coupon-stylus.stl", 1)], CAP_DOWN, (175, 130)),
+                     ("Coupon stylus", [("Coupon stylus", "coupon-stylus.stl", 1)], FRONT_DOWN, (175, 130)),
                      ("Coupon SD mount", [("Coupon SD mount", "coupon-sd.stl", 1)], FRONT_DOWN, (60, 170)),
                      ("Coupon SD dummy card", [("Coupon SD dummy card", "coupon-sd-card.stl", 1)], FLAT, (135, 170)),
                      ("Coupon boss", [("Coupon boss", "coupon-boss.stl", 1)], FRONT_DOWN, (160, 170)),
@@ -92,5 +91,9 @@ plate("board-retention-test.3mf", [("Boss and pin", [("Boss and pin", "coupon-bo
                                    ("Board cap", [("Board cap", "coupon-cap.stl", 1)], FRONT_DOWN, (135, 100))])
 # Board caps, printed flat: they push onto the four housing pins
 plate("board-caps.3mf", [("Board caps", [("Board caps", "board-caps.stl", 1)], FRONT_DOWN, (125, 100))])
-# Stylus, standing cap-down so it prints along its length
-plate("stylus.3mf", [("Stylus", [("Stylus", "stylus.stl", 1)], CAP_DOWN, (125, 100))])
+# Stylus, lying on its flat so the layers run along its length (a standing stylus snaps between layers)
+plate("stylus.3mf", [("Stylus", [("Stylus", "stylus.stl", 1)], FRONT_DOWN, (125, 100))])
+# Quick test: the button frame on its own (pads, hinge arms, stop gap, stalk stubs) plus the silo scrap and a short stylus.
+plate("button-silo-test.3mf", [("Button test", [("Button test", "button-test.stl", 1)], BACK_DOWN, (95, 100)),
+                               ("Coupon silo", [("Coupon silo", "coupon-silo.stl", 1)], FRONT_DOWN, (135, 100)),
+                               ("Coupon stylus", [("Coupon stylus", "coupon-stylus.stl", 1)], FRONT_DOWN, (160, 100))])
