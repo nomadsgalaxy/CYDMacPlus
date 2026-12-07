@@ -68,3 +68,46 @@ RAM is the wall. The BLE controller and the NimBLE host need roughly 50 to 70 KB
 
   The checks paging needs cost every memory access a little: about 7% of the Mac's speed (101% of a Plus, was about 110%), paged or not. Writes go through their own page table, so marking pages dirty costs nothing after a page's first write; a dirty bitmap updated on every write cost 20%.
 - **Wi-Fi off while Bluetooth is on** frees about 51 KB. The fallback if paging isn't on.
+
+## Moving more to the card (December 2026)
+
+Anthony asked whether more could live on the card. I measured the Bluetooth build (`classic512-bt`, the card's `ram=1M`) first:
+
+| | Bluetooth build |
+|---|---|
+| Image | 1.79 MB of the 1.875 MB slot, 91 KB free (the normal build has 235 KB free) |
+| Static RAM | 83 KB (normal build 73 KB) |
+| Heap at power-up | 179 KB |
+| After Wi-Fi joins | 114 KB |
+| After Bluetooth starts | 85 KB |
+| After the Mac (26 KB cache, 22 KB framebuffer, 10 KB page tables) | 23 KB |
+| After mDNS and the LAN servers | 8 KB |
+| Running | about 8.6 KB, lowest 1 to 1.5 KB |
+
+**Nothing static is worth moving.** The fonts, icons, the portal page and the GitHub CA roots add up to about 25 KB, and all of it is read-only data in flash, which costs no RAM. On the card it would free a little flash and cost RAM to load back, which is backwards here. The ROM and the 68000's opcode table stay in flash too: the 68000 reads them all the time, and the card is far slower.
+
+**The card already holds the thing that matters: the Mac's RAM.** That's where the time goes. In the Finder, the BT build was running at 5 to 9% of a Plus. The Finder's idle loop touches 29 pages (the system and application heaps, and the top of the stack), but only 18 of the 26 cache frames are free (8 are pinned low memory), so every lap faults. That's about 500 card reads a second, taking 800 ms of every second. Now Playing fits in the cache and runs at about 80% with no faults. A 128K Mac doesn't help: its Finder also runs 29 pages through a 32 KB cache, at 17%.
+
+So I made the faults cheaper:
+
+- The card runs at 20 MHz instead of 10. CRC is on, so a bad transfer is retried rather than used, and a card that won't start at 20 falls back to 10. The card's pins go through the GPIO matrix, which tops out around 26 MHz for reads, so 40 isn't an option.
+- A page (two sectors) comes in with one multi-block read instead of two single ones.
+
+Measured on the board, BT build, two runs each:
+
+| | Before | After |
+|---|---|---|
+| Card time per page in | 1.43 ms | 0.91 ms |
+| Finder, idle | 5 to 9% of a Plus | 13% |
+| Now Playing | 78 to 80% | 80 to 84% |
+| Mac power-on to Now Playing | 27.4 s | 21.6 to 22.3 s |
+| Free heap running | 8.6 KB | 8.6 KB |
+| Image | 1,875,104 B | 1,875,488 B |
+
+The Finder is still slow at 13%. Stopping its faults would take about 12 KB more cache, and with Wi-Fi and Bluetooth both up there isn't 12 KB to give.
+
+What didn't help, so it isn't in:
+
+- **-O2 for `main.cpp` and `paging.cpp`** (everything at -O2 doesn't fit the slot: 1.98 MB). Now Playing went to 73 to 76%, the Finder stayed at 13%. The bigger code probably misses the flash cache more. Whatever holds the BT build at 80% isn't -Os, and it isn't paging either, since Now Playing has no faults. Bluetooth's interrupts and the flash bus it shares are the suspects. Not measured.
+
+**The low heap mark is Wi-Fi, not the weather.** A failed-allocation hook showed the lowest points are the Wi-Fi driver's receive buffers (2,308 bytes each, up to 32 of them) taking whatever is free and dropping frames when there's nothing left, about 15 a second here. Every allocation in our code checks for failure, so it means dropped packets, not a crash. Arduino hard-codes the 32 dynamic buffers in `WiFiGeneric.cpp`, so capping them means initialising Wi-Fi ourselves.

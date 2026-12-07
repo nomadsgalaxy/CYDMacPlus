@@ -70,8 +70,16 @@ bool card_begin()
     // One file open at a time (the disk): each file the SD driver allows costs
     // a 4 KB sector buffer, and the Mac needs that heap. Anything else that
     // opens a file while the Mac runs goes through card_disk_suspend().
-    if (SD.begin(5, sd_spi, 10000000, "/sd", 1)) card = &SD;
-    else SD.end();
+    // 20 MHz halves the time a page of the Mac's RAM takes off the card
+    // (docs/flash-and-ram.md); CRC is on, so a bad transfer is retried, not
+    // used. A card that won't start at 20 gets the old 10.
+    for (uint32_t hz : {20000000, 10000000}) {
+        if (SD.begin(5, sd_spi, hz, "/sd", 1)) {
+            card = &SD;
+            break;
+        }
+        SD.end();
+    }
 #endif
     if (card || !said_none) Serial.printf("[card] %s\n", card ? "card mounted" : "no card");
     said_none = !card;
