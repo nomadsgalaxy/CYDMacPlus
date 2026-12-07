@@ -13,11 +13,12 @@ Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original c
 |---|---|
 | `3mf/housing.3mf` | Body: bezel, CRT well, chin, drafted sides, handle groove, plinth. Single colour |
 | `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount and the RESET/BOOT button guide |
-| `3mf/buttons.3mf` | RESET and BOOT plungers (standing, head down) and their snap clips, plus the two microSD board clips |
+| `3mf/buttons.3mf` | RESET and BOOT plungers (standing, head down) and their snap clips, plus the two microSD board clips and the four board caps |
+| `3mf/board-retention-test.3mf` | Five-minute test: one ledge with its pin standing up as in the housing, and one board cap |
 | `3mf/stylus.3mf` | Printable stylus that lives in the silo (standing, cap down) |
 | `3mf/accents-dark.3mf` | Screen mask and badge, for a dark accent colour |
 | `3mf/housing-2color.3mf` | Two-colour version: body on tool 1, badge and screen mask on tool 2 |
-| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons, short plungers and clips, 25 mm of the stylus silo with a short stylus, and the microSD mount (front-plate scrap, shelf, pins, both clips, a dummy card) |
+| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons, short plungers and clips, 25 mm of the stylus silo with a short stylus, the microSD mount (front-plate scrap, shelf, pins, both clips, a dummy card), and one board ledge with its cap |
 | `stl/*.stl` | The same parts in assembled orientation (Z up = top of the Mac) |
 | `tiny-mac-cyd.sc`, `tiny-mac-cyd.step` | SolidCraft design, and STEP for other CAD tools |
 | `src/gen_build.py` | Writes the SolidCraft build script. Every dimension lives at the top of this file |
@@ -31,12 +32,13 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 
 | Plate | Orientation | Time | Filament |
 |---|---|---|---|
-| Housing | Front face down | 3h 36m | 168.7 g |
+| Housing | Front face down | 3h 40m | 168.6 g |
 | Back panel | Outside face down | 1h 50m | 37.0 g |
-| Buttons + SD clips | Plungers standing head down, clips flat | 21m | 2.0 g |
+| Buttons, SD clips, board caps | Plungers standing head down, clips and caps flat | 20m | 2.3 g |
+| Board-retention test | Pin standing up, cap flat | 5m | 0.8 g |
 | Accents (mask + badge) | Flat | 7m | 2.5 g |
 | Stylus | Standing, cap down | 11m | 1.5 g |
-| Test coupon | Hook, jack and button plates flat, catch, silo, SD mount and plungers upright | 44m | 15.6 g |
+| Test coupon | Hook, jack and button plates flat, catch, silo, SD mount, ledge and plungers upright | 46m | 16.3 g |
 
 Numbers are from the PrusaSlicer 2.9.7 command line.
 
@@ -62,9 +64,13 @@ The badge is the exact shape of its pocket, so in PrusaSlicer set XY size compen
 ### Board
 
 - **Ledges and pins:** the board sits face-down on four ledges behind the screen. Ø2.8 mm pins go through its 3.2 mm corner holes, so it can't slide.
-- **Clips:** three flex clips click over the back of the PCB. Two are on the antenna end, one is on the port end between the P5 header and the corner hole.
+- **Caps:** the four corner pins stand 2 mm proud of the PCB's back. A small printed cap (6.5 mm across, 2 mm thick) pushes onto each one. Its hole is 3.0 mm with three 0.15 mm crush ribs, so it grips the 2.8 mm pin by about 0.1 mm. Pressing on the screen pushes the board into the ledges, so the caps only have to stop it lifting. They print flat, so the only thing that flexes is the crush ribs, in the layer plane.
 - **Screen fit:** the LCD presses the 0.8 mm screen mask against the back of the well, so the glass sits tight behind the window.
-- **Removing it:** to get the board out, ease the three clips outward with a fingernail.
+- **Removing it:** pry the four caps off with a fingernail or a small flat screwdriver and lift the board off its pins. The caps are reusable.
+
+This replaces the three flex clips from the first test print. They broke: they were thin cantilevers along the board edge, and the housing prints front face down, so their arms were built across layer lines and snapped there. The pins now stand upright in print, short and thick, and nothing in the housing has to bend.
+
+**Testing it:** print `3mf/board-retention-test.3mf` (5 minutes). It has one ledge with its pin standing up exactly as it prints in the housing, plus one cap printed flat. Push the cap on and check it grips and pries off. If it's too tight, open the cap hole in `board_cap()` in `src/gen_build.py`. If it's too loose, make the ribs bigger.
 
 ### USB-C cable
 
@@ -123,7 +129,7 @@ A UCTRONICS-style microSD extension puts the card where the floppy went. The con
 **Assembly order**
 1. Seat the remote board on the shelf, socket first, with its pins through the holes, and push on the two SD clips.
 2. Plug the ribbon into the remote board, then the plug into the CYD's TF slot.
-3. Mount the CYD on its ledges and clips.
+3. Lay the CYD on its ledges with the pins through its corner holes, and push on the four board caps.
 4. Route the ribbon down the guide channel, then fit the USB-C cable and the back panel.
 
 ### Stylus
@@ -170,7 +176,7 @@ The committed STLs and 3MFs have the blank plate.
 | LCD stack | 3.6 mm from PCB face to glass | Havenview's model |
 | USB-C and micro-USB | Short edge; USB-C about 1.8 mm off the board centreline, micro-USB about 12.5 mm, P5 header about 8.5 mm the other way | Measured off Anthony's photo (`board-photo-2usb.png`), about ±0.7 mm |
 | RESET and BOOT | Top-pressed 3 x 6 mm tact switches; actuators at about 32.9 and 28.7 mm from the board centre toward the antenna end, about 17.7 mm off the centreline (19.0 used, inside the 3.5 mm-long actuator) | Anthony's photo, cross-checked against Havenview's model |
-| Light sensor (front) | Antenna end, beside the LCD | Havenview's model; the board clips and ledges stay clear of it |
+| Light sensor (front) | Antenna end, beside the LCD | Havenview's model; the ledges stay clear of it |
 | Back-side parts | Up to 4.95 mm tall | Floor clearance in the 744864 back cover |
 
 ## Fit and tolerances
@@ -182,7 +188,7 @@ Designed for a 0.4 nozzle at 0.2 mm:
 | Panel to opening | At least 0.4 mm per side |
 | Board pins in holes | 0.2 mm per side |
 | Mask holes over the ledges | 0.2 mm per side |
-| Board edge to clips | 0.2 mm |
+| Board caps on pins | 0.1 mm grip (3.0 mm hole, three 0.15 mm ribs on a 2.8 mm pin) |
 | Jack pocket | 0.15 mm, plus 0.2 mm crush ribs |
 | Badge (single colour) | 0.1 mm per side via XY size compensation (press fit) |
 
@@ -190,14 +196,14 @@ Designed for a 0.4 nozzle at 0.2 mm:
 
 - **Bigger case:** the case grew from 78 × 142 × 70 to 103 × 145 × 116 to match the compact Mac's proportions. The screen is now landscape.
 - **USB-C mounting holes:** the board ledges now use the 78.4 mm hole spacing of the USB-C board.
-- **No screws:** four snap hooks hold the back panel, and pins plus three flex clips hold the board.
+- **No screws:** four snap hooks hold the back panel, and the board sits on four pins with push-on caps. The flex clips broke in the first test print, so they're gone.
 - **Screen mask:** it's a new separate part. It gives the screen its dark border and presses the glass tight.
 - **USB:** USB now leaves through a panel jack on the back, fed by the flat cable, instead of a cable straight out of the board.
 
 ## Check against the real board and cable
 
 - USB-C port position along the short edge, and whether the receptacle sticks out past the PCB edge. The flange has about 1.2 mm to spare before the wall.
-- That the three clip spots on the PCB edges are free of parts. They're placed from the photo.
+- That the board caps grip and come off cleanly. Print the board-retention test first.
 - That the plungers land on the RESET and BOOT actuators, and the switch height (`sw_h`). Print the coupon first.
 - The female overmould's real width, thickness, length and shoulder. Print the coupon first.
 - The included stylus's diameter and length, against `stylus_bore` and `stylus_depth`.
