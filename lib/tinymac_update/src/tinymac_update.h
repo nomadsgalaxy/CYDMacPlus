@@ -17,7 +17,9 @@
 #endif
 #ifndef TMU_DEFAULT_MANIFEST_URL
 #define TMU_DEFAULT_MANIFEST_URL \
-    "https://github.com/nomadsgalaxy/CYDMacPlus/releases/latest/download/manifest.json"
+    "https://github.com/nomadsgalaxy/CYDMacPlus/releases/download/update-channel/manifest.json"
+// (Not releases/latest: GitHub's "latest" skips pre-releases. Every tagged
+// release copies its manifest to the update-channel release; see release.yml.)
 #endif
 // The bootloader generation this firmware was released with. A release that
 // needs a newer bootloader can't be installed over the air.

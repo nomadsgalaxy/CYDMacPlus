@@ -68,6 +68,17 @@ jobs:
             --notes "${notes:-Tiny Mac ${GITHUB_REF_NAME#v}}" \
             dist/tinymac-*.bin dist/tinymac-*.sig dist/manifest.json dist/SHA256SUMS dist/tinymac-web-flasher.zip
 
+      - name: Point the update channel at this release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Boards read manifest.json from the update-channel release, because
+        # releases/latest skips pre-releases. Its image URLs point at this tag.
+        run: |
+          gh release view update-channel >/dev/null 2>&1 || gh release create update-channel --prerelease \
+            --title "Update channel" --notes "The manifest boards check for updates. Not a release; don't download from here."
+          gh release upload update-channel dist/manifest.json --clobber
+
       - name: Keep the dry-run files
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         uses: actions/upload-artifact@v4
