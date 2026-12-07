@@ -13,6 +13,7 @@ struct NowPlaying {
     uint16_t pos, dur;   // seconds; pos as of pos_ms
     uint32_t pos_ms;     // millis() when pos was received
     uint8_t title[64], artist[64], album[64];
+    char art_id[40];  // the host's id for this track's art
 };
 
 struct Weather {
@@ -22,6 +23,19 @@ struct Weather {
     uint8_t code;  // WMO weather code
     uint8_t place[48];
 };
+
+// Album art as a 1-bit Mac BitMap (set bit = black), sized for the screen.
+#define ART_SIZE (DISP_WIDTH >= 512 ? 128 : 80)
+#define ART_ROWBYTES (ART_SIZE / 8)
+struct ArtBits {
+    uint8_t seq;  // bumps when the picture changes
+    bool valid;
+    char id[40];
+    uint8_t bits[ART_ROWBYTES * ART_SIZE];
+};
+extern ArtBits g_art;
+bool art_load(const char *id, const char *b64, size_t b64_len);
+void art_set_dither(bool floyd);
 
 extern NowPlaying g_now;
 extern Weather g_weather;
@@ -34,7 +48,7 @@ void bridge_send_line(const char *json);
 
 // Debug hooks the bridge calls (implemented in main.cpp).
 void classic_fbdump();
-void classic_set_view(const char *mode);
+void classic_set_view(const char *mode, float gamma, float contrast);  // <= 0: keep
 void classic_inject_touch(int x, int y, bool down);
 void classic_print_stats();
 void classic_touch_raw(bool on);

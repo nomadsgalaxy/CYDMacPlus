@@ -14,10 +14,14 @@ or pass paths:
           Use --disk none to boot the ROM alone (the Mac asks for a disk).
   --add   a MacBinary app to copy onto (a copy of) the disk, e.g.
           guest/build/NowPlaying/NowPlaying.bin (needs Docker: it uses the
-          hfsutils in the Retro68 image). Repeatable.
+          hfsutils in the Retro68 image). APP.bin=":System Folder:" puts it in
+          that folder; a --startup app has to be in the System Folder. Repeatable.
   --remove  an HFS path to delete from the copy, e.g. ":System Folder:MiniFinder"
           (the archive.org System Tools 3.2 disk starts MiniFinder instead of
           the Finder; deleting it makes the Mac boot to the Finder). Repeatable.
+  --startup the application the Mac launches at boot instead of the Finder,
+          e.g. NowPlaying. Rewrites the disk's Set Startup record (which says
+          MiniFinder on the System Tools 3.2 disk); Quit still goes to the Finder.
 
 The ROM is patched on this computer with umac's own rom.c (screen size, RAM
 size, the paravirtual floppy driver), so the board runs it straight from flash.
@@ -27,6 +31,7 @@ small header the firmware checks (magic, size, CRC-32) before it boots.
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -103,12 +108,33 @@ def edit_disk(disk, apps, removes, workdir):
     for path in removes:
         cmds.append("hdel '%s'" % path.replace("'", ""))
     for i, app in enumerate(apps):
+        app, _, dest = app.partition("=")  # APP.bin=:Folder: puts it in that folder
         shutil.copy(app, os.path.join(workdir, f"app{i}.bin"))
-        cmds.append(f"hcopy -m /w/app{i}.bin :")
+        cmds.append("hcopy -m /w/app%d.bin '%s'" % (i, (dest or ":").replace("'", "")))
     cmds += ["hls -l", "humount"]
     subprocess.run(["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{workdir}:/w",
                     "-e", "HOME=/w", "ghcr.io/autc04/retro68", "sh", "-c", "; ".join(cmds)], check=True)
     return open(img, "rb").read()
+
+
+def set_startup(disk, name):
+    """Point the Finder's "Set Startup" at another application.
+
+    On the System Tools 3.2 disk, Set Startup lives as a small patch in the
+    System file that launches a named app instead of the Finder at boot; the
+    name is a length byte plus a 31-byte field padded with spaces, here
+    "MiniFinder". The boot blocks' names don't do this on System 3.2 (tried).
+    """
+    new = name.encode("mac_roman")
+    if not 0 < len(new) <= 31:
+        sys.exit("--startup: the name must be 1 to 31 characters")
+    old = re.compile(rb"\x0aMiniFinder {21}")
+    hits = len(old.findall(disk))
+    if not hits:
+        sys.exit("--startup: no Set Startup record for MiniFinder on this disk")
+    disk = old.sub(bytes([len(new)]) + new.ljust(31, b" "), disk)
+    print(f"startup application: {name} ({hits} Set Startup records changed)")
+    return disk
 
 
 def self_test():
@@ -125,6 +151,7 @@ def main():
     ap.add_argument("--rom", default=os.path.join(ROOT, "vendor", "MacPlus.rom"))
     ap.add_argument("--disk", default=os.path.join(ROOT, "vendor", "System.dsk"))
     ap.add_argument("--add", action="append", default=[], metavar="APP.bin")
+    ap.add_argument("--startup", metavar="APP", help="app the Mac starts instead of the Finder (boot blocks)")
     ap.add_argument("--remove", action="append", default=[], metavar="HFS_PATH")
     ap.add_argument("--flash", metavar="PORT", help="write both partitions with esptool")
     ap.add_argument("--baud", default="460800")
@@ -138,6 +165,8 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         patched = patch_rom(a.rom, w, h, mem, tmp)
+    if a.startup and disk is not None:
+        disk = set_startup(disk, a.startup)
     if (a.add or a.remove) and disk is not None:
         with tempfile.TemporaryDirectory() as tmp:
             disk = edit_disk(disk, a.add, a.remove, tmp)

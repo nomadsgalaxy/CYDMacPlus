@@ -230,31 +230,99 @@ void classic_set_touch_mode(int mode, int offset)
 }
 
 // ---------------------------------------------------------------- view
+//
+// The 512x342 Mac doesn't fit a 320x240 panel 1:1. VIEW_FILL (the default)
+// scales it to the whole panel, 0.625 across and 0.702 down: text gets 12%
+// more rows than with VIEW_FIT, which keeps the 0.625 aspect (320x214, with
+// a black band top and bottom) but reads worse. Both are anti-aliased:
+// each panel pixel is the exact area-weighted share of black under it, turned
+// into a grey through a lookup table (gamma and contrast are settings), so
+// thin lines and 1-px text become grey instead of vanishing. VIEW_NEAREST is
+// the same 0.625 shrink without filtering, for comparison; VIEW_PAN shows a
+// 320x240 window onto the Mac 1:1.
 
-enum View { VIEW_NATIVE, VIEW_PAN, VIEW_FIT };
-static volatile View view = (DISP_WIDTH == LCD_W && DISP_HEIGHT == LCD_H) ? VIEW_NATIVE : VIEW_PAN;
+enum View { VIEW_NATIVE, VIEW_PAN, VIEW_FIT, VIEW_FILL, VIEW_NEAREST };
+static const char *VIEW_NAMES[] = {"native", "pan", "fit", "fill", "nearest"};
+static volatile View view = (DISP_WIDTH == LCD_W && DISP_HEIGHT == LCD_H) ? VIEW_NATIVE : VIEW_FILL;
 static volatile int view_x = 0, view_y = 0;  // pan origin, guest pixels
 static volatile bool full_redraw = true;
-static const int FIT_H = DISP_HEIGHT * LCD_W / DISP_WIDTH, FIT_TOP = (LCD_H - FIT_H) / 2;
+static const int FIT_H = (DISP_HEIGHT * LCD_W + DISP_WIDTH / 2) / DISP_WIDTH, FIT_TOP = (LCD_H - FIT_H) / 2;
+
+static int view_top() { return view == VIEW_FILL ? 0 : FIT_TOP; }
+static int view_h() { return view == VIEW_FILL ? LCD_H : FIT_H; }
 
 static void screen_to_guest(int sx, int sy, int *gx, int *gy)
 {
     switch (view) {
     case VIEW_NATIVE: *gx = sx, *gy = sy; break;
     case VIEW_PAN: *gx = view_x + sx, *gy = view_y + sy; break;
-    case VIEW_FIT:
-        *gx = sx * DISP_WIDTH / LCD_W;
-        *gy = (sy - FIT_TOP) * DISP_HEIGHT / FIT_H;
+    default:  // the centre of the panel pixel, through the same scale as the picture
+        *gx = (2 * sx + 1) * DISP_WIDTH / (2 * LCD_W);
+        *gy = constrain((2 * (sy - view_top()) + 1) * DISP_HEIGHT / (2 * view_h()), 0, DISP_HEIGHT - 1);
         break;
     }
 }
 
-void classic_set_view(const char *mode)
+// Box-filter taps: an output pixel covers 1.6 source columns (and 1.6 or 1.43
+// rows), so at most 3 source pixels per axis, weights summing to 256.
+struct Taps {
+    int16_t first;
+    uint8_t n;
+    uint16_t w[3];
+};
+static Taps col_taps[LCD_W], row_taps[LCD_H];
+static uint16_t aa_lut[257];  // black coverage (0..256) -> RGB565
+static float aa_gamma = 1.5f, aa_contrast = 1.0f;  // gamma 1.5: thin text stays dark (compared 0.45, 1, 1.6, contrast 1.3)
+
+static void make_taps(Taps *t, int out, int in)
+{
+    const float step = float(in) / out;
+    for (int o = 0; o < out; o++) {
+        float a = o * step, b = (o + 1) * step;
+        int k0 = (int)a, sum = 0;
+        t[o].first = k0;
+        t[o].n = 0;
+        for (int k = k0; k < b - 1e-4f && t[o].n < 3 && k < in; k++) {
+            float ov = fminf(b, k + 1) - fmaxf(a, k);
+            int w = lroundf(ov / step * 256);
+            t[o].w[t[o].n++] = w;
+            sum += w;
+        }
+        t[o].w[t[o].n - 1] += 256 - sum;  // exact total
+    }
+}
+
+// grey = 255 * (1 - coverage)^gamma, then a contrast stretch around mid-grey.
+// gamma 1 is a plain average; above 1 darkens part-covered pixels so thin
+// strokes stay readable; 1/2.2 would be a gamma-correct (lighter) average.
+static void make_lut()
+{
+    for (int c = 0; c <= 256; c++) {
+        float v = 255.0f * powf(1.0f - c / 256.0f, aa_gamma);
+        v = constrain(128.0f + (v - 128.0f) * aa_contrast, 0.0f, 255.0f);
+        uint8_t g = (uint8_t)lroundf(v);
+        aa_lut[c] = ((g & 0xF8) << 8) | ((g & 0xFC) << 3) | (g >> 3);
+    }
+}
+
+static void setup_view()
+{
+    if (DISP_WIDTH == LCD_W) return;
+    make_taps(col_taps, LCD_W, DISP_WIDTH);
+    make_taps(row_taps, view_h(), DISP_HEIGHT);
+    make_lut();
+    full_redraw = true;
+}
+
+void classic_set_view(const char *mode, float gamma, float contrast)
 {
     if (DISP_WIDTH == LCD_W) return;  // the 320x240 build only has 1:1
-    if (!strcmp(mode, "fit")) view = VIEW_FIT;
-    else if (!strcmp(mode, "pan")) view = VIEW_PAN;
-    full_redraw = true;
+    for (int i = 1; i < 5; i++)
+        if (!strcmp(mode, VIEW_NAMES[i])) view = (View)i;
+    if (gamma > 0) aa_gamma = gamma;
+    if (contrast > 0) aa_contrast = contrast;
+    setup_view();
+    Serial.printf("[view] %s, gamma %.2f, contrast %.2f\n", VIEW_NAMES[view], aa_gamma, aa_contrast);
 }
 
 // ---------------------------------------------------------------- touch gestures
@@ -265,9 +333,11 @@ void classic_set_view(const char *mode)
 // dropped and positions are used two readings late, which means the lift
 // readings never move the pointer.
 //
-// Direct mode: the pointer goes under the finger (optionally a few px above)
-// and the button goes down. It only follows the finger once it has moved
-// more than DRAG_PX, so a tap never turns into a tiny drag. A second tap
+// Direct mode: a finger keeps settling for about 100 ms after it lands
+// (Anthony's taps drifted 9-12 px in that time), so the button waits until
+// SETTLE_MS have passed, and the click goes to the median of the readings
+// taken while settling. The pointer only follows the finger once it has
+// moved more than DRAG_PX from there, so a tap never turns into a tiny drag. A second tap
 // within the Mac's double-click time and 16 px of the first lands exactly on
 // the first, so the Mac sees a real double-click.
 //
@@ -275,7 +345,8 @@ void classic_set_view(const char *mode)
 // tap clicks where the pointer is, and tap-then-touch-again holds the button
 // down for dragging (a double-tap is a double-click).
 
-static const int DRAG_PX = 5;
+static const int DRAG_PX = 8;
+static const uint32_t SETTLE_MS = 100;
 static const uint32_t TAP_MS = 250;
 
 static volatile bool inject_active = false;
@@ -311,15 +382,42 @@ static void pan_follow(int gx, int gy)
     if (nx != view_x || ny != view_y) view_x = nx, view_y = ny, full_redraw = true;
 }
 
-static struct {
-    int sx, sy, start_x, start_y, prev_x, prev_y;
-    float acc_x, acc_y;
-    bool moved, tapdrag;
-    uint32_t down_ms;
-} c;
 static int last_click_gx = -999, last_click_gy = -999;
 static uint32_t last_up_ms = 0;
 
+static struct {
+    int start_x, start_y, prev_x, prev_y;
+    float acc_x, acc_y;
+    bool moved, tapdrag, settled;
+    uint32_t down_ms;
+    int n, xs[16], ys[16];  // readings while settling
+} c;
+
+static int median(int *v, int n)
+{
+    std::sort(v, v + n);
+    return v[n / 2];
+}
+
+// Direct mode: the touch has settled; place the pointer and press.
+static void direct_press()
+{
+    c.settled = true;
+    int sx = median(c.xs, c.n), sy = median(c.ys, c.n);
+    c.start_x = c.prev_x = sx;
+    c.start_y = c.prev_y = sy;
+    int gx, gy;
+    screen_to_guest(sx, sy - touch_offset, &gx, &gy);
+    bool snapped = false;
+    if (millis() - last_up_ms < double_click_ms() && abs(gx - last_click_gx) <= 16 && abs(gy - last_click_gy) <= 16) {
+        gx = last_click_gx, gy = last_click_gy;
+        snapped = true;
+    }
+    post_mouse(gx, gy, -1);
+    post_mouse(-1, -1, 1);
+    Serial.printf("[touch] press at %d,%d (%d readings) -> guest %d,%d%s\n", sx, sy, c.n, gx, gy,
+                  snapped ? " (double-click)" : "");
+}
 static void contact_begin(int sx, int sy)
 {
     c.start_x = c.prev_x = sx;
@@ -328,16 +426,9 @@ static void contact_begin(int sx, int sy)
     c.acc_x = c.acc_y = 0;
     c.down_ms = millis();
     if (touch_mode == TOUCH_DIRECT) {
-        int gx, gy;
-        screen_to_guest(sx, sy - touch_offset, &gx, &gy);
-        bool snapped = false;
-        if (millis() - last_up_ms < double_click_ms() && abs(gx - last_click_gx) <= 16 && abs(gy - last_click_gy) <= 16) {
-            gx = last_click_gx, gy = last_click_gy;
-            snapped = true;
-        }
-        post_mouse(gx, gy, -1);
-        post_mouse(-1, -1, 1);
-        Serial.printf("[touch] down at %d,%d -> guest %d,%d%s\n", sx, sy, gx, gy, snapped ? " (double-click)" : "");
+        c.settled = false;
+        c.n = 1;
+        c.xs[0] = sx, c.ys[0] = sy;
     } else {
         c.tapdrag = millis() - last_up_ms < 300;
         if (c.tapdrag) post_mouse(-1, -1, 1);
@@ -346,6 +437,11 @@ static void contact_begin(int sx, int sy)
 
 static void contact_move(int sx, int sy)
 {
+    if (touch_mode == TOUCH_DIRECT && !c.settled) {
+        if (c.n < 16) c.xs[c.n] = sx, c.ys[c.n] = sy, c.n++;
+        if (millis() - c.down_ms >= SETTLE_MS) direct_press();
+        return;
+    }
     if (!c.moved && (abs(sx - c.start_x) > DRAG_PX || abs(sy - c.start_y) > DRAG_PX)) c.moved = true;
     if (touch_mode == TOUCH_DIRECT) {
         if (!c.moved) return;
@@ -379,6 +475,7 @@ static void contact_end()
 {
     uint32_t held = millis() - c.down_ms;
     if (touch_mode == TOUCH_DIRECT) {
+        if (!c.settled) direct_press();  // a tap shorter than the settling time
         post_mouse(-1, -1, 0);
         if (!c.moved) last_click_gx = cursor_x, last_click_gy = cursor_y, last_up_ms = millis();
         else last_up_ms = 0;
@@ -431,6 +528,7 @@ static void touch_task_step()
     } else if (below >= 2) {
         contact = false;
         contact_end();
+        if (inject_active && !inject_down) inject_active = false;  // back to the real panel
     }
 }
 
@@ -440,7 +538,6 @@ static uint16_t line_buf[LCD_W * 8];
 static uint32_t row_hash[DISP_HEIGHT];
 static bool row_dirty[DISP_HEIGHT];
 static volatile uint32_t frames_drawn = 0, rows_drawn = 0;
-static uint16_t gray[5];
 
 static inline int px(int x, int y) { return (fb[y * FB_ROW + (x >> 3)] >> (7 - (x & 7))) & 1; }
 
@@ -465,22 +562,40 @@ static bool render_row(int ly, uint16_t *out, bool all)
         for (int x = 0; x < LCD_W; x++) out[x] = px(ox + x, sy) ? TFT_BLACK : TFT_WHITE;
         return true;
     }
-    case VIEW_FIT: {
-        int oy = ly - FIT_TOP;
-        if (oy < 0 || oy >= FIT_H) {
+    case VIEW_FIT:
+    case VIEW_FILL:
+    case VIEW_NEAREST: {
+        int oy = ly - view_top();
+        if (oy < 0 || oy >= view_h()) {
             if (!all) return false;
             for (int x = 0; x < LCD_W; x++) out[x] = TFT_BLACK;
             return true;
         }
-        // 2x2 samples per output pixel, 5 grey levels.
-        int sa = (oy * DISP_HEIGHT + DISP_HEIGHT / 4) / FIT_H;
-        int sb = (oy * DISP_HEIGHT + DISP_HEIGHT * 3 / 4) / FIT_H;
-        if (sb >= DISP_HEIGHT) sb = DISP_HEIGHT - 1;
-        if (!all && !row_dirty[sa] && !row_dirty[sb]) return false;
-        for (int x = 0; x < LCD_W; x++) {
-            int xa = (x * DISP_WIDTH + DISP_WIDTH / 4) / LCD_W, xb = (x * DISP_WIDTH + DISP_WIDTH * 3 / 4) / LCD_W;
-            out[x] = gray[px(xa, sa) + px(xb, sa) + px(xa, sb) + px(xb, sb)];
+        const Taps &rt = row_taps[oy];
+        bool dirty = all;
+        for (int k = 0; k < rt.n; k++) dirty |= row_dirty[rt.first + k];
+        if (!dirty) return false;
+        if (view == VIEW_NEAREST) {
+            int sy = (2 * oy + 1) * DISP_HEIGHT / (2 * view_h());
+            for (int x = 0; x < LCD_W; x++) out[x] = px((2 * x + 1) * DISP_WIDTH / (2 * LCD_W), sy) ? TFT_BLACK : TFT_WHITE;
+            return true;
         }
+        static uint16_t cov[LCD_W];
+        memset(cov, 0, sizeof(cov));
+        for (int k = 0; k < rt.n; k++) {
+            const uint8_t *row = fb + (rt.first + k) * FB_ROW;
+            uint32_t wy = rt.w[k];
+            for (int x = 0; x < LCD_W; x++) {
+                const Taps &ct = col_taps[x];
+                uint32_t h = 0;
+                for (int j = 0; j < ct.n; j++) {
+                    int sx = ct.first + j;
+                    if ((row[sx >> 3] >> (7 - (sx & 7))) & 1) h += ct.w[j];
+                }
+                cov[x] += (h * wy + 128) >> 8;
+            }
+        }
+        for (int x = 0; x < LCD_W; x++) out[x] = aa_lut[cov[x] > 256 ? 256 : cov[x]];
         return true;
     }
     }
@@ -539,8 +654,9 @@ static void do_fbdump()
 {
     emu_paused = true;
     delay(20);
-    Serial.printf("FBDUMP %d %d view=%d vx=%d vy=%d cursor=%d,%d t=%u\n", DISP_WIDTH, DISP_HEIGHT, (int)view,
-                  view_x, view_y, cursor_x, cursor_y, (unsigned)(millis() - boot_ms));
+    Serial.printf("FBDUMP %d %d view=%s vx=%d vy=%d cursor=%d,%d gamma=%.3f contrast=%.3f t=%u\n", DISP_WIDTH,
+                  DISP_HEIGHT, VIEW_NAMES[view], view_x, view_y, cursor_x, cursor_y, aa_gamma, aa_contrast,
+                  (unsigned)(millis() - boot_ms));
     dump_base64(fb, FB_SIZE);
     Serial.println("FBEND");
     emu_paused = false;
@@ -659,7 +775,6 @@ void setup()
     tft.fillScreen(TFT_BLACK);
     pinMode(PIN_BL, OUTPUT);
     digitalWrite(PIN_BL, HIGH);
-    for (int i = 0; i < 5; i++) gray[i] = tft.color565(255 - i * 255 / 4, 255 - i * 255 / 4, 255 - i * 255 / 4);
 
     touch_begin();
     prefs.begin("tmclassic", false);
@@ -688,6 +803,7 @@ void setup()
     const uint8_t *disk = load_disk(&disk_size);
     if (asset_error) halt(asset_error);
 
+    setup_view();
     mouse_q = xQueueCreate(64, sizeof(MouseEv));
     // The core-0 task exists before guest RAM is carved out, so its stack is
     // already accounted for.

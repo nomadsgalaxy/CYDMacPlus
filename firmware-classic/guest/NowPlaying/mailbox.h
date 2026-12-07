@@ -13,10 +13,14 @@
 enum {
     MB_PING = 0x00,        /* -> echo of request byte 0 */
     MB_INFO = 0x01,        /* -> 'T' 'M' version host_seen */
-    MB_GET_NOW = 0x50,     /* -> seq playing pos.w dur.w title artist album (Pascal, MacRoman) */
+    MB_GET_NOW = 0x50,     /* -> seq playing pos.w dur.w title artist album (Pascal, MacRoman) art_seq */
     MB_GET_WEATHER = 0x51, /* -> seq valid day code temp.w hi.w lo.w place */
     MB_GET_TIME = 0x52,    /* -> ok secs_since_1904.l (local time) */
-    MB_HOST_CMD = 0x58     /* <- 1 play/pause, 2 next, 3 previous */
+    MB_GET_ART = 0x53,     /* <- chunk; -> seq size rowbytes chunks, then up to 240 bytes of a 1-bit BitMap */
+    MB_HOST_CMD = 0x58,    /* <- 1 play/pause, 2 next, 3 previous */
+    MB_TOUCH_CALIBRATE = 0x60, /* runs the 5-point touch calibration on the panel */
+    MB_TOUCH_SET = 0x61,   /* <- mode (0 direct, 1 trackpad), pointer offset px */
+    MB_TOUCH_GET = 0x62    /* -> mode, pointer offset px */
 };
 enum { MB_CMD_PLAYPAUSE = 1, MB_CMD_NEXT = 2, MB_CMD_PREV = 3 };
 

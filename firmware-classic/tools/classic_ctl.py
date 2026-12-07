@@ -9,7 +9,7 @@
 
 Script lines (blank and # lines are skipped):
   tap X Y | doubletap X Y | drag X1 Y1 X2 Y2 | wait SECONDS | shot FILE.png | stats
-  reset (pulse EN, wait for boot) | feed (send time/weather/now once) | send {json}
+  reset (pulse EN, wait for boot) | feed (time, weather, a track with art) | playing on|off | send {json}
 
 Opening the serial port resets the board, so every run starts from a fresh boot.
 Touch is injected at the touch layer, after calibration: the same gesture code
@@ -21,11 +21,15 @@ to --log if given, so a run leaves a complete serial log.
 import argparse
 import base64
 import json
+import os
 import sys
 import time
 
 import serial
 from PIL import Image
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+from fake_mac import ART, ART_ID  # noqa: E402  the repo's fake Mac: an original 120x120 sunset cover
 
 LCD_W, LCD_H = 320, 240
 
@@ -136,41 +140,84 @@ class Board:
         self.send({"type": "hello"})
         self.send({"type": "time", "epoch": now, "offset": -time.timezone if not time.daylight else -time.altzone})
         self.send({"type": "weather", "place": "Philadelphia", "temp": 54, "hi": 61, "lo": 44, "code": 2, "day": True})
+        self.now(True)
+        self.send({"type": "art", "id": ART_ID, "jpeg": base64.b64encode(ART).decode()})
+
+    def now(self, playing, art=True):
         self.send({"type": "now", "title": "Café del Mar – Energy 52", "artist": "Energy 52",
-                   "album": "Café del Mar Volumen Cuatro", "pos": 83, "dur": 245, "playing": True, "art": ""})
+                   "album": "Café del Mar Volumen Cuatro", "pos": 83, "dur": 245, "playing": playing,
+                   "art": ART_ID if art else ""})
 
 
-def render(w, h, data, view, vx=0, vy=0):
+def taps(out, n_in):
+    """Box-filter taps, as make_taps() in main.cpp."""
+    step, res = n_in / out, []
+    for o in range(out):
+        a, b = o * step, (o + 1) * step
+        k, ws = int(a), []
+        while k < b - 1e-4 and len(ws) < 3 and k < n_in:
+            ws.append(round((min(b, k + 1) - max(a, k)) / step * 256))
+            k += 1
+        ws[-1] += 256 - sum(ws)
+        res.append((int(a), ws))
+    return res
+
+
+def render(w, h, data, view, vx=0, vy=0, gamma=1.0, contrast=1.0):
     """The guest framebuffer as the panel shows it (mirrors render_row in main.cpp)."""
     src = Image.frombytes("1", (w, h), bytes(b ^ 0xFF for b in data))  # Mac 1 = black
     if view == "native" or (w, h) == (LCD_W, LCD_H):
         return src.convert("RGB")
     if view == "pan":
         return src.crop((vx, vy, vx + LCD_W, vy + LCD_H)).convert("RGB")
-    fit_h = h * LCD_W // w
-    top = (LCD_H - fit_h) // 2
+    out_h = LCD_H if view == "fill" else (h * LCD_W + w // 2) // w
+    top = 0 if view == "fill" else (LCD_H - out_h) // 2
     out = Image.new("RGB", (LCD_W, LCD_H))
     px = src.load()
-    for oy in range(fit_h):
-        sa, sb = (oy * h + h // 4) // fit_h, min(h - 1, (oy * h + h * 3 // 4) // fit_h)
-        for x in range(LCD_W):
-            xa, xb = (x * w + w // 4) // LCD_W, (x * w + w * 3 // 4) // LCD_W
-            k = sum(1 for (a, b) in ((xa, sa), (xb, sa), (xa, sb), (xb, sb)) if px[a, b] == 0)
-            g = 255 - k * 255 // 4
+    if view == "nearest":
+        for oy in range(out_h):
+            sy = (2 * oy + 1) * h // (2 * out_h)
+            for x in range(LCD_W):
+                g = 255 if px[(2 * x + 1) * w // (2 * LCD_W), sy] else 0
+                out.putpixel((x, top + oy), (g, g, g))
+        return out
+    lut = []
+    for c in range(257):
+        v = 255 * (1 - c / 256) ** gamma
+        v = min(255, max(0, 128 + (v - 128) * contrast))
+        lut.append(round(v) & 0xF8)  # the panel is RGB565, 5 bits for red and blue
+    cols, rows = taps(LCD_W, w), taps(out_h, h)
+    for oy, (r0, rws) in enumerate(rows):
+        for x, (c0, cws) in enumerate(cols):
+            cov = 0
+            for k, wy in enumerate(rws):
+                hsum = sum(wx for j, wx in enumerate(cws) if px[c0 + j, r0 + k] == 0)
+                cov += (hsum * wy + 128) >> 8
+            g = lut[min(cov, 256)]
             out.putpixel((x, top + oy), (g, g, g))
     return out
 
 
 def shot(board, path, view=None, scale=2):
     w, h, data, meta = board.fbdump()
-    views = {"0": "native", "1": "pan", "2": "fit"}
-    v = view or views.get(meta.get("view", "0"), "native")
-    img = render(w, h, data, v, int(meta.get("vx", 0)), int(meta.get("vy", 0)))
+    v = view or meta.get("view", "native")
+    img = render(w, h, data, v, int(meta.get("vx", 0)), int(meta.get("vy", 0)),
+                 float(meta.get("gamma", 1)), float(meta.get("contrast", 1)))
     img.resize((img.width * scale, img.height * scale), Image.NEAREST).save(path)
     if (w, h) != (LCD_W, LCD_H):  # also keep the whole guest screen
         full = render(w, h, data, "native")
         full.resize((w * scale, h * scale), Image.NEAREST).save(path.replace(".png", "-full.png"))
     board._emit(f"[ctl] saved {path} ({v}, guest {w}x{h}, cursor {meta.get('cursor')})")
+
+
+def shot_all(board, prefix, scale=2):
+    """One dump, rendered in every view, so comparisons show the same frame."""
+    w, h, data, meta = board.fbdump()
+    g, c = float(meta.get("gamma", 1)), float(meta.get("contrast", 1))
+    for v in ("fit", "fill", "nearest", "native"):
+        img = render(w, h, data, v, gamma=g, contrast=c)
+        img.resize((img.width * scale, img.height * scale), Image.NEAREST).save(f"{prefix}-{v}.png")
+    board._emit(f"[ctl] saved {prefix}-{{fit,fill,nearest,native}}.png (gamma {g}, contrast {c})")
 
 
 def run_script(board, path):
@@ -191,11 +238,16 @@ def run_script(board, path):
             board.pump(float(args[0]))
         elif cmd == "shot":
             shot(board, args[0], args[1] if len(args) > 1 else None)
+        elif cmd == "shotall":
+            shot_all(board, args[0])
         elif cmd == "stats":
             board.send({"type": "_stats"})
             board.pump(0.5)
         elif cmd == "reset":
             board.reset()
+        elif cmd == "playing":
+            board.now(args[0] == "on")
+            board.pump(0.3)
         elif cmd == "feed":
             board.feed()
             board.pump(0.5)
@@ -212,7 +264,7 @@ def main():
     ap.add_argument("--log")
     ap.add_argument("cmd", choices=["shot", "tap", "script", "log", "feed"])
     ap.add_argument("args", nargs="*")
-    ap.add_argument("--view", choices=["native", "pan", "fit"])
+    ap.add_argument("--view", choices=["native", "pan", "fit", "fill", "nearest"])
     a = ap.parse_args()
     b = Board(a.port, a.log)
     if a.cmd == "shot":

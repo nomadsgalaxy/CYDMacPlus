@@ -11,11 +11,14 @@
 
 #define GENEVA 3 /* font family number */
 
-enum { APPLE_MENU = 128, FILE_MENU = 129 };
+enum { APPLE_MENU = 128, FILE_MENU = 129, TOUCH_MENU = 130 };
+enum { TOUCH_CALIBRATE = 1, TOUCH_TRACKPAD = 3, TOUCH_OFFSET = 4 };
+#define POINTER_OFFSET 14 /* px above the finger */
 
 static WindowPtr win;
 static ControlHandle btn_prev, btn_play, btn_next;
 static Boolean quit;
+static void update_touch_menu(void);
 
 static struct {
     unsigned char seq, playing;
@@ -28,6 +31,7 @@ static struct {
     Str63 place;
 } wx;
 static Boolean host_up, have_now, have_wx;
+static unsigned char want_art_seq; /* from GET_NOW: 0 = no art for this track */
 static unsigned long last_secs;
 
 /* ---------------------------------------------------------------- mailbox */
@@ -54,6 +58,7 @@ static Boolean poll_now(void)
     read_pstr(now.title, 63, &off);
     read_pstr(now.artist, 63, &off);
     read_pstr(now.album, 63, &off);
+    want_art_seq = mb_byte(off);
     if (!have_now) {
         have_now = true;
         return true;
@@ -88,11 +93,51 @@ static void sync_clock(void)
     if (mb_call(MB_GET_TIME, 0, 0) != 0 || !mb_byte(0)) return;
     secs = ((unsigned long)mb_word(1) << 16) | mb_word(3);
     SetDateTime(secs);
+    /* umac has no real clock chip, so also set Time (low memory 0x20C), which
+     * the 1 Hz interrupt counts up from. */
+    *(unsigned long *)0x20C = secs;
 }
 
 static void send_cmd(unsigned char c) { mb_call(MB_HOST_CMD, 1, &c); }
 
-/* ---------------------------------------------------------------- drawing */
+/* ---------------------------------------------------------------- layout */
+
+/* Two layouts: one for the stock 512x342 Mac (which Tiny Mac shows shrunk to
+ * 0.625, so it uses bigger fonts) and one for the native 320x240 build. */
+typedef struct {
+    short w, h, art, tx, title_y, artist_y, album_y;
+    short s_title, s_artist, s_album, s_small, s_place, s_cond;
+    short bar_top, bar_bot, times_y, btn_top, btn_bot, btn_w, line_y, place_y, cond_y, clock_y;
+} Layout;
+
+static const Layout BIG = {500, 298, 128, 156, 34, 58, 80, 18, 14, 12, 12, 18, 14,
+                           100, 112, 132, 150, 178, 104, 194, 224, 250, 284};
+static const Layout SMALL = {314, 198, 80, 98, 22, 40, 56, 12, 10, 9, 9, 12, 10,
+                             66, 74, 86, 98, 118, 70, 128, 148, 166, 188};
+static const Layout *L;
+#define M 10 /* margin */
+
+static void font(short size)
+{
+    /* Chicago (the system font) only comes in 12; everything else is Geneva. */
+    if (size == 12 && L == &SMALL) TextFont(systemFont);
+    else TextFont(GENEVA);
+    TextSize(size);
+}
+
+/* ---------------------------------------------------------------- drawing
+ *
+ * Only what changed gets drawn: the play/pause title only when the state
+ * flips (setting a control's title makes it erase and redraw itself, which
+ * was the flashing), the progress bar only by the slice that moved, the
+ * times once a second, the clock once a minute. */
+
+static unsigned char art_bits[128 / 8 * 128]; /* matches the firmware's ART_SIZE */
+static short art_size, art_rowbytes;
+static unsigned char shown_art_seq = 0xFF;
+static short bar_fill = -1;
+static unsigned short shown_pos = 0xFFFF;
+static short shown_playing = -1;
 
 static void draw_fit(const unsigned char *s, short x, short y, short w)
 {
@@ -140,34 +185,108 @@ static void draw_temp(short t)
     DrawChar(0xA1); /* degree sign */
 }
 
-#define W 296
-static const Rect progress_r = {66, 10, 74, W - 10};
+static void art_rect(Rect *r) { SetRect(r, M, M, M + L->art, M + L->art); }
 
-static void draw_progress(void)
+/* A drawn music note for when there's no art. */
+static void draw_placeholder(void)
 {
-    Rect r = progress_r, fill;
-    Str15 a, b;
+    Rect r, h;
+    short u = L->art / 16;
+    art_rect(&r);
+    EraseRect(&r);
     FrameRect(&r);
-    InsetRect(&r, 1, 1);
-    fill = r;
-    if (now.dur) fill.right = r.left + (long)(r.right - r.left) * (now.pos > now.dur ? now.dur : now.pos) / now.dur;
-    else fill.right = r.left;
-    FillRect(&fill, &qd.black);
-    r.left = fill.right;
-    EraseRect(&r);
+    SetRect(&h, r.left + 4 * u, r.top + 10 * u, r.left + 7 * u, r.top + 12 * u);
+    PaintOval(&h);
+    OffsetRect(&h, 5 * u, -u);
+    PaintOval(&h);
+    SetRect(&h, r.left + 7 * u - 1, r.top + 4 * u, r.left + 7 * u + 1, r.top + 11 * u);
+    PaintRect(&h);
+    SetRect(&h, r.left + 12 * u - 1, r.top + 3 * u, r.left + 12 * u + 1, r.top + 10 * u);
+    PaintRect(&h);
+    SetRect(&h, r.left + 7 * u - 1, r.top + 3 * u, r.left + 12 * u + 1, r.top + 5 * u);
+    PaintRect(&h);
+}
 
-    SetRect(&r, 0, 76, W, 90);
+static void fetch_art(void)
+{
+    short chunk, n = 1, i, got = 0;
+    for (chunk = 0; chunk < n; chunk++) {
+        unsigned char c = chunk;
+        short len;
+        if (mb_call(MB_GET_ART, 1, &c) != 0) return;
+        art_size = mb_byte(1);
+        art_rowbytes = mb_byte(2);
+        n = mb_byte(3);
+        len = MB_BASE[1] - 4;
+        if ((long)art_rowbytes * art_size > (long)sizeof(art_bits)) return;
+        for (i = 0; i < len; i++) art_bits[got++] = mb_byte(4 + i);
+    }
+}
+
+static void draw_art(void)
+{
+    Rect r;
+    BitMap bm;
+    shown_art_seq = want_art_seq;
+    if (!want_art_seq) {
+        draw_placeholder();
+        return;
+    }
+    fetch_art();
+    if (art_size != L->art) { /* a firmware built for the other screen size */
+        draw_placeholder();
+        return;
+    }
+    bm.baseAddr = (Ptr)art_bits;
+    bm.rowBytes = art_rowbytes;
+    SetRect(&bm.bounds, 0, 0, art_size, art_size);
+    art_rect(&r);
+    CopyBits(&bm, &win->portBits, &bm.bounds, &r, srcCopy, 0);
+}
+
+static void draw_progress(Boolean all)
+{
+    Rect r;
+    short fill;
+    Str15 a, b;
+    SetRect(&r, L->tx, L->bar_top, L->w - M, L->bar_bot);
+    if (all) {
+        EraseRect(&r);
+        FrameRect(&r);
+        bar_fill = r.left + 1;
+    }
+    InsetRect(&r, 1, 1);
+    fill = r.left;
+    if (now.dur) fill += (long)(r.right - r.left) * (now.pos > now.dur ? now.dur : now.pos) / now.dur;
+    if (fill > bar_fill) { /* only the slice that moved */
+        SetRect(&r, bar_fill, r.top, fill, r.bottom);
+        PaintRect(&r);
+    } else if (fill < bar_fill) {
+        SetRect(&r, fill, r.top, bar_fill, r.bottom);
+        EraseRect(&r);
+    }
+    bar_fill = fill;
+
+    if (!all && now.pos == shown_pos) return;
+    shown_pos = now.pos;
+    font(L->s_small);
+    SetRect(&r, L->tx, L->bar_bot + 1, L->w - M, L->times_y + 4);
     EraseRect(&r);
-    TextFont(GENEVA);
-    TextSize(9);
     if (now.title[0]) {
         mmss(now.pos, a);
         mmss(now.dur, b);
-        MoveTo(10, 87);
+        MoveTo(L->tx, L->times_y);
         DrawString(a);
-        MoveTo(W - 10 - StringWidth(b), 87);
+        MoveTo(L->w - M - StringWidth(b), L->times_y);
         DrawString(b);
     }
+}
+
+static void draw_play_title(void)
+{
+    if (shown_playing == now.playing) return;
+    shown_playing = now.playing;
+    SetControlTitle(btn_play, now.playing ? "\pPause" : "\pPlay");
 }
 
 static void draw_clock(void)
@@ -177,56 +296,50 @@ static void draw_clock(void)
     unsigned long secs;
     GetDateTime(&secs);
     last_secs = secs;
-    SetRect(&r, 0, 176, W, 192);
+    font(L->s_cond);
+    SetRect(&r, 0, L->clock_y - L->s_cond, L->w, L->clock_y + 4);
     EraseRect(&r);
-    TextFont(GENEVA);
-    TextSize(9);
     IUDateString(secs, abbrevDate, t);
-    MoveTo(10, 188);
+    MoveTo(M, L->clock_y);
     DrawString(t);
     IUTimeString(secs, false, t);
-    MoveTo(W - 10 - StringWidth(t), 188);
+    MoveTo(L->w - M - StringWidth(t), L->clock_y);
     DrawString(t);
 }
 
-static void draw_all(void)
+static void draw_track(void)
 {
     Rect r;
-    SetPort(win);
-    SetRect(&r, 0, 0, W, 62);
+    short tw = L->w - L->tx - M;
+    SetRect(&r, L->tx, 0, L->w, L->bar_top - 1);
     EraseRect(&r);
-
-    TextFont(systemFont);
-    TextSize(12);
+    font(L->s_title);
     if (!host_up) {
-        draw_fit("\pWaiting for your Mac", 10, 20, W - 20);
-        TextFont(GENEVA);
-        TextSize(9);
-        draw_fit("\pOpen Tiny Mac on the Mac it's plugged into.", 10, 38, W - 20);
+        draw_fit("\pWaiting for your Mac", L->tx, L->title_y, tw);
+        font(L->s_album);
+        draw_fit("\pOpen Tiny Mac on the Mac", L->tx, L->artist_y, tw);
+        draw_fit("\pit's plugged into.", L->tx, L->album_y, tw);
     } else if (!now.title[0]) {
-        draw_fit("\pNothing playing", 10, 20, W - 20);
+        draw_fit("\pNothing playing", L->tx, L->title_y, tw);
     } else {
-        draw_fit(now.title, 10, 20, W - 20);
-        TextFont(GENEVA);
-        TextSize(10);
-        draw_fit(now.artist, 10, 37, W - 20);
-        TextSize(9);
-        draw_fit(now.album, 10, 52, W - 20);
+        draw_fit(now.title, L->tx, L->title_y, tw);
+        font(L->s_artist);
+        draw_fit(now.artist, L->tx, L->artist_y, tw);
+        font(L->s_album);
+        draw_fit(now.album, L->tx, L->album_y, tw);
     }
-    draw_progress();
-    SetControlTitle(btn_play, now.playing ? "\pPause" : "\pPlay");
+}
 
-    MoveTo(10, 128);
-    LineTo(W - 10, 128);
-    SetRect(&r, 0, 130, W, 174);
+static void draw_weather(void)
+{
+    Rect r;
+    SetRect(&r, 0, L->line_y + 1, L->w, L->cond_y + 6);
     EraseRect(&r);
     if (wx.valid) {
-        TextFont(systemFont);
-        TextSize(12);
-        draw_fit(wx.place, 10, 148, W - 20);
-        TextFont(GENEVA);
-        TextSize(10);
-        MoveTo(10, 166);
+        font(L->s_place);
+        draw_fit(wx.place, M, L->place_y, L->w - 2 * M);
+        font(L->s_cond);
+        MoveTo(M, L->cond_y);
         draw_temp(wx.temp);
         DrawString("\p  ");
         DrawString(wmo_text(wx.code));
@@ -235,14 +348,24 @@ static void draw_all(void)
         DrawString("\p  L ");
         draw_temp(wx.lo);
     } else {
-        TextFont(GENEVA);
-        TextSize(10);
-        MoveTo(10, 150);
+        font(L->s_cond);
+        MoveTo(M, L->place_y);
         DrawString("\pNo weather yet");
     }
+}
+
+/* The whole window, for update events. */
+static void draw_all(void)
+{
+    SetPort(win);
+    draw_art();
+    draw_track();
+    draw_progress(true);
+    MoveTo(M, L->line_y);
+    LineTo(L->w - M, L->line_y);
+    draw_weather();
     draw_clock();
-    TextFont(systemFont);
-    TextSize(12);
+    font(12);
 }
 
 /* ---------------------------------------------------------------- events */
@@ -261,6 +384,18 @@ static void do_menu(long choice)
         }
     } else if (menu == FILE_MENU && item == 1) {
         quit = true;
+    } else if (menu == TOUCH_MENU) {
+        unsigned char set[2];
+        if (item == TOUCH_CALIBRATE) {
+            mb_call(MB_TOUCH_CALIBRATE, 0, 0);
+        } else if (mb_call(MB_TOUCH_GET, 0, 0) == 0) {
+            set[0] = mb_byte(0);
+            set[1] = mb_byte(1);
+            if (item == TOUCH_TRACKPAD) set[0] = !set[0];
+            if (item == TOUCH_OFFSET) set[1] = set[1] ? 0 : POINTER_OFFSET;
+            mb_call(MB_TOUCH_SET, 2, set);
+        }
+        update_touch_menu();
     }
     HiliteMenu(0);
 }
@@ -294,6 +429,15 @@ static void do_mouse(EventRecord *e)
     }
 }
 
+/* Check marks show the firmware's current touch settings. */
+static void update_touch_menu(void)
+{
+    MenuHandle m = GetMenuHandle(TOUCH_MENU);
+    if (!m || mb_call(MB_TOUCH_GET, 0, 0) != 0) return;
+    CheckItem(m, TOUCH_TRACKPAD, mb_byte(0) == 1);
+    CheckItem(m, TOUCH_OFFSET, mb_byte(1) != 0);
+}
+
 static void setup_menus(void)
 {
     MenuHandle m = NewMenu(APPLE_MENU, "\p\024"); /* the apple */
@@ -303,7 +447,36 @@ static void setup_menus(void)
     m = NewMenu(FILE_MENU, "\pFile");
     AppendMenu(m, "\pQuit/Q");
     InsertMenu(m, 0);
+    if (mb_present()) {
+        m = NewMenu(TOUCH_MENU, "\pTouch");
+        AppendMenu(m, "\pCalibrate Touch\311;(-;Trackpad Mode;Pointer Above Finger");
+        InsertMenu(m, 0);
+        update_touch_menu();
+    }
     DrawMenuBar();
+}
+
+/* The Finder's Set Startup is a small patch in the System heap that swaps any
+ * launch of the Finder for the startup app, named in a 32-byte record (a
+ * length byte, then the name padded with spaces). Once we're up, rename that
+ * record to "Finder" so Quit and the close box really reach the Finder; the
+ * disk still says NowPlaying for the next boot. */
+static void disarm_startup_patch(void)
+{
+    static const char name[] = "NowPlaying                     "; /* 31 chars */
+    static const char finder[] = "Finder                         ";
+    unsigned char *p = *(unsigned char **)0x2A6;   /* SysZone */
+    unsigned char *end = *(unsigned char **)0x2AA; /* ApplZone: the system heap ends here */
+    for (; p + 32 <= end; p++) {
+        short i;
+        if (p[0] != 10 || p[1] != 'N') continue;
+        for (i = 0; i < 31 && p[1 + i] == (unsigned char)name[i]; i++) {
+        }
+        if (i == 31) {
+            p[0] = 6;
+            BlockMove(finder, p + 1, 31);
+        }
+    }
 }
 
 int main(void)
@@ -319,21 +492,27 @@ int main(void)
     TEInit();
     InitDialogs(0);
     InitCursor();
+    /* Tiny Mac boots straight into this app (it's the startup "shell" in the
+     * disk's boot blocks), so point FinderName (low memory 0x2E0) back at the
+     * Finder: Quit, the close box and every other app's Quit then go to the
+     * Finder as usual. */
+    BlockMove("\pFinder", (Ptr)0x2E0, 7);
+    disarm_startup_patch();
     FlushEvents(everyEvent, 0);
     setup_menus();
 
-    /* Fits the 320x240 Tiny Mac screen; centred on a 512x342 one. */
+    /* The window fills the screen under the menu bar. */
     r = qd.screenBits.bounds;
-    OffsetRect(&r, -r.left, -r.top);
-    SetRect(&r, (r.right - W) / 2, 40, (r.right - W) / 2 + W, 40 + 194);
+    L = r.right - r.left >= 512 ? &BIG : &SMALL;
+    SetRect(&r, (r.right - r.left - L->w) / 2, 38, (r.right - r.left - L->w) / 2 + L->w, 38 + L->h);
     win = NewWindow(0, &r, "\pNow Playing", true, noGrowDocProc, (WindowPtr)-1, true, 0);
     SetPort(win);
-    SetRect(&r, 40, 98, 100, 118);
-    btn_prev = NewControl(win, &r, "\p\311 Prev", true, 0, 0, 1, pushButProc, 0);
-    SetRect(&r, 118, 98, 178, 118);
+    SetRect(&r, L->w / 4 - L->btn_w / 2, L->btn_top, L->w / 4 + L->btn_w / 2, L->btn_bot);
+    btn_prev = NewControl(win, &r, "\p\307 Prev", true, 0, 0, 1, pushButProc, 0);
+    OffsetRect(&r, L->w / 4, 0);
     btn_play = NewControl(win, &r, "\pPlay", true, 0, 0, 1, pushButProc, 0);
-    SetRect(&r, 196, 98, 256, 118);
-    btn_next = NewControl(win, &r, "\pNext \311", true, 0, 0, 1, pushButProc, 0);
+    OffsetRect(&r, L->w / 4, 0);
+    btn_next = NewControl(win, &r, "\pNext \310", true, 0, 0, 1, pushButProc, 0);
 
     host_up = mb_present();
     sync_clock();
@@ -365,25 +544,23 @@ int main(void)
                 break;
             }
         }
-        if (TickCount() >= next_poll) {
-            Boolean was_up = host_up, changed_text;
-            unsigned char seq = now.seq, playing = now.playing;
+        if (TickCount() >= next_poll && bar_fill >= 0) { /* after the first update */
+            Boolean was_up = host_up;
+            unsigned char seq = now.seq;
             unsigned long secs;
             next_poll = TickCount() + 30;
             host_up = mb_host_seen();
             if (host_up && !was_up) sync_clock();
-            changed_text = poll_now() && (now.seq != seq || now.playing != playing || !was_up);
-            changed_text |= poll_weather();
-            changed_text |= host_up != was_up;
             SetPort(win);
-            if (changed_text) {
-                draw_all();
-                DrawControls(win);
-            } else {
-                draw_progress();
-                GetDateTime(&secs);
-                if (secs / 60 != last_secs / 60) draw_clock();
-            }
+            poll_now();
+            if (now.seq != seq || host_up != was_up) draw_track();
+            if (want_art_seq != shown_art_seq) draw_art();
+            draw_play_title();
+            draw_progress(false);
+            if (poll_weather()) draw_weather();
+            GetDateTime(&secs);
+            if (secs / 60 != last_secs / 60) draw_clock();
+            font(12);
         }
     }
     return 0;

@@ -12,6 +12,7 @@ portMUX_TYPE g_state_lock = portMUX_INITIALIZER_UNLOCKED;
 volatile uint8_t g_host_cmd = 0;
 volatile bool g_host_seen = false;
 
+static const size_t LINE_BYTES = 18 * 1024;  // as the Tiny Mac app
 static int64_t clock_epoch = 0;  // unix seconds + offset, as of clock_ms
 static uint32_t clock_ms = 0;
 static bool have_time = false;
@@ -81,8 +82,40 @@ static void send_hello()
     bridge_send_line(buf);
 }
 
+// Art lines are big (base64 JPEG up to ~16 KB), so they're picked apart by
+// hand instead of copied into a JSON document.
+static bool handle_art_line(char *line, size_t len)
+{
+    if (!strstr(line, "\"type\":\"art\"")) return false;
+    char *id = strstr(line, "\"id\":\""), *jpeg = strstr(line, "\"jpeg\":\"");
+    if (!id || !jpeg) return true;
+    id += 6;
+    jpeg += 8;
+    char *id_end = strchr(id, '"'), *jpeg_end = strchr(jpeg, '"');
+    if (!id_end || !jpeg_end || id_end - id >= 40) return true;
+    *id_end = 0;
+    art_load(id, jpeg, jpeg_end - jpeg);
+    return true;
+}
+
+// Asks the host for art the current track names but the board doesn't have,
+// at most every 5 s per id (same rule as the Tiny Mac app).
+static void maybe_ask_for_art(const char *id)
+{
+    static char asked[40] = "";
+    static uint32_t asked_ms = 0;
+    if (!*id || !strcmp(id, g_art.id)) return;
+    if (!strcmp(id, asked) && millis() - asked_ms < 5000) return;
+    snprintf(asked, sizeof(asked), "%s", id);
+    asked_ms = millis();
+    char buf[96];
+    snprintf(buf, sizeof(buf), "{\"type\":\"need_art\",\"id\":\"%s\"}", id);
+    bridge_send_line(buf);
+}
+
 static void handle_line(char *line, size_t len)
 {
+    if (handle_art_line(line, len)) return;
     JsonDocument doc;
     if (deserializeJson(doc, line, len)) return;
     const char *type = doc["type"] | "";
@@ -104,6 +137,8 @@ static void handle_line(char *line, size_t len)
         n.pos = doc["pos"] | 0;
         n.dur = doc["dur"] | 0;
         n.pos_ms = millis();
+        snprintf(n.art_id, sizeof(n.art_id), "%s", (const char *)(doc["art"] | ""));
+        maybe_ask_for_art(n.art_id);
         g_host_seen = true;
         portENTER_CRITICAL(&g_state_lock);
         bool changed = n.playing != g_now.playing || memcmp(n.title, g_now.title, sizeof(n.title)) ||
@@ -129,9 +164,10 @@ static void handle_line(char *line, size_t len)
     }
     // Debug/test hooks; the Mac app never sends these.
     else if (!strcmp(type, "_fbdump")) classic_fbdump();
-    else if (!strcmp(type, "_view")) classic_set_view(doc["mode"] | "");
+    else if (!strcmp(type, "_view")) classic_set_view(doc["mode"] | "", doc["gamma"] | 0.0f, doc["contrast"] | 0.0f);
     else if (!strcmp(type, "_touch")) classic_inject_touch(doc["x"] | 0, doc["y"] | 0, doc["down"] | false);
     else if (!strcmp(type, "_stats")) classic_print_stats();
+    else if (!strcmp(type, "_dither")) art_set_dither(!strcmp(doc["mode"] | "", "floyd"));
     else if (!strcmp(type, "_mb")) mailbox_debug(doc["cmd"] | 0, doc["arg"] | -1);
     else if (!strcmp(type, "_touchraw")) classic_touch_raw(doc["on"] | false);
     else if (!strcmp(type, "_calibrate")) classic_request_calibration();
@@ -144,20 +180,23 @@ static void handle_line(char *line, size_t len)
 
 void bridge_poll()
 {
-    static char line[1024];
+    static char *line = (char *)malloc(LINE_BYTES);  // fits one base64 art line
     static size_t len = 0;
     static bool overflow = false;
     while (Serial.available()) {
         char c = Serial.read();
         if (c == '\r') continue;
         if (c == '\n') {
-            if (!overflow && len && line[0] == '{') handle_line(line, len);
+            if (!overflow && len && line[0] == '{') {
+                line[len] = 0;
+                handle_line(line, len);
+            }
             len = 0;
             overflow = false;
-        } else if (len < sizeof(line) - 1) {
+        } else if (line && len < LINE_BYTES - 1) {
             line[len++] = c;
         } else {
-            overflow = true;  // album art and other big lines: skip the whole line
+            overflow = true;  // too long: skip the whole line rather than parse half of it
         }
     }
     static const char *names[] = {"", "playpause", "next", "prev"};
@@ -181,6 +220,7 @@ enum {
     MB_GET_NOW = 0x50,
     MB_GET_WEATHER = 0x51,
     MB_GET_TIME = 0x52,
+    MB_GET_ART = 0x53,
     MB_HOST_CMD = 0x58,
     MB_TOUCH_CALIBRATE = 0x60,
     MB_TOUCH_SET = 0x61,
@@ -229,6 +269,7 @@ static void mailbox_run()
         put_pstr(p, n.title);
         put_pstr(p, n.artist);
         put_pstr(p, n.album);
+        *p++ = g_art.valid && !strcmp(g_art.id, n.art_id) ? g_art.seq : 0;  // art seq, 0 = none for this track
         break;
     }
     case MB_GET_WEATHER: {
@@ -254,6 +295,24 @@ static void mailbox_run()
         *p++ = ok;
         put16(p, mac >> 16);
         put16(p, mac & 0xffff);
+        break;
+    }
+    case MB_GET_ART: {  // request: chunk number. reply: seq size rowbytes chunks, then up to 240 bytes
+        const int chunk = 240, total = ART_ROWBYTES * ART_SIZE, n = (total + chunk - 1) / chunk;
+        int i = req_len ? req_data[0] : 0;
+        if (i >= n) {
+            resp_status = 0xFF;
+            break;
+        }
+        int len = total - i * chunk < chunk ? total - i * chunk : chunk;
+        *p++ = g_art.seq;
+        *p++ = ART_SIZE;
+        *p++ = ART_ROWBYTES;
+        *p++ = n;
+        portENTER_CRITICAL(&g_state_lock);
+        memcpy(p, g_art.bits + i * chunk, len);
+        portEXIT_CRITICAL(&g_state_lock);
+        p += len;
         break;
     }
     case MB_HOST_CMD:
