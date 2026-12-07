@@ -80,7 +80,7 @@ plate("coupon.3mf", [("Coupon hook", [("Coupon hook", "coupon-hook.stl", 1)], BA
                      ("Coupon catch", [("Coupon catch", "coupon-catch.stl", 1)], FRONT_DOWN, (95, 70)),
                      ("Coupon jack", [("Coupon jack", "coupon-jack.stl", 1)], BACK_DOWN, (135, 70)),
                      ("Coupon buttons", [("Coupon buttons", "coupon-buttons.stl", 1)], BACK_DOWN, (180, 70)),
-                     ("Coupon silo", [("Coupon silo", "coupon-silo.stl", 1)], FRONT_DOWN, (155, 130)),
+                     ("Stylus holder test", [("Stylus holder test", "holder-test.stl", 1)], BACK_DOWN, (155, 130)),
                      ("Coupon SD mount", [("Coupon SD mount", "coupon-sd.stl", 1)], FRONT_DOWN, (60, 170)),
                      ("Coupon SD dummy card", [("Coupon SD dummy card", "coupon-sd-card.stl", 1)], FLAT, (135, 170)),
                      ("Coupon boss", [("Coupon boss", "coupon-boss.stl", 1)], FRONT_DOWN, (160, 170)),
@@ -90,8 +90,8 @@ plate("board-retention-test.3mf", [("Boss and pin", [("Boss and pin", "coupon-bo
                                    ("Board cap", [("Board cap", "coupon-cap.stl", 1)], FRONT_DOWN, (135, 100))])
 # Board caps, printed flat: they push onto the four housing pins
 plate("board-caps.3mf", [("Board caps", [("Board caps", "board-caps.stl", 1)], FRONT_DOWN, (125, 100))])
-# Quick test: the button frame on its own (pads, hinge arms, the funnel behind them, stalk stubs) plus the silo scrap.
-plate("button-silo-test.3mf", [("Button test", [("Button test", "button-test.stl", 1)], BACK_DOWN, (95, 100)),
-                               ("Coupon silo", [("Coupon silo", "coupon-silo.stl", 1)], FRONT_DOWN, (135, 100))])
-# Holder test: the top 15 mm of the stylus silo, printed the way the housing prints, for the stock New 3DS XL stylus
-plate("holder-test.3mf", [("Stylus holder test", [("Stylus holder test", "coupon-silo.stl", 1)], FRONT_DOWN, (125, 100))])
+# Quick test: the button frame on its own (pads, hinge arms, the funnel behind them, stalk stubs) plus the stylus holder scrap.
+plate("button-holder-test.3mf", [("Button test", [("Button test", "button-test.stl", 1)], BACK_DOWN, (95, 100)),
+                                 ("Stylus holder test", [("Stylus holder test", "holder-test.stl", 1)], BACK_DOWN, (135, 100))])
+# Holder test: a scrap of back panel with the stylus hole and sleeve, printed like the panel, for the stock New 3DS XL stylus
+plate("holder-test.3mf", [("Stylus holder test", [("Stylus holder test", "holder-test.stl", 1)], BACK_DOWN, (125, 100))])
