@@ -14,6 +14,9 @@ struct SetupView: View {
     @State private var password = ""
     @State private var wifiNote = ""
     @State private var busy = false
+    @State private var pairing = false
+    @State private var code = ""
+    @State private var pairNote = ""
 
     init(settings: Settings, device: Device, onDone: @escaping () -> Void) {
         self.settings = settings
@@ -67,21 +70,42 @@ struct SetupView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     TextField("Wi-Fi name", text: $ssid)
                     SecureField("Wi-Fi password", text: $password)
-                    HStack {
-                        Button("Send to Tiny Mac") {
-                            if device.sendWifi(ssid: ssid, password: password) {
-                                settings.useWifi = !ssid.isEmpty
-                                wifiNote = ssid.isEmpty ? "Wi-Fi turned off." : "Sent. It'll join \(ssid) in a few seconds."
-                            } else {
-                                wifiNote = "Connect it with the cable first."
-                            }
-                        }
-                        .disabled(ssid.isEmpty)
-                        if settings.useWifi {
-                            Button("Back to the cable") { settings.useWifi = false }
+                    Button("Send to Tiny Mac") {
+                        if device.sendWifi(ssid: ssid, password: password) {
+                            wifiNote = "Sent. It'll join \(ssid) in a few seconds. Unplug it whenever you like."
+                        } else {
+                            wifiNote = "Connect it with the cable first."
                         }
                     }
+                    .disabled(ssid.isEmpty)
                     if !wifiNote.isEmpty { Text(wifiNote).font(.caption) }
+                }
+            }
+
+            if device.unpaired != nil {
+                Section("Pair over Wi-Fi") {
+                    if !pairing {
+                        Text("There's a Tiny Mac on your network that this Mac hasn't paired with yet.")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Pair") {
+                            pairNote = ""
+                            device.startPairing { err in
+                                pairing = err == nil
+                                pairNote = err ?? ""
+                            }
+                        }
+                    } else {
+                        Text("Type the 6-digit code that's on the Tiny Mac's screen.")
+                        TextField("Code", text: $code)
+                        Button("Pair") {
+                            device.finishPairing(code: code) { err in
+                                pairNote = err ?? "Paired."
+                                if err == nil { pairing = false; code = "" }
+                            }
+                        }
+                        .disabled(code.filter(\.isNumber).count != 6)
+                    }
+                    if !pairNote.isEmpty { Text(pairNote).font(.caption) }
                 }
             }
 

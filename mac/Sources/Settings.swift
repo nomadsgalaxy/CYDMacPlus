@@ -14,7 +14,6 @@ final class Settings: ObservableObject {
     @Published var nightTo: Int { didSet { d.set(nightTo, forKey: "nightTo") } }
     @Published var dayBrightness: Int { didSet { d.set(dayBrightness, forKey: "dayBrightness") } }
     @Published var nightBrightness: Int { didSet { d.set(nightBrightness, forKey: "nightBrightness") } }
-    @Published var useWifi: Bool { didSet { d.set(useWifi, forKey: "useWifi") } }
 
     private init() {
         // A local, because self.d can't be read before every property is set.
@@ -32,7 +31,6 @@ final class Settings: ObservableObject {
         nightTo = d.integer(forKey: "nightTo")
         dayBrightness = d.integer(forKey: "dayBrightness")
         nightBrightness = d.integer(forKey: "nightBrightness")
-        useWifi = d.bool(forKey: "useWifi")
     }
 
     var hasPlace: Bool { !placeName.isEmpty }
