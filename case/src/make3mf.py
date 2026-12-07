@@ -75,6 +75,16 @@ plate("accents-dark.3mf", [("Screen mask", [("Screen mask", "screen-mask.stl", 1
 plate("housing-2color.3mf", [("Housing", [("Housing", "housing.stl", 1), ("Badge", "badge-accent.stl", 2)], FRONT_DOWN, (62, 102)),
                              ("Screen mask", [("Screen mask", "screen-mask.stl", 2)], FRONT_DOWN, (170, 102))])
 # Test-fit coupon: one hook (printed flat, like the panel) and its catch (printed upright, like the housing)
-plate("coupon.3mf", [("Coupon hook", [("Coupon hook", "coupon-hook.stl", 1)], BACK_DOWN, (95, 102)),
-                     ("Coupon catch", [("Coupon catch", "coupon-catch.stl", 1)], FRONT_DOWN, (130, 102)),
-                     ("Coupon jack", [("Coupon jack", "coupon-jack.stl", 1)], BACK_DOWN, (165, 102))])
+plate("coupon.3mf", [("Coupon hook", [("Coupon hook", "coupon-hook.stl", 1)], BACK_DOWN, (60, 70)),
+                     ("Coupon catch", [("Coupon catch", "coupon-catch.stl", 1)], FRONT_DOWN, (95, 70)),
+                     ("Coupon jack", [("Coupon jack", "coupon-jack.stl", 1)], BACK_DOWN, (135, 70)),
+                     ("Coupon buttons", [("Coupon buttons", "coupon-buttons.stl", 1)], BACK_DOWN, (180, 70)),
+                     ("Coupon plunger R", [("Coupon plunger R", "coupon-plunger-reset.stl", 1)], BACK_DOWN, (80, 130)),
+                     ("Coupon plunger B", [("Coupon plunger B", "coupon-plunger-boot.stl", 1)], BACK_DOWN, (95, 130)),
+                     ("Coupon clip R", [("Coupon clip R", "coupon-clip-reset.stl", 1)], FRONT_DOWN, (115, 130)),
+                     ("Coupon clip B", [("Coupon clip B", "coupon-clip-boot.stl", 1)], FRONT_DOWN, (130, 130))])
+# RESET/BOOT plungers stand head-down so they print along their axis; clips print flat
+plate("buttons.3mf", [("Plunger RESET", [("Plunger RESET", "plunger-reset.stl", 1)], BACK_DOWN, (110, 100)),
+                      ("Plunger BOOT", [("Plunger BOOT", "plunger-boot.stl", 1)], BACK_DOWN, (125, 100)),
+                      ("Clip RESET", [("Clip RESET", "clip-reset.stl", 1)], FRONT_DOWN, (145, 100)),
+                      ("Clip BOOT", [("Clip BOOT", "clip-boot.stl", 1)], FRONT_DOWN, (160, 100))])

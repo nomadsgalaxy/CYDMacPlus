@@ -12,10 +12,11 @@ Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original c
 | File | What it is |
 |---|---|
 | `3mf/housing.3mf` | Body: bezel, CRT well, chin, drafted sides, handle groove, plinth. Single colour |
-| `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount and reset/boot pin guide |
+| `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount and the RESET/BOOT button guide |
+| `3mf/buttons.3mf` | RESET and BOOT plungers (standing, head down) and their snap clips |
 | `3mf/accents-dark.3mf` | Screen mask and badge, for a dark accent colour |
 | `3mf/housing-2color.3mf` | Two-colour version: body on tool 1, badge and screen mask on tool 2 |
-| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, plus the USB-C jack mount on a small plate |
+| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, and a scrap of panel with both buttons, short plungers and clips |
 | `stl/*.stl` | The same parts in assembled orientation (Z up = top of the Mac) |
 | `tiny-mac-cyd.sc`, `tiny-mac-cyd.step` | SolidCraft design, and STEP for other CAD tools |
 | `src/gen_build.py` | Writes the SolidCraft build script. Every dimension lives at the top of this file |
@@ -30,14 +31,15 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 | Plate | Orientation | Time | Filament |
 |---|---|---|---|
 | Housing | Front face down | 3h 22m | 162.5 g |
-| Back panel | Outside face down | 1h 50m | 36.6 g |
+| Back panel | Outside face down | 1h 50m | 37.0 g |
+| Buttons (2 plungers + 2 clips) | Plungers standing head down, clips flat | 17m | 1.6 g |
 | Accents (mask + badge) | Flat | 7m | 2.5 g |
-| Test coupon | Hook and jack plate flat, catch upright | 20m | 4.9 g |
+| Test coupon | Hook, jack and button plates flat, catch and plungers upright | 27m | 7.8 g |
 
 Numbers are from the PrusaSlicer 2.9.7 command line.
 
 - **Bridging warning:** the slicer flags "long bridging" on the housing. That's the side and top of the badge pocket, the floppy slot and the panel grooves, all under 15 mm, and PLA handles them fine.
-- **Coupon catch:** the slicer suggests a brim on the coupon's catch, because it stands upright and is small. Add one to that part only if your plate's adhesion is marginal.
+- **Coupon catch:** the slicer suggests a brim on the coupon's catch, because it stands upright and is small. Add one to that part only if your plate's adhesion is marginal. Do add a brim to the two 94 mm plungers on the buttons plate: they're 3 mm rods standing on a 6 mm head.
 
 ### Accent colour, single extruder
 
@@ -86,9 +88,22 @@ This is set up for the 100 mm flat cable: a 90° USB-C male plug on one end and 
 
 ### Reset and boot
 
-Two vertical slots near the top of the back panel line up with the board's RESET and BOOT buttons. They're on the left side as you face the front, which is the right side as you face the back. A guide block carries them most of the way to the board.
+The board's RESET and BOOT switches are ordinary top-pressed 3 x 6 mm tact switches on the back of the PCB. They sit near the top-left corner as you face the screen and press toward the back panel. Two printed plungers bring them out to the back panel's upper corner (upper right as you face the back): round = RESET (R), square = BOOT (B), with the letters sunk 0.6 mm above each one.
 
-Push a straightened paperclip straight in until you feel the click. The slots are 4.4 mm tall because the sources disagree by a couple of millimetres on the buttons' exact height, so slide the pin up or down until you find the button.
+- **Recessed:** the heads sit 0.5 mm below the panel surface in their own round and square pockets, so a hand or the desk can't bump them.
+- **Guided:** each plunger runs about 94 mm in a bore with 0.2 mm clearance per side through a guide block on the panel. The heads are a little off-centre on their shafts so the two pockets keep a wall between them, even though the switches are only 4.3 mm apart.
+- **Hard stop:** pressing moves the plunger 0.4 mm to touch the switch, 0.25 mm to click it, then 0.2 mm more before the head bottoms out in its pocket. A hard push lands on the panel, not the switch.
+- **Captive:** a snap clip slides sideways onto a 2 mm neck just inside the guide block's inner end. The head stops it falling inward and the clip stops it falling out.
+- **Return:** the switch's own spring pushes the plunger back. At rest the clip sits against the guide block with the tip 0.4 mm off the switch.
+
+Fitting them: with the back panel off, push each plunger in from the outside, round into the round pocket and square into the square one. Then slide its clip onto the neck from the outer edge until it snaps.
+
+**Tuning:** the gap depends on the real switch height. At the top of `src/gen_build.py`:
+- `sw_h` is the switch's height above the PCB back, actuator included. It's 2.5 mm from the photo; measure it.
+- `gap` is the rest gap, 0.4 mm.
+- `btn_x` and `btn_z` are the actuator centres.
+
+Print the coupon first. It has a scrap of panel with both pockets, 15 mm of guide, short plungers and clips, so you can check the click, the fit and the head depth in under half an hour. If a button won't reach the switch, lower `gap` or raise `sw_h`. If it's held pressed at rest, do the opposite.
 
 ### Speaker (optional)
 
@@ -120,7 +135,7 @@ The committed STLs and 3MFs have the blank plate.
 | Active area | 43.2 × 57.6 mm, 2.75 mm off the PCB centre away from the ports | JC2432A028N datasheet in the same repo, confirmed by Havenview's CYD STEP model (`3dModels/Havenview_CYD_CAD`) |
 | LCD stack | 3.6 mm from PCB face to glass | Havenview's model |
 | USB-C and micro-USB | Short edge; USB-C about 1.8 mm off the board centreline, micro-USB about 12.5 mm, P5 header about 8.5 mm the other way | Measured off Anthony's photo (`board-photo-2usb.png`), about ±0.7 mm |
-| RESET and BOOT | About 29 and 33 mm from the board centre toward the antenna end, 18.5–21.7 mm off the centreline | Photo, Havenview's model and 744864 disagree by up to 3 mm, hence the tall slots |
+| RESET and BOOT | Top-pressed 3 x 6 mm tact switches; actuators at about 32.9 and 28.7 mm from the board centre toward the antenna end, about 17.7 mm off the centreline (19.0 used, inside the 3.5 mm-long actuator) | Anthony's photo, cross-checked against Havenview's model |
 | Light sensor (front) | Antenna end, beside the LCD | Havenview's model; the board clips and ledges stay clear of it |
 | Back-side parts | Up to 4.95 mm tall | Floor clearance in the 744864 back cover |
 
@@ -149,7 +164,7 @@ Designed for a 0.4 nozzle at 0.2 mm:
 
 - USB-C port position along the short edge, and whether the receptacle sticks out past the PCB edge. The flange has about 1.2 mm to spare before the wall.
 - That the three clip spots on the PCB edges are free of parts. They're placed from the photo.
-- That RESET and BOOT fall inside the two slots.
+- That the plungers land on the RESET and BOOT actuators, and the switch height (`sw_h`). Print the coupon first.
 - The female overmould's real width, thickness, length and shoulder. Print the coupon first.
 - That the 100 mm ribbon reaches the jack with a little slack.
 - That the screen window frames the picture with an even dark border. If it's off, change `margin` in `src/gen_build.py`.
