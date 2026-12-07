@@ -31,3 +31,4 @@ void touch_save_cal();
 // Full-screen 5-point calibration on `tft`. Returns the mean error in px,
 // or a negative value if it timed out (timeout_ms = 0: wait forever).
 float touch_calibrate(TFT_eSPI &tft, uint32_t timeout_ms);
+void touch_diag();  // prints the controller's temperature and VBAT readings

@@ -4,7 +4,11 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 
-#define CLASSIC_FW_VERSION "classic-0.1.0"
+// The release build sets TINYMAC_FW_VERSION and TINYMAC_FW_TARGET; see lib/tinymac_update.
+#ifndef TINYMAC_FW_VERSION
+#define TINYMAC_FW_VERSION "0.1.0-dev"
+#endif
+#define CLASSIC_FW_VERSION TINYMAC_FW_VERSION
 
 // What the guest can see through the mailbox. Strings are MacRoman Pascal
 // strings, converted from the UTF-8 the Mac helper sends.
@@ -46,16 +50,30 @@ extern volatile bool g_host_seen;    // a hello/now frame has arrived since boot
 
 void bridge_begin();  // allocates the line buffer; call early, it's 18 KB
 void bridge_poll();   // core 0: read serial lines, send queued commands
-void bridge_feed(char c, bool wifi);
+enum { LINK_USB, LINK_TCP, LINK_WS };
+void bridge_feed(char c, int link);
+void bridge_ws_message(char *msg, size_t n);
 void bridge_set_net_time(int64_t local_epoch);
 void bridge_set_net_weather(Weather w, const char *place);
 bool classic_touch_sample(int *sx, int *sy);  // one filtered reading (or an injected touch)
 void classic_paneldump();
-void classic_settings_changed();       // re-read brightness etc. after a config change
+void classic_settings_changed();
+void classic_stop_mac_for_update();  // frees the Mac's RAM; restart afterwards       // re-read brightness etc. after a config change
 const char *bridge_device_id();
 String bridge_device_name();
 void bridge_send_hello(bool auth);
-void bridge_apply_config(ArduinoJson::JsonObject in);
+bool bridge_config_apply(ArduinoJson::JsonObject in, char *err, size_t n, bool *restart);
+void bridge_config_json(ArduinoJson::JsonObject out);  // the config message body
+
+// lan.cpp: the port-80 HTTP + WebSocket server
+void lan_begin();
+void lan_poll();
+bool lan_ws_connected();
+bool lan_ws_authed();
+bool lan_ws_auth(const char *token);
+void lan_ws_send(const char *json);
+const char *lan_pairing_banner();
+String lan_new_token();  // mints and stores a pairing token  // the code to draw over the Mac, or nullptr
 void bridge_send_line(const char *json);
 
 // Debug hooks the bridge calls (implemented in main.cpp).

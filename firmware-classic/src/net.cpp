@@ -17,6 +17,7 @@
 #include <time.h>
 #include "classic.h"
 #include "net.h"
+#include "tinymac_update.h"
 #include "config.h"
 
 static NetState state = NET_OFF;
@@ -206,8 +207,15 @@ void net_poll()
             ntp_started = true;
         }
         if (!mdns_up && MDNS.begin("tinymac")) {
-            MDNS.addService("tinymac", "tcp", 4242);
+            // protocol v1: HTTP + WebSocket on 80, with a TXT record. The raw
+            // v0 socket on 4242 keeps listening for older sidecars.
+            MDNS.addService("tinymac", "tcp", 80);
+            MDNS.addServiceTxt("tinymac", "tcp", "proto", "1");
+            MDNS.addServiceTxt("tinymac", "tcp", "fw", TINYMAC_FW_VERSION);
+            MDNS.addServiceTxt("tinymac", "tcp", "id", bridge_device_id());
+            MDNS.addServiceTxt("tinymac", "tcp", "name", bridge_device_name().c_str());
             server.begin();
+            lan_begin();
             mdns_up = true;
         }
         last_weather_ms = millis() - 15 * 60000 + 3000;  // first fetch in 3 s
@@ -233,7 +241,7 @@ void net_poll()
         client.setNoDelay(true);
         Serial.printf("[net] Tiny Mac app connected from %s\n", client.remoteIP().toString().c_str());
     }
-    while (client && client.available()) bridge_feed((char)client.read(), true);
+    while (client && client.available()) bridge_feed((char)client.read(), LINK_TCP);
 }
 
 void net_save_place(const char *place, float lat, float lon, bool fahrenheit)

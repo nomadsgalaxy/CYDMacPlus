@@ -25,7 +25,8 @@ or pass paths:
 
 The ROM is patched on this computer with umac's own rom.c (screen size, RAM
 size, the paravirtual floppy driver), so the board runs it straight from flash.
-Output goes to build/assets-<env>/: macrom.bin and macdisk.bin, each with a
+Output goes to build/assets-<env>/: macrom.bin (flashed by --flash) and
+tinymac.dsk, which goes on the microSD card. macrom.bin carries a
 small header the firmware checks (magic, size, CRC-32) before it boots.
 """
 import argparse
@@ -49,9 +50,9 @@ ENVS = {  # must match platformio.ini
 ROM_SIZE = 0x20000
 PLUS_V3 = 0x4D1F8172
 PLUS_V2 = 0x4D1EEAE1  # same patch sites as v3 (checked byte for byte), so umac's patches apply
-MACROM_OFFSET = 0x200000  # partitions.csv
-MACDISK_OFFSET = 0x230000
-MACDISK_SIZE = 0x1B0000
+MACROM_OFFSET = 0x3D0000  # partitions.csv (the OTA layout, docs/flash-layout.md)
+MACROM_SIZE = 0x21000
+DISK_MAX = 1440 * 1024  # the System disk lives on the microSD card now
 
 
 def mac_rom_checksum(rom):
@@ -91,8 +92,8 @@ def check_disk(path):
     disk = open(path, "rb").read()
     if disk[:2] != b"LK":
         sys.exit(f"{path}: doesn't start with boot blocks ('LK'); strip any emulator header (DiskCopy 4.2 has 84 bytes)")
-    if len(disk) % 512 or len(disk) > MACDISK_SIZE - 0x1000:
-        sys.exit(f"{path}: {len(disk)} bytes; want a multiple of 512, at most {MACDISK_SIZE - 0x1000}")
+    if len(disk) % 512 or len(disk) > DISK_MAX:
+        sys.exit(f"{path}: {len(disk)} bytes; want a multiple of 512, at most {DISK_MAX}")
     sig = disk[1024:1026]
     kind = {b"BD": "HFS", b"\xd2\xd7": "MFS"}.get(sig, "unknown")
     print(f"disk {path}: {len(disk)} bytes, {kind} volume, sha256 {hashlib.sha256(disk).hexdigest()}")
@@ -174,19 +175,19 @@ def main():
     print(f"patched for {w}x{h}, {mem}K: {changed} bytes changed")
 
     rom_img = patched + struct.pack("<8sIIHHHH", b"TMACROM1", struct.unpack(">I", rom[:4])[0], zlib.crc32(patched), w, h, mem, 0)
-    if disk is None:  # an erased header: the firmware boots to the "insert a disk" screen
-        disk_img = b"\xff" * 0x1000
-    else:
-        disk_img = struct.pack("<8sII", b"TMACDSK1", len(disk), zlib.crc32(disk)).ljust(0x1000, b"\xff") + disk
-    rom_bin, disk_bin = os.path.join(out_dir, "macrom.bin"), os.path.join(out_dir, "macdisk.bin")
+    assert len(rom_img) <= MACROM_SIZE
+    rom_bin = os.path.join(out_dir, "macrom.bin")
     open(rom_bin, "wb").write(rom_img)
-    open(disk_bin, "wb").write(disk_img)
-    print(f"wrote {rom_bin} ({len(rom_img)} B) and {disk_bin} ({len(disk_img)} B)")
+    print(f"wrote {rom_bin} ({len(rom_img)} B)")
+    if disk is not None:  # raw, no header: copy it to the root of a FAT32 microSD card
+        disk_out = os.path.join(out_dir, "tinymac.dsk")
+        open(disk_out, "wb").write(disk)
+        print(f"wrote {disk_out} ({len(disk)} B): copy it to the root of the microSD card as tinymac.dsk")
 
     if a.flash:
         # PlatformIO's own esptool, so no separate install is needed.
         subprocess.run(["pio", "pkg", "exec", "--package", "platformio/tool-esptoolpy", "--", "esptool.py", "--chip", "esp32", "--port", a.flash, "--baud", a.baud, "write_flash",
-                              hex(MACROM_OFFSET), rom_bin, hex(MACDISK_OFFSET), disk_bin], check=True)
+                              hex(MACROM_OFFSET), rom_bin], check=True)
 
 
 if __name__ == "__main__":

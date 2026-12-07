@@ -6,6 +6,7 @@
 #include <mbedtls/base64.h>
 #include "classic.h"
 #include "net.h"
+#include "tinymac_update.h"
 #include "config.h"
 #include "touch.h"
 #include "umac_ipc.h"
@@ -21,7 +22,7 @@ static int64_t clock_epoch = 0;  // unix seconds + offset, as of clock_ms
 static uint32_t clock_ms = 0;
 static bool have_time = false;
 static uint32_t host_time_ms = 0, host_weather_ms = 0;  // when the Mac app last sent them
-static bool reply_wifi = false;  // answer on the link the last line came from
+static int reply_link = LINK_USB;  // answer on the link the last message came from
 
 // ---------------------------------------------------------------- text
 
@@ -74,7 +75,8 @@ static void mailbox_debug(int cmd, int arg);
 
 void bridge_send_line(const char *json)
 {
-    if (reply_wifi && net_client_connected()) return net_send_line(json);
+    if (reply_link == LINK_TCP && net_client_connected()) return net_send_line(json);
+    if (reply_link == LINK_WS && lan_ws_connected()) return lan_ws_send(json);
     Serial.print(json);
     Serial.print('\n');
 }
@@ -125,10 +127,10 @@ void bridge_send_hello(bool auth)
     d["type"] = "hello";
     d["proto"] = 1;
     d["name"] = bridge_device_name();
-    d["fw"] = CLASSIC_FW_VERSION;
+    d["fw"] = TINYMAC_FW_VERSION;
     d["id"] = bridge_device_id();
     JsonArray caps = d["caps"].to<JsonArray>();
-    for (const char *c : {"now", "art", "cmd", "brightness", "config", "wifi"}) caps.add(c);
+    for (const char *c : {"now", "art", "cmd", "brightness", "config", "wifi", "ota"}) caps.add(c);
     d["auth"] = auth;
     d["heap"] = ESP.getFreeHeap();
     d["min_heap"] = ESP.getMinFreeHeap();
@@ -148,6 +150,8 @@ static void send_error(const char *about, const char *msg)
     serializeJson(d, buf, sizeof(buf));
     bridge_send_line(buf);
 }
+
+void bridge_config_json(JsonObject out) { config_to_json(out); }
 
 static void send_config()
 {
@@ -357,9 +361,9 @@ static void art_poll()
 }
 
 // A config message: every key is checked first and nothing is saved if one is
-// bad. Wi-Fi changes take effect after a restart, which happens after the
-// answer has gone out.
-void bridge_apply_config(JsonObject in)
+// bad (then err says which, and it returns false). *restart is set when a
+// Wi-Fi key changed: the caller answers first, then restarts.
+bool bridge_config_apply(JsonObject in, char *err, size_t n, bool *restart)
 {
     bool wifi_changed = false, forget = false;
     for (JsonPair kv : in) {
@@ -372,9 +376,8 @@ void bridge_apply_config(JsonObject in)
         String v = kv.value().is<const char *>() ? String(kv.value().as<const char *>()) : kv.value().as<String>();
         if (kv.value().is<bool>()) v = kv.value().as<bool>() ? "on" : "off";
         if (!config_check(k, v.c_str())) {
-            char msg[64];
-            snprintf(msg, sizeof(msg), "bad value for %s", k);
-            return send_error("config", msg);
+            snprintf(err, n, "bad value for %s", k);
+            return false;
         }
     }
     for (JsonPair kv : in) {
@@ -385,9 +388,18 @@ void bridge_apply_config(JsonObject in)
         wifi_changed |= !strncmp(k, "wifi_", 5);
     }
     if (forget) net_forget_tokens();
-    send_config();
     classic_settings_changed();
-    if (wifi_changed) {
+    *restart = wifi_changed;
+    return true;
+}
+
+static void apply_config_message(JsonObject in)
+{
+    char err[64];
+    bool restart = false;
+    if (!bridge_config_apply(in, err, sizeof(err), &restart)) return send_error("config", err);
+    send_config();
+    if (restart) {
         Serial.flush();
         delay(300);
         ESP.restart();  // joins (or stays off) on the next boot, before the Mac starts
@@ -399,6 +411,14 @@ static void handle_line(char *line, size_t len)
     JsonDocument doc;
     if (deserializeJson(doc, line, len)) return;
     const char *type = doc["type"] | "";
+    // The LAN WebSocket needs a token in its hello before anything else counts.
+    if (reply_link == LINK_WS && !lan_ws_authed()) {
+        if (strcmp(type, "hello")) return;
+        bool ok = lan_ws_auth(doc["token"] | "");
+        bridge_send_hello(ok);
+        if (ok) g_host_seen = true;
+        return;
+    }
     if (!strcmp(type, "hello")) {
         g_host_seen = true;
         bridge_send_hello(true);  // USB and the v0 socket are trusted
@@ -448,7 +468,7 @@ static void handle_line(char *line, size_t len)
     } else if (!strcmp(type, "config_get")) {
         send_config();
     } else if (!strcmp(type, "config")) {
-        bridge_apply_config(doc.as<JsonObject>());
+        apply_config_message(doc.as<JsonObject>());
     } else if (!strcmp(type, "wifi")) {  // the Tiny Mac app's "Use Wi-Fi instead of the cable"
         const char *ssid = doc["ssid"] | "";
         if (*ssid) net_save_wifi(ssid, doc["pass"] | "");
@@ -465,6 +485,13 @@ static void handle_line(char *line, size_t len)
     else if (!strcmp(type, "_touch")) classic_inject_touch(doc["x"] | 0, doc["y"] | 0, doc["down"] | false);
     else if (!strcmp(type, "_stats")) classic_print_stats();
     else if (!strcmp(type, "_blsweep")) backlight_sweep();
+    else if (!strcmp(type, "_touchdiag")) touch_diag();
+    else if (!strcmp(type, "_token") && reply_link == LINK_USB) {  // USB is trusted: a LAN token without the on-screen code
+        String t = lan_new_token();
+        char buf[96];
+        snprintf(buf, sizeof(buf), "{\"type\":\"_token\",\"token\":\"%s\"}", t.c_str());
+        bridge_send_line(buf);
+    }
     else if (!strcmp(type, "_dither")) art_set_dither(!strcmp(doc["mode"] | "", "floyd"));
     else if (!strcmp(type, "_mb")) mailbox_debug(doc["cmd"] | 0, doc["arg"] | -1);
     else if (!strcmp(type, "_touchraw")) classic_touch_raw(doc["on"] | false);
@@ -476,28 +503,28 @@ static void handle_line(char *line, size_t len)
     // "config" is for the LVGL app. "art" is handled by the scanner above.
 }
 
-static char *line;  // fits one base64 art line
+static char *line;  // one protocol message (art goes through the scanner)
 static size_t len = 0;
-static bool overflow = false, line_wifi = false;
+static bool overflow = false;
+static int line_link = LINK_USB;
 
 void bridge_begin() { line = (char *)malloc(LINE_BYTES); }
 
-void bridge_feed(char c, bool wifi)
+void bridge_feed(char c, int link)
 {
-    if (wifi != line_wifi) {  // a line never mixes the two links
+    if (link != line_link) {  // a line never mixes links
         len = 0;
         overflow = false;
-        line_wifi = wifi;
+        line_link = link;
         scan_reset();
     }
     if (c == '\r') return;
     if (c != '\n') scan_char(c);
     if (c == '\n') {
-        reply_wifi = wifi;
+        reply_link = link;
         scan_line_end();
         if (!overflow && len && line[0] == '{') {
             line[len] = 0;
-            reply_wifi = wifi;
             handle_line(line, len);
         }
         len = 0;
@@ -512,7 +539,7 @@ void bridge_feed(char c, bool wifi)
 void bridge_poll()
 {
     if (!line) bridge_begin();
-    while (Serial.available()) bridge_feed(Serial.read(), false);
+    while (Serial.available()) bridge_feed(Serial.read(), LINK_USB);
     art_poll();
     static const char *names[] = {"", "playpause", "next", "prev"};
     uint8_t cmd = g_host_cmd;
@@ -728,4 +755,11 @@ int bridge_local_hour()
     int64_t t = clock_epoch + (millis() - clock_ms) / 1000;
     portEXIT_CRITICAL(&g_state_lock);
     return ok ? (int)((t % 86400 + 86400) % 86400 / 3600) : -1;
+}
+
+// One WebSocket frame is one message.
+void bridge_ws_message(char *msg, size_t n)
+{
+    reply_link = LINK_WS;
+    if (n && msg[0] == '{') handle_line(msg, n);
 }
