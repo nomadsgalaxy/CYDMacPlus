@@ -24,11 +24,13 @@
 #include "wizard.h"
 #include "tinymac_update.h"
 #include "card.h"
+#include "paging.h"
 
 // The 68000 runs in loop(); it needs little stack, and the heap needs the 2 KB.
 SET_LOOP_TASK_STACK_SIZE(6 * 1024);
 extern "C" {
 #include "umac.h"
+#include "keymap.h"
 }
 
 #ifndef TINYMAC_ROTATION
@@ -69,6 +71,10 @@ static const void *map_partition(const char *name, size_t size)
     return ptr;
 }
 
+static volatile bool mac_stopped = false;  // an update took the Mac's memory, or the card went with it
+static bool rom_has_vbl = false;  // load_rom(): the ROM's Sony driver can be told a disk went in
+static volatile bool want_restart_mac = false;  // a disk went in: boot the Mac from it
+
 static const uint8_t *load_rom()
 {
     const uint8_t *rom = (const uint8_t *)map_partition("macrom", 0x20000 + sizeof(RomHeader));
@@ -85,10 +91,15 @@ static const uint8_t *load_rom()
                  h.height, h.memsize_kb, DISP_WIDTH, DISP_HEIGHT, UMAC_MEMSIZE);
         return asset_error = asset_msg, nullptr;
     }
+    // A copy patched by an older firmware has no disk-inserted VBL task in its
+    // Sony driver (its Open isn't at 0x9c); it's refreshed the next time the
+    // card has the ROM on it. Until then a pulled card restarts the Mac.
+    rom_has_vbl = rom[0x17d30 + 8] == 0x00 && rom[0x17d30 + 9] == 0x9c;
     return rom;
 }
 
 static const char *no_disk_hint = nullptr;
+static uint32_t last_disk_ms = 0;
 // The no-disk hint sits over the bottom of the picture; it's redrawn after
 // any frame that touched those rows.
 static const int HINT_Y = LCD_H - 22;
@@ -127,6 +138,7 @@ static void sector_place(int lba, int *track, int *per_track, float *rev_ms)
 extern "C" void umac_disc_access(uint32_t offset, uint32_t len)
 {
     disk_bytes += len;
+    last_disk_ms = millis();
     if (disk_fast) return;
     float ms = 0;
     for (uint32_t lba = offset / 512; lba < (offset + len + 511) / 512; lba++) {
@@ -146,8 +158,132 @@ extern "C" void umac_disc_access(uint32_t offset, uint32_t len)
     vTaskDelay(pdMS_TO_TICKS((uint32_t)ms));
 }
 
-// Called by umac when the guest ejects a disc; the default resets the machine.
-extern "C" void umac_disc_ejected(void) {}
+// Keys typed for the Mac, one at a time as it reads them (umac holds one).
+// Each byte is the keyboard's own: (key << 1) | 1, plus 0x80 for a release.
+static uint8_t keys_out[8];
+static int nkeys_out;
+
+static void type_keys(const uint8_t *k, int n)
+{
+    for (int i = 0; i < n && nkeys_out < 8; i++) keys_out[nkeys_out++] = k[i];
+}
+
+void classic_type_keys(const uint8_t *k, int n) { type_keys(k, n); }
+
+static void feed_keys()
+{
+    if (!nkeys_out || umac_kbd_busy()) return;
+    umac_kbd_event(keys_out[0] & 0x7f, !(keys_out[0] & 0x80));
+    memmove(keys_out, keys_out + 1, --nkeys_out);
+}
+
+// The card went: eject the disk the way a Mac user would, with
+// Command-Shift-1. The Mac flushes the disk (card.cpp holds those writes),
+// takes it offline and asks the driver to eject, which now goes through.
+void classic_card_pulled()
+{
+    disc_arm_eject(0);
+    static const uint8_t cmd_shift_1[] = {MKC_Command << 1 | 1, MKC_Shift << 1 | 1, MKC_1 << 1 | 1,
+                                          MKC_1 << 1 | 0x81, MKC_Shift << 1 | 0x81, MKC_Command << 1 | 0x81};
+    type_keys(cmd_shift_1, sizeof(cmd_shift_1));
+}
+
+// The same disk is back: it goes in, and the Mac mounts it again (or the
+// "Please insert the disk" alert goes away).
+void classic_card_back()
+{
+    if (rom_has_vbl) disc_insert(0);
+    else want_restart_mac = true;
+}
+
+// The card went while the Mac's memory was paged onto it: the Mac can't go
+// on. Say so, and start again when a card is back. Runs on the Mac's core.
+void classic_ram_card_gone()
+{
+    mac_stopped = true;  // core 0 stops drawing the Mac
+    delay(50);
+    Serial.println("[ram] the card is out and the Mac's memory was on it: restarting when it's back");
+    wizard_message(tft, "The Card Is Out", "The Mac's memory was on it.");
+    tft.setTextColor(TFT_BLACK, TFT_WHITE);
+    tft.drawCentreString("Put the card back to start again.", LCD_W / 2, 140, 2);
+    card_unmount();
+    for (;;) {
+        delay(500);
+        if (card_begin()) ESP.restart();
+    }
+}
+
+// ---- the second drive
+//
+// The B button opens a list of /tinymac/disks/. A disk goes in at once if the
+// drive is empty; otherwise the board types Command-Shift-2 (the Mac's eject
+// key for the external drive), and the new disk goes in once the Mac has let
+// go of the old one, so nothing meant for one disk lands on the other.
+static volatile bool want_picker = false, want_disk2_restore = false;
+static bool disk2_full = false;
+static String disk2_next;  // goes in when the eject finishes ("" = just eject)
+
+void classic_open_picker() { want_picker = true; }
+
+static void disk2_insert(const String &name)  // the Mac is paused or ejecting
+{
+    disc_descr_t d;
+    const char *why = card_open_disk2(name.c_str(), &d);
+    if (why) {
+        Serial.printf("[disk] %s: %s\n", name.c_str(), why);
+        return;
+    }
+    disc_set(1, &d);
+    disc_insert(1);
+    disk2_full = true;
+    prefs.putString("disk2", name);
+}
+
+static void disk2_pick()
+{
+    String name;
+    if (!wizard_disk_picker(tft, disk2_full, &name)) return;  // Cancel
+    if (name.length()) {
+        wizard_message(tft, "Checking the Disk", "Making a backup the first time...");
+        if (const char *why = card_check_disk2(name.c_str())) {
+            wizard_message(tft, "Can't Use That Disk", why);
+            delay(2500);
+            return;
+        }
+    }
+    if (disk2_full) {
+        static const uint8_t cmd_shift_2[] = {MKC_Command << 1 | 1, MKC_Shift << 1 | 1, MKC_2 << 1 | 1,
+                                              MKC_2 << 1 | 0x81, MKC_Shift << 1 | 0x81, MKC_Command << 1 | 0x81};
+        disk2_next = name;
+        disc_arm_eject(1);
+        type_keys(cmd_shift_2, sizeof(cmd_shift_2));
+    } else if (name.length()) {
+        disk2_insert(name);
+    }
+}
+
+static void disk2_restore()
+{
+    String name = prefs.getString("disk2", "");
+    if (name.length() && !disk2_full) disk2_insert(name);
+}
+
+// Called by umac when an eject went through: drive 0 when the card was
+// pulled, drive 1 whenever the Mac ejects the second disk.
+extern "C" void umac_disc_ejected(int drive)
+{
+    Serial.printf("[disk] the Mac ejected %s\n", drive ? "the second disk" : "the disk");
+    if (drive == 0) {
+        if (card_disk_in()) disc_insert(0);  // the card was back before the Mac got round to ejecting
+        return;
+    }
+    card_close_disk2();
+    disk2_full = false;
+    String next = disk2_next;
+    disk2_next = "";
+    if (next.length()) disk2_insert(next);  // already checked and backed up by the picker
+    else prefs.remove("disk2");              // ejected for good: don't put it back at the next boot
+}
 
 // ---------------------------------------------------------------- guest RAM
 
@@ -161,6 +297,9 @@ static bool alloc_guest_ram()
     memset(fb, 0, FB_PAGES << RAM_PAGE_SHIFT);
     const uint32_t fb_first = FB_START >> RAM_PAGE_SHIFT, fb_pages = FB_PAGES;
     for (uint32_t i = 0; i < fb_pages; i++) umac_ram_pages[fb_first + i] = fb + (i << RAM_PAGE_SHIFT);
+    // ram_cache=N (KB): the Mac's RAM on the card's scratch partition, N KB of it in SRAM.
+    int cache_kb = config_get("ram_cache").toInt();
+    if (cache_kb > 0 && cache_kb < UMAC_MEMSIZE && paging_begin(cache_kb, 8, fb_first, HEAP_RESERVE)) return true;
 
     uint32_t page = 0;
     while (page < RAM_PAGES) {
@@ -191,6 +330,7 @@ static bool alloc_guest_ram()
                       (unsigned)heap_caps_get_largest_free_block(CAPS), (unsigned)HEAP_RESERVE);
         return false;
     }
+    memcpy(umac_ram_wpages, umac_ram_pages, sizeof(umac_ram_wpages));  // all in SRAM: writes never fault
     return true;
 }
 
@@ -395,7 +535,7 @@ struct Injected {
 static QueueHandle_t inject_q;
 static volatile bool inject_active = false;
 static bool inject_down = false;
-static int inject_x = 0, inject_y = 0, inject_held = 0;
+static int inject_x = 0, inject_y = 0, inject_held = 4;
 
 void classic_inject_touch(int x, int y, bool down)
 {
@@ -410,7 +550,7 @@ void classic_inject_touch(int x, int y, bool down)
 static bool inject_step()
 {
     Injected e;
-    if (!(inject_down && inject_held < 4) && xQueuePeek(inject_q, &e, 0) == pdTRUE) {
+    if (inject_held >= 4 && xQueuePeek(inject_q, &e, 0) == pdTRUE) {  // each press and lift lasts 4 readings at least
         xQueueReceive(inject_q, &e, 0);
         inject_x = e.x, inject_y = e.y, inject_down = e.down, inject_held = 0;
     }
@@ -548,6 +688,19 @@ static void contact_end()
         last_up_ms = millis();
         Serial.printf("[touch] trackpad click at guest %d,%d\n", cursor_x, cursor_y);
     }
+}
+
+int classic_touch_z(int *sx, int *sy, bool *ok)
+{
+    *ok = true;
+    if (inject_active) {
+        bool down = inject_step();
+        *sx = inject_x, *sy = inject_y;
+        return down ? 2000 : 0;
+    }
+    int rx, ry, z = touch_read(&rx, &ry);
+    if (z) *ok = touch_map(rx, ry, sx, sy);
+    return z;
 }
 
 bool classic_touch_sample(int *sx, int *sy)
@@ -689,8 +842,6 @@ static void draw_hint()
     hint_dirty = false;
 }
 
-static volatile bool mac_stopped = false;  // an update took the Mac's memory
-static volatile bool want_restart_mac = false;  // a disk went in: boot the Mac from it
 
 static void render()
 {
@@ -792,7 +943,7 @@ void wizard_service()
 static volatile bool want_fbdump = false;
 void classic_fbdump() { want_fbdump = true; }
 
-static volatile bool emu_paused = false;
+static volatile bool emu_paused = false, emu_parked = false;  // parked: core 1 is waiting at the top of loop()
 
 // The guest is paused while dumping, so the picture is one consistent frame.
 static void do_fbdump()
@@ -826,6 +977,15 @@ void classic_print_stats()
                   (unsigned)((vsyncs - last_vsyncs) * 1000 / dt), (unsigned)((frames_drawn - last_frames) * 1000 / dt),
                   (unsigned)rows_drawn, (unsigned)heap_caps_get_free_size(CAPS), (unsigned)ESP.getMinFreeHeap(),
                   (unsigned)heap_caps_get_largest_free_block(CAPS), cur_app);
+    if (paging_active()) {
+        static PagingStats last;
+        const PagingStats &p = paging_stats();
+        Serial.printf("[ram] per second: %u faults (%u card reads, %u writes), %u from SRAM; card time %u ms/s\n",
+                      (unsigned)((p.faults - last.faults) * 1000 / dt), (unsigned)((p.reads - last.reads) * 1000 / dt),
+                      (unsigned)((p.writes - last.writes) * 1000 / dt), (unsigned)((p.soft - last.soft) * 1000 / dt),
+                      (unsigned)((p.io_us - last.io_us) / dt));
+        last = p;
+    }
     last_ms = now, last_emu = e, last_frames = frames_drawn, last_vsyncs = vsyncs;
 }
 
@@ -854,6 +1014,8 @@ static void watch_app()
             healthy = true;
             Serial.println("[update] marked healthy");
         }
+        static bool restored = false;
+        if (!restored) restored = want_disk2_restore = true;  // the Mac is up: the second disk can go in
         Serial.printf("[mac] app \"%s\" at %u ms (%u ms after Mac power-on, guest time %u ms; disk read %u KB, "
                       "%u seeks, floppy wait %u ms)\n",
                       name, (unsigned)(millis() - boot_ms), (unsigned)(millis() - mac_start_ms),
@@ -869,7 +1031,8 @@ static void io_task(void *)
     uint32_t last_draw = 0, last_stats = 0, last_app = 0;
     for (;;) {
         bridge_poll();
-        if (mac_stopped) {  // an update has the Mac's memory: only the links run
+        if (mac_stopped) {  // an update has the Mac's memory (or the card went with it): only the links run
+            wizard_service();  // panel dumps still work, for the screen that says why
             net_poll();
             lan_poll();
             vTaskDelay(pdMS_TO_TICKS(2));
@@ -877,9 +1040,27 @@ static void io_task(void *)
         }
         touch_task_step();
         uint32_t now = millis();
-        if (want_calibrate) {
+        if (want_calibrate) {  // the check first: Try Again there runs the 5-point calibration
             want_calibrate = false;
-            touch_calibrate(tft, 30000);
+            classic_pause(true);  // the Mac waits while the screen is the check's
+            wizard_touch_check(tft);
+            classic_pause(false);
+            full_redraw = true;
+        }
+        // The B button, pressed briefly while the Mac runs: the disk picker.
+        static uint32_t boot_down = 0;
+        if (digitalRead(PIN_BOOT) == LOW) {
+            if (!boot_down) boot_down = now;
+        } else if (boot_down) {
+            if (now - boot_down > 50 && now - boot_down < 1500) want_picker = true;
+            boot_down = 0;
+        }
+        if (want_picker || want_disk2_restore) {
+            classic_pause(true);
+            if (want_picker) disk2_pick();
+            else disk2_restore();
+            want_picker = want_disk2_restore = false;
+            classic_pause(false);
             full_redraw = true;
         }
         if (want_fbdump) {
@@ -1097,7 +1278,8 @@ void setup()
         boot_held = millis() - t0 >= 3000;
         tft.fillScreen(TFT_BLACK);
     }
-    // A finger held on the screen at power-up (or no calibration yet): calibrate.
+    // A finger held on the screen at power-up: calibrate. Either way, until a
+    // calibration has been confirmed, the touch check comes up.
     bool held = false;
     int rx, ry;
     if (touch_read(&rx, &ry) > TOUCH_Z_DOWN) {
@@ -1108,7 +1290,8 @@ void setup()
         held = millis() - t0 >= 1500;
         tft.fillScreen(TFT_BLACK);
     }
-    if (held || !have_cal) touch_calibrate(tft, have_cal ? 0 : 45000);
+    if (held) touch_calibrate(tft, 0);
+    if (held || !have_cal) wizard_touch_check(tft);  // first boot: check the default calibration
     tft.fillScreen(TFT_BLACK);
 
     // Wi-Fi before the Mac: the wizard has the whole heap to itself, and the
@@ -1158,7 +1341,11 @@ void loop()
     // umac_loop() runs UMAC_EXECLOOP_QUANTUM (5 ms) of guest time per call.
     static uint64_t next_vsync = 16667;
     static uint32_t last_1hz = millis();
-    while (emu_paused || mac_stopped) delay(1);
+    if (emu_paused || mac_stopped) {
+        emu_parked = true;
+        while (emu_paused || mac_stopped) delay(1);
+        emu_parked = false;
+    }
     if (want_restart_mac) {  // like inserting a floppy at the "?": the Mac starts from it
         want_restart_mac = false;
         umac_init(umac_ram_pages[0], (void *)load_rom(), fb, discs);
@@ -1173,6 +1360,14 @@ void loop()
             apply_mouse();
             vsyncs++;
         }
+    }
+    feed_keys();
+    // The card has no card-detect pin: look for it going (and coming back)
+    // while the disk is quiet, on this core, so it never meets a disk read.
+    static uint32_t last_card_poll = 0;
+    if (!no_disk_hint && millis() - last_card_poll >= 500 && millis() - last_disk_ms >= 300) {
+        last_card_poll = millis();
+        card_poll();
     }
     // The 1 Hz tick drives the Mac's clock, so it follows real time.
     if (millis() - last_1hz >= 1000) {
@@ -1206,5 +1401,5 @@ void classic_stop_mac_for_update()
 void classic_pause(bool p)
 {
     emu_paused = p;
-    if (p) delay(15);  // core 1 finishes its current slice
+    for (uint32_t t0 = millis(); p && !emu_parked && millis() - t0 < 1000;) delay(1);  // core 1 finishes its slice
 }

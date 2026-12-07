@@ -11,6 +11,7 @@ Format the card FAT32 (the first partition, see [Partitions](#partitions) below)
 | `/tinymac/macplus.rom` | your Mac Plus ROM | the first time |
 | `/tinymac/system.dsk` | the boot disk: a raw 400K, 800K or 1.44 MB floppy image (it starts with the letters `LK`) | yes |
 | `/tinymac/logo.png` or `logo.bmp` | your logo for the Tiny Mac's own screens | no |
+| `/tinymac/disks/` | more disks for the second drive: `.dsk` or `.img` (raw), `.image` or `.dc42` (DiskCopy 4.2) | no |
 | `/tinymac.cfg` | settings, `key=value` lines | no |
 | `/update/tinymac.bin` and `tinymac.sig` | a signed firmware to install at power-up | no |
 
@@ -38,6 +39,18 @@ To dump your own ROM you need a Mac Plus (or its two ROM chips and an EPROM read
 
 `firmware-classic/tools/prepare_assets.py` makes the disk for you from a stock System disk: it adds the Now Playing app, makes it the startup application, and writes `build/assets-classic512/tinymac.dsk`, which you copy to the card as `/tinymac/system.dsk`.
 
+### Pulling the card
+
+The card works like the Mac's floppy, so you can pull it while the Mac runs. The Tiny Mac notices within half a second and presses Command-Shift-1 for you, the Mac's own eject key: the Mac puts the disk away and keeps running from memory. When it needs the disk again, it asks the way a Plus would, "Please insert the disk: System Tools". Put the same card back and it carries on.
+
+Anything the Mac writes while the card is out (it tidies the disk as it ejects it) waits in memory, up to 4 KB, and goes onto the card when it comes back. It's only written if it's the same disk, unchanged: same size, and its volume header exactly as the Mac left it. A different card, or the same one edited on a computer in the meantime, is never written; the Mac keeps asking for its disk until you put the right one back or restart. The ROM copy in the board's flash isn't touched by any of this.
+
+### A second disk
+
+The Mac has a second floppy drive. Press the B button on the back (briefly) while the Mac runs, and a list of the disks in `/tinymac/disks/` comes up: tap one to put it in, Eject to take it out. If a disk is already in, the board presses Command-Shift-2, the Mac's eject key for that drive, and puts the new disk in once the Mac has let go of the old one. You can also eject it from the Finder. The disk in the drive goes back in at the next start-up.
+
+The first time a writable disk goes in, the board copies it to `<name>.bak` next to it (a few seconds for an 800K disk), since the Mac can write anything onto it. DiskCopy 4.2 images go in read-only: writing to one would leave its checksum wrong. Copy a disk as a plain `.dsk` to write to it.
+
 ### The logo
 
 Optional. A PNG (any kind, transparency counts as white) or an uncompressed BMP (1, 8, 24 or 32 bits), any size. It's shrunk to fit, keeping its shape, and turned black and white at half brightness, in two sizes: 16×16 for the title bars and 48×48 for the start-up screen. Simple, high-contrast shapes come out best. Without one, the Tiny Mac draws its own little compact-computer icon.
@@ -51,14 +64,18 @@ This is for the Tiny Mac's own screens (start-up, Wi-Fi setup, the insert-disk s
 ```
 wifi_ssid=Home
 wifi_pass=hunter22
+wifi2_ssid=Work
+wifi2_pass=correct-horse
 place=Philadelphia
 lat=39.95
 lon=-75.17
 ```
 
+The board remembers up to five networks (`wifi_ssid` to `wifi5_ssid`, each with its `_pass`). At start-up it joins the strongest one in range, and if the network drops for two minutes it looks again, so it follows you between home and work. Networks joined from the setup screen are added to the list (the newest first; the oldest drops off past five). There, saved networks have a check mark: tap one to join it without typing, or to forget it.
+
 ## Partitions
 
-A plain card with one FAT32 partition works. For the paged guest RAM (when it lands), the card also wants a raw scratch partition at the end:
+A plain card with one FAT32 partition works. For paged guest RAM (`ram_cache`, below), the card also wants a raw scratch partition at the end:
 
 | | Type | Size | What |
 |---|---|---|---|
@@ -78,3 +95,10 @@ diskutil partitionDisk /dev/diskN MBR FAT32 TINYMAC R "Free Space" SCRATCH 64M
 ```
 
 then set the second partition's type with `sudo fdisk -e /dev/diskN`, `setpid 2`, `DA`, `write`, `quit`.
+
+### Paged guest RAM
+
+With `ram_cache=32` (KB) in `tinymac.cfg`, the Mac's memory lives on the scratch partition and only 32 KB of it stays in the board's own RAM, plus the screen and the first 8 KB of the Mac's memory, which never leave. That frees about 75 KB of the board's RAM for other things (Bluetooth needs it). The Mac doesn't notice: once an app is running it hardly touches pages that aren't in RAM, so Now Playing runs at full speed. Launching an app is slower, about 20 seconds for the Finder instead of 10, while the pages it needs come off the card.
+
+The catch: the Mac's memory is on the card, so pulling the card can't work like ejecting a floppy. The screen says the card is out, and the Tiny Mac starts again when it's back. `ram_cache=0` (the default) keeps everything in the board's RAM, and a pulled card ejects the disk instead.
+

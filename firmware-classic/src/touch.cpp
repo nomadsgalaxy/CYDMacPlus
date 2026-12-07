@@ -10,15 +10,7 @@
 static const int PIN_TOUCH_CLK = 25, PIN_TOUCH_MISO = 39, PIN_TOUCH_MOSI = 32, PIN_TOUCH_CS = 33;
 static const int W = 320, H = 240;
 
-// Default: Anthony's 5-point calibration of his 2USB board (2026-12-06, mean
-// error 3.7 px, worst 4.7 px), for rotation 1. Rotation 3 flips both axes.
-static TouchCal default_cal()
-{
-    TouchCal c = {-0.001441f, 0.099983f, -30.223f, 0.078753f, 0.000022f, -36.941f};
-    if (TINYMAC_ROTATION == 3) c = {-c.a, -c.b, (W - 1) - c.c, -c.d, -c.e, (H - 1) - c.f};
-    return c;
-}
-TouchCal touch_cal = default_cal();
+TouchCal touch_cal = touch_default_cal(TINYMAC_ROTATION);
 int touch_edge = 10;
 
 // The touch controller is bit-banged, which leaves the ESP32's second SPI
@@ -84,16 +76,7 @@ int touch_read(int *rx, int *ry)
     return z;
 }
 
-bool touch_map(int rx, int ry, int *sx, int *sy)
-{
-    const TouchCal &c = touch_cal;
-    float fx = c.a * rx + c.b * ry + c.c, fy = c.d * rx + c.e * ry + c.f;
-    if (fx < -8 || fx > W - 1 + 8 || fy < -8 || fy > H - 1 + 8) return false;
-    const int e = touch_edge;
-    *sx = constrain(lroundf((fx - e) * (W - 1) / (W - 1 - 2 * e)), 0, W - 1);
-    *sy = constrain(lroundf((fy - e) * (H - 1) / (H - 1 - 2 * e)), 0, H - 1);
-    return true;
-}
+bool touch_map(int rx, int ry, int *sx, int *sy) { return touch_apply(touch_cal, touch_edge, rx, ry, sx, sy); }
 
 void touch_set_edge(int px)
 {

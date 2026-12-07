@@ -525,11 +525,28 @@ static void handle_line(char *line, size_t len)
     else if (!strcmp(type, "_stats")) classic_print_stats();
     else if (!strcmp(type, "_blsweep")) backlight_sweep();
     else if (!strcmp(type, "_touchdiag")) touch_diag();
-#ifdef TINYMAC_TEST_CARD
-    else if (!strcmp(type, "_card")) card_test_set_out(doc["out"] | false);
-#endif
+    else if (!strcmp(type, "_card") && reply_link == LINK_USB) card_test_set_out(doc["out"] | false);
     else if (!strcmp(type, "_ota") && reply_link == LINK_USB) tmu_request_update();  // check GitHub at the next boot
     else if (!strcmp(type, "_sdput") && reply_link == LINK_USB) sd_put(doc);
+    else if (!strcmp(type, "_sdrm") && reply_link == LINK_USB) {  // USB only: delete a file on the card
+        const char *path = doc["path"] | "";
+        bool ok = card && *path == '/' && !strstr(path, "..");
+        if (ok) {
+            classic_pause(true);
+            card_disk_suspend();
+            ok = card->remove(path);
+            card_disk_resume();
+            classic_pause(false);
+        }
+        bridge_send_line(ok ? "{\"type\":\"_sdrm\",\"ok\":true}" : "{\"type\":\"_sdrm\",\"ok\":false}");
+    }
+    else if (!strcmp(type, "_keys") && reply_link == LINK_USB) {  // test hook: raw keyboard bytes
+        uint8_t k[8];
+        int n = 0;
+        for (JsonVariant v : doc["k"].as<JsonArray>())
+            if (n < 8) k[n++] = v.as<int>();
+        classic_type_keys(k, n);
+    }
     else if (!strcmp(type, "_token") && reply_link == LINK_USB) {  // USB is trusted: a LAN token without the on-screen code
         String t = lan_new_token();
         char buf[96];
@@ -540,6 +557,7 @@ static void handle_line(char *line, size_t len)
     else if (!strcmp(type, "_mb")) mailbox_debug(doc["cmd"] | 0, doc["arg"] | -1);
     else if (!strcmp(type, "_touchraw")) classic_touch_raw(doc["on"] | false);
     else if (!strcmp(type, "_calibrate")) classic_request_calibration();
+    else if (!strcmp(type, "_picker")) classic_open_picker();  // test hook: the B button's disk picker
     else if (!strcmp(type, "_touchmode")) {
         classic_set_touch_mode(doc["mode"] | classic_touch_mode(), doc["offset"] | classic_touch_offset());
         if (doc["edge"].is<int>()) touch_set_edge(doc["edge"]);

@@ -56,6 +56,9 @@ void bridge_ws_message(char *msg, size_t n);
 void bridge_set_net_time(int64_t local_epoch);
 void bridge_set_net_weather(Weather w, const char *place);
 bool classic_touch_sample(int *sx, int *sy);  // one filtered reading (or an injected touch)
+// One reading for the native screens: the pressure (0: no touch; an injected
+// touch reads 2000), the screen point, and ok false for readings off the panel.
+int classic_touch_z(int *sx, int *sy, bool *ok);
 void classic_paneldump();
 void classic_settings_changed();
 void classic_pause(bool p);  // holds core 1 (the 68000) at the top of its loop
@@ -96,3 +99,6 @@ void backlight_poll(int local_hour);
 void backlight_sweep();
 float backlight_level();
 int bridge_local_hour();  // -1 until the time is known
+// Keys for the Mac: the keyboard's own bytes, (key << 1) | 1, plus 0x80 to release.
+void classic_type_keys(const uint8_t *k, int n);
+void classic_open_picker();  // the second drive's disk picker (the B button)

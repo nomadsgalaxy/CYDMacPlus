@@ -85,7 +85,7 @@ Touch goes through the same transform, so a tap lands on the Mac pixel under you
 - Tap: the cursor jumps to your finger and clicks.
 - Double-tap: a second tap within half a second and 12 pixels of the first lands exactly on the first, so the Mac sees a double-click even though the resistive panel never reports the same point twice.
 - Press and move more than 6 pixels: a drag, with the button held.
-- To calibrate, hold a finger on the screen (or hold BOOT) while the board starts, or choose Calibrate Touch… from Now Playing's Touch menu: press and hold each of five crosses. The fit is saved in NVS and both firmwares use it. The default is Anthony's calibration of his board (3.7 px average error).
+- To calibrate, hold a finger on the screen while the board starts, or choose Calibrate Touch… from Now Playing's Touch menu: the touch check comes up, and Try Again there runs the calibration (press and hold each of five crosses). The fit is saved in NVS and both firmwares use it. The default is Anthony's calibration of his board (3.7 px average error).
 - A 10 px border around the panel is stretched to reach the screen edge, so the menu bar and scroll bars are easy to hit.
 - A finger keeps moving for about 100 ms after it lands, so the button waits for it to settle and clicks at the middle of where it settled. That's what keeps quick taps from turning into tiny drags.
 - The Touch menu also has Trackpad Mode (slide to move the pointer, tap to click) and Pointer Above Finger.
@@ -106,7 +106,7 @@ The board speaks the same JSON lines as the Tiny Mac app (`../docs/protocol.md`)
 | `0x51` weather | seq, valid, day, WMO code, temp, high, low (signed words), place |
 | `0x52` time | ok, seconds since 1904 (long, local time) |
 | `0x53` album art | request: chunk number. Reply: art seq, size, row bytes, chunk count, then up to 240 bytes of a 1-bit BitMap |
-| `0x60` calibrate touch | runs the 5-point calibration on the panel |
+| `0x60` calibrate touch | the touch check, whose Try Again runs the 5-point calibration |
 | `0x61` set touch | request: mode (0 direct, 1 trackpad), pointer offset in px |
 | `0x62` get touch | mode, pointer offset |
 | `0x58` send command | request byte 1 = play/pause, 2 = next, 3 = previous |
@@ -129,12 +129,13 @@ With Wi-Fi up, the Mac running and album art loaded, about 25 KB of heap stays f
 
 ## Starting up
 
-1. With no network saved, a Wi-Fi wizard: pick your network (signal bars, padlocks), type the password on a T9 keypad (tap a key repeatedly for its letters; the bottom-left key switches abc, ABC, 123 and symbols; Show reveals what you typed), join, and type your town for the weather. "Skip" carries on with USB only.
-2. With a network saved, "Joining" until it connects (a tap skips to the Mac). If it can't join for 60 s, the wizard comes back.
-3. The network, the address and `tinymac.local` for 10 seconds (a tap skips it).
-4. The Mac boots from the card, timed like a Plus booting from its 800K drive (`disk=fast` skips the waiting), into Now Playing.
+1. The first time, a touch check: tap the three circles and see where the dots land. Looks Good keeps the calibration (Anthony's, by default); Try Again runs the 5-point one.
+2. With no network saved, a Wi-Fi wizard: pick your network (signal bars, padlocks), type the password on a full-screen keyboard, join, and type your town for the weather. Networks you join are remembered (up to five, shown with a check mark: tap one to join it again or forget it), and the strongest one in range is joined at start-up. The keyboard has 32 x 50 px keys, types a key when your finger lifts (so sliding off one cancels it), and shows the key under your finger above it; shift once for a capital, twice quickly for caps lock, 123 and #+= for the rest. The password stays visible unless you tap Hide. "Use Phone" puts up a hotspot and a QR code instead, so you can type the password on your phone; "Skip" carries on with USB only. Or skip the typing entirely: put `wifi_ssid` and `wifi_pass` in `tinymac.cfg` on the card. `../tools/touchsim/` tests all of this against recorded taps.
+3. With a network saved, "Joining" until it connects (a tap skips to the Mac). If it can't join for 60 s, the wizard comes back.
+4. The network, the address and `tinymac.local` for 10 seconds (a tap skips it).
+5. The Mac boots from the card, timed like a Plus booting from its 800K drive (`disk=fast` skips the waiting), into Now Playing.
 
-Hold the B button on the back for 3 seconds while it powers up to get back to the wizard, or use Network... in Now Playing's Touch menu.
+Press the B button briefly while the Mac runs for the second drive's disk list (`../docs/sd-card.md`, "A second disk"). Hold it for 3 seconds while it powers up to get back to the wizard, or use Network... in Now Playing's Touch menu.
 
 ## Settings
 
@@ -145,6 +146,8 @@ One table of keys (`src/config.cpp`) shared by `tinymac.cfg`, NVS and the `confi
 | `name` | text | `Tiny Mac` |
 | `wifi` | `on` or `off` (no Wi-Fi and no setup screen) | `on` |
 | `wifi_ssid`, `wifi_pass` | text; the password is never shown or logged. Empty in `tinymac.cfg` means not set | |
+| `ram_cache` | KB of the Mac's RAM kept on the board, the rest paged to the card's scratch partition (`../docs/sd-card.md`, "Paged guest RAM"); 32 frees about 75 KB | `0` (all on the board) |
+| `wifi2_ssid` ... `wifi5_ssid`, `wifi2_pass` ... `wifi5_pass` | up to four more networks; the strongest in range is joined | |
 | `place`, `lat`, `lon` | the weather location | |
 | `units` | `f` or `c` | `f` |
 | `disk` | `real` or `fast` floppy timing | `real` |

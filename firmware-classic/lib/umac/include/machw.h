@@ -143,7 +143,27 @@ extern int overlay;
 #define RAM_PAGE_MASK   ((1 << RAM_PAGE_SHIFT) - 1)
 #define RAM_PAGES       (RAM_SIZE >> RAM_PAGE_SHIFT)
 extern uint8_t *umac_ram_pages[RAM_PAGES];
-#define RAM_PTR(addr)   (umac_ram_pages[(addr) >> RAM_PAGE_SHIFT] + ((addr) & RAM_PAGE_MASK))
+/* Tiny Mac: paged guest RAM. A page that isn't in SRAM has a NULL entry and
+ * the platform's umac_ram_fault() brings it in. Writes go through their own
+ * table: a page not yet written since it came in has no write entry, so the
+ * first write faults once (umac_ram_wfault() marks it dirty), and after that
+ * a write costs what a read does. Without paging both tables are full and
+ * nothing ever faults. */
+extern uint8_t *umac_ram_wpages[RAM_PAGES];
+uint8_t *umac_ram_fault(uint32_t page);
+uint8_t *umac_ram_wfault(uint32_t page);
+static inline uint8_t *ram_page(uint32_t page)
+{
+        uint8_t *p = umac_ram_pages[page];
+        return __builtin_expect(p != 0, 1) ? p : umac_ram_fault(page);
+}
+static inline uint8_t *ram_wpage(uint32_t page)
+{
+        uint8_t *p = umac_ram_wpages[page];
+        return __builtin_expect(p != 0, 1) ? p : umac_ram_wfault(page);
+}
+#define RAM_PTR(addr)   (ram_page((addr) >> RAM_PAGE_SHIFT) + ((addr) & RAM_PAGE_MASK))
+#define RAM_WPTR(addr)  (ram_wpage((addr) >> RAM_PAGE_SHIFT) + ((addr) & RAM_PAGE_MASK))
 
 static inline unsigned int ram_rd8(uint32_t a) { return *RAM_PTR(a); }
 static inline unsigned int ram_rd16(uint32_t a)
@@ -162,11 +182,11 @@ static inline unsigned int ram_rd32(uint32_t a)
         }
         return (ram_rd16(a) << 16) | ram_rd16(CLAMP_RAM_ADDR(a + 2));
 }
-static inline void ram_wr8(uint32_t a, unsigned int v) { *RAM_PTR(a) = v; }
+static inline void ram_wr8(uint32_t a, unsigned int v) { *RAM_WPTR(a) = v; }
 static inline void ram_wr16(uint32_t a, unsigned int v)
 {
         if (__builtin_expect((a & RAM_PAGE_MASK) != RAM_PAGE_MASK, 1)) {
-                uint8_t *p = RAM_PTR(a);
+                uint8_t *p = RAM_WPTR(a);
                 p[0] = v >> 8;
                 p[1] = v;
                 return;
@@ -177,7 +197,7 @@ static inline void ram_wr16(uint32_t a, unsigned int v)
 static inline void ram_wr32(uint32_t a, unsigned int v)
 {
         if (__builtin_expect((a & RAM_PAGE_MASK) <= RAM_PAGE_MASK - 3, 1)) {
-                uint8_t *p = RAM_PTR(a);
+                uint8_t *p = RAM_WPTR(a);
                 p[0] = v >> 24;
                 p[1] = v >> 16;
                 p[2] = v >> 8;
@@ -193,7 +213,7 @@ static inline void ram_copy_in(uint32_t a, const uint8_t *src, uint32_t len)
         while (len) {
                 uint32_t n = RAM_PAGE_MASK + 1 - (a & RAM_PAGE_MASK);
                 if (n > len) n = len;
-                memcpy(RAM_PTR(a), src, n);
+                memcpy(RAM_WPTR(a), src, n);
                 a = CLAMP_RAM_ADDR(a + n); src += n; len -= n;
         }
 }

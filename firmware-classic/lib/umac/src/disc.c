@@ -24,7 +24,14 @@
 
 #define DERR(...)       fprintf(stderr, __VA_ARGS__)
 
-extern void umac_disc_ejected(void);
+extern void umac_disc_ejected(int drive);
+
+/* Tiny Mac: pulling the card. The platform arms an eject (and types the
+ * Mac's own eject key), and asks for the disk to go back in when the same
+ * card returns; the driver's VBL task then posts the disk-inserted event. */
+static int eject_armed, insert_pending;  /* bit per drive */
+void    disc_arm_eject(int drive) { eject_armed |= 1 << drive; }
+void    disc_insert(int drive) { insert_pending |= 1 << drive; }
 
 // B2 decls:
 static int16_t SonyOpen(uint32_t pb, uint32_t dce, uint32_t status);
@@ -33,6 +40,8 @@ static int16_t SonyControl(uint32_t pb, uint32_t dce);
 static int16_t SonyStatus(uint32_t pb, uint32_t dce);
 
 static void    SonyInit(disc_descr_t discs[DISC_NUM_DRIVES]);
+static uint32_t SonyVblPoll(void);
+static void    SonyOpen2(uint32_t status);
 
 void    disc_init(disc_descr_t discs[DISC_NUM_DRIVES])
 {
@@ -68,6 +77,12 @@ int     disc_pv_hook(uint8_t opcode)
         case 3: // Status
                 DDBG("[Disc: STATUS]\n");
                 d0 = SonyStatus(ADR24(a0), ADR24(a1));
+                break;
+        case 4: // Tiny Mac: the driver's VBL task asks if a disk went in
+                d0 = SonyVblPoll();
+                break;
+        case 5: // Tiny Mac: the driver's Open adds drive 2 (empty)
+                SonyOpen2(ADR24(a2));
                 break;
 
         default:
@@ -173,7 +188,49 @@ void SonyInit(disc_descr_t discs[DISC_NUM_DRIVES])
         drives[0].op_ctx = discs[0].op_ctx;
         drives[0].op_read = discs[0].op_read;
         drives[0].op_write = discs[0].op_write;
-        // FIXME: Disc 2
+        drives[1].num = 0;  /* Tiny Mac: drive 2 comes with the driver's Open, empty */
+        drives[1].status = 0;
+        drives[1].size = 0;
+}
+
+/* Tiny Mac: the VBL task's question. A disk to put in: mark it in place and
+ * return the drive number (the task posts diskEvt with it); else 0. */
+static uint32_t SonyVblPoll(void)
+{
+        for (int i = 0; i < DISC_NUM_DRIVES; i++) {
+                if (!(insert_pending & (1 << i)) || !drives[i].status)
+                        continue;
+                insert_pending &= ~(1 << i);
+                WriteMacInt8(drives[i].status + dsDiskInPlace, 1);
+                WriteMacInt8(drives[i].status + dsWriteProt, drives[i].read_only ? 0xff : 0);
+                return drives[i].num;
+        }
+        return 0;
+}
+
+/* Tiny Mac: drive 2 starts empty; disc_set() and disc_insert() fill it. */
+static void SonyOpen2(uint32_t status)
+{
+        sony_drinfo_t *info = &drives[1];
+        info->num = FindFreeDriveNumber(2);
+        info->status = status;
+        info->to_be_mounted = 0;
+        WriteMacInt16(info->status + dsQType, sony);
+        WriteMacInt8(info->status + dsInstalled, 1);
+        WriteMacInt8(info->status + dsSides, 0xff);
+        WriteMacInt8(info->status + dsTwoSideFmt, 0xff);
+        WriteMacInt8(info->status + dsDiskInPlace, 0);
+}
+
+void    disc_set(int drive, const disc_descr_t *d)
+{
+        sony_drinfo_t *info = &drives[drive];
+        info->read_only = d->read_only;
+        info->data = d->base;
+        info->size = d->size;
+        info->op_ctx = d->op_ctx;
+        info->op_read = d->op_read;
+        info->op_write = d->op_write;
 }
 
 /*
@@ -421,6 +478,14 @@ int16_t SonyControl(uint32_t pb, uint32_t dce)
 
 		case 7:			// Eject
 			if (ReadMacInt8(info->status + dsDiskInPlace) > 0) {
+                                int bit = 1 << (int)(info - drives);
+                                /* Tiny Mac: drive 2 always ejects; drive 1 only once the card was pulled */
+                                if ((eject_armed & bit) || info != &drives[0]) {
+                                        eject_armed &= ~bit;
+                                        WriteMacInt8(info->status + dsDiskInPlace, 0);
+                                        umac_disc_ejected((int)(info - drives));
+                                        break;
+                                }
                                 DERR("DISC: EJECT (suppressed)\n");
                                 // Don't clear dsDiskInPlace or call eject handler.
                                 // The Mac ROM probes/ejects during startup but we
