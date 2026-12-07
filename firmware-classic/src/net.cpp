@@ -45,14 +45,92 @@ void net_load_config()
     p.end();
 }
 
+// Up to NET_SAVED networks, newest first. The first keeps the original NVS
+// keys (ssid, pass), so a board that knew one network still knows it; the
+// others are ssid1/pass1 to ssid4/pass4 (wifi2_ssid... in tinymac.cfg).
+static String slot(const char *k, int i) { return i ? String(k) + i : String(k); }
+
+int net_saved(String *ssids, String *passes)
+{
+    Preferences p;
+    p.begin("net", true);
+    int n = 0;
+    for (int i = 0; i < NET_SAVED; i++) {
+        if (!p.isKey(slot("ssid", i).c_str())) continue;  // getString logs an error for a missing key
+        String s = p.getString(slot("ssid", i).c_str(), "");
+        if (s.isEmpty()) continue;
+        ssids[n] = s;
+        if (passes) passes[n] = p.getString(slot("pass", i).c_str(), "");
+        n++;
+    }
+    p.end();
+    return n;
+}
+
+static void write_saved(const String *ssids, const String *passes, int n)
+{
+    Preferences p;
+    p.begin("net", false);
+    for (int i = 0; i < NET_SAVED; i++) {
+        if (i < n) {
+            p.putString(slot("ssid", i).c_str(), ssids[i]);
+            p.putString(slot("pass", i).c_str(), passes[i]);
+        } else {
+            p.remove(slot("ssid", i).c_str());
+            p.remove(slot("pass", i).c_str());
+        }
+    }
+    p.end();
+}
+
+// Saves (or updates) a network as the newest; the oldest drops off past NET_SAVED.
 void net_save_wifi(const char *ssid, const char *pass)
 {
-    config_set("wifi_ssid", ssid);
-    config_set("wifi_pass", pass);  // logged as "(set)", never the value
+    String ss[NET_SAVED + 1], ps[NET_SAVED + 1];
+    int n = net_saved(ss + 1, ps + 1), m = 1;
+    ss[0] = ssid, ps[0] = pass;
+    for (int i = 1; i <= n; i++)
+        if (ss[i] != ssid) ss[m] = ss[i], ps[m] = ps[i], m++;
+    write_saved(ss, ps, m < NET_SAVED ? m : NET_SAVED);
     Preferences p;
     p.begin("net", false);
     p.putBool("skip", false);
     p.end();
+    Serial.printf("[net] saved \"%s\" (%d network%s known)\n", ssid, m < NET_SAVED ? m : NET_SAVED, m == 1 ? "" : "s");
+    net_load_config();
+}
+
+void net_forget_ssid(const char *ssid)
+{
+    String ss[NET_SAVED], ps[NET_SAVED];
+    int n = net_saved(ss, ps), m = 0;
+    for (int i = 0; i < n; i++)
+        if (ss[i] != ssid) ss[m] = ss[i], ps[m] = ps[i], m++;
+    write_saved(ss, ps, m);
+    Serial.printf("[net] forgot \"%s\"\n", ssid);
+    net_load_config();
+}
+
+// The saved network to join: with one saved, that one; with more, the one
+// with the strongest signal in a scan (or the newest if none is in range).
+// Fills in its password.
+String net_best_saved(String *pass)
+{
+    String ss[NET_SAVED], ps[NET_SAVED];
+    int n = net_saved(ss, ps), best = 0, best_rssi = -1000;
+    if (!n) return "";
+    if (n > 1) {
+        WiFi.disconnect();  // a join still trying makes the scan fail
+        int found = WiFi.scanNetworks();
+        for (int j = 0; j < found; j++)
+            for (int i = 0; i < n; i++)
+                if (WiFi.SSID(j) == ss[i] && WiFi.RSSI(j) > best_rssi) best = i, best_rssi = WiFi.RSSI(j);
+        WiFi.scanDelete();
+        Serial.printf("[net] %d saved networks; %s\n", n,
+                      best_rssi > -1000 ? ("the strongest in range is \"" + ss[best] + "\"").c_str() : "none in range");
+    }
+    *pass = ps[best];
+    return ss[best];
 }
 
 void net_request_setup()
@@ -66,12 +144,11 @@ void net_request_setup()
     ESP.restart();
 }
 
-void net_forget()
+void net_forget()  // every saved network
 {
+    write_saved(nullptr, nullptr, 0);
     Preferences p;
     p.begin("net", false);
-    p.remove("ssid");
-    p.remove("pass");
     p.putBool("setup", true);
     p.end();
     Serial.println("[net] network forgotten, restarting into Wi-Fi setup");
@@ -96,15 +173,18 @@ bool net_wants_setup(bool boot_held)
     p.end();
     if (boot_held) Serial.println("[net] BOOT held: Wi-Fi setup");
     else if (flag) Serial.println("[net] setup requested");
-    else if (cfg.ssid.isEmpty() && !skip) Serial.println("[net] no network saved: Wi-Fi setup");
-    return boot_held || flag || (cfg.ssid.isEmpty() && !skip);
+    String ss[NET_SAVED];
+    bool none = !net_saved(ss, nullptr);
+    if (!boot_held && !flag && none && !skip) Serial.println("[net] no network saved: Wi-Fi setup");
+    return boot_held || flag || (none && !skip);
 }
 
 // ---------------------------------------------------------------- normal boot
 
 void net_begin()
 {
-    if (cfg.ssid.isEmpty() || wifi_off()) {
+    String ss[NET_SAVED];
+    if (!net_saved(ss, nullptr) || wifi_off()) {
         WiFi.mode(WIFI_OFF);
         Serial.println("[net] no network saved, USB only");
         return;
@@ -112,20 +192,21 @@ void net_begin()
     if (WiFi.status() != WL_CONNECTED) {  // the wizard usually joined already
         WiFi.mode(WIFI_STA);
         WiFi.setHostname("tinymac");
-        WiFi.begin(cfg.ssid.c_str(), cfg.pass.c_str());
+        String pass, ssid = net_best_saved(&pass);
+        WiFi.begin(ssid.c_str(), pass.c_str());
     }
     WiFi.setSleep(true);  // modem sleep: less heat and fewer interrupts while the Mac runs
     WiFi.setAutoReconnect(true);
     state = NET_CONNECTING;
     start_ms = millis();
-    Serial.printf("[net] joining \"%s\"\n", cfg.ssid.c_str());
+    Serial.println("[net] joining");
 }
 
 NetState net_state() { return state; }
 
 void net_status(char *ssid, size_t n, uint32_t *ip, int *rssi)
 {
-    snprintf(ssid, n, "%s", cfg.ssid.c_str());
+    snprintf(ssid, n, "%s", state == NET_ONLINE ? WiFi.SSID().c_str() : cfg.ssid.c_str());
     *ip = state == NET_ONLINE ? (uint32_t)WiFi.localIP() : 0;
     *rssi = state == NET_ONLINE ? WiFi.RSSI() : 0;
 }
@@ -200,6 +281,14 @@ void net_poll()
             state = NET_CONNECTING;
             start_ms = millis();
             Serial.println("[net] lost the network, rejoining");
+        }
+        // Down for 2 minutes with more than one network saved: maybe we've
+        // moved (home and work), so join the strongest saved one in range.
+        String ss[NET_SAVED];
+        if (millis() - start_ms > 120000 && net_saved(ss, nullptr) > 1) {
+            String pass, ssid = net_best_saved(&pass);
+            WiFi.begin(ssid.c_str(), pass.c_str());
+            start_ms = millis();
         }
         return;
     }

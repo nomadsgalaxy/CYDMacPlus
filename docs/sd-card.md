@@ -64,10 +64,14 @@ This is for the Tiny Mac's own screens (start-up, Wi-Fi setup, the insert-disk s
 ```
 wifi_ssid=Home
 wifi_pass=hunter22
+wifi2_ssid=Work
+wifi2_pass=correct-horse
 place=Philadelphia
 lat=39.95
 lon=-75.17
 ```
+
+The board remembers up to five networks (`wifi_ssid` to `wifi5_ssid`, each with its `_pass`). At start-up it joins the strongest one in range, and if the network drops for two minutes it looks again, so it follows you between home and work. Networks joined from the setup screen are added to the list (the newest first; the oldest drops off past five). There, saved networks have a check mark: tap one to join it without typing, or to forget it.
 
 ## Partitions
 

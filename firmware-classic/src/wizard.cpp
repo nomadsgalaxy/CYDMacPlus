@@ -252,7 +252,7 @@ bool wizard_keypad(const char *title, String &text, bool secret, const char *ok_
 struct Net {
     String ssid;
     int rssi;
-    bool open;
+    bool open, saved;
 };
 
 static int scan(Net *nets, int max)
@@ -272,11 +272,17 @@ static int scan(Net *nets, int max)
         String s = WiFi.SSID(i);
         bool dup = s.isEmpty();
         for (int j = 0; j < count && !dup; j++) dup = nets[j].ssid == s;
-        if (!dup) nets[count++] = {s, WiFi.RSSI(i), WiFi.encryptionType(i) == WIFI_AUTH_OPEN};
+        if (!dup) nets[count++] = {s, WiFi.RSSI(i), WiFi.encryptionType(i) == WIFI_AUTH_OPEN, false};
     }
     WiFi.scanDelete();
+    String saved[NET_SAVED];
+    int ns = net_saved(saved, nullptr);
+    for (int i = 0; i < count; i++)
+        for (int j = 0; j < ns; j++) nets[i].saved |= nets[i].ssid == saved[j];
     std::sort(nets, nets + count, [](const Net &a, const Net &b) { return a.rssi > b.rssi; });
-    Serial.printf("[wizard] found %d networks\n", count);
+    String list;  // in screen order, * for saved ones
+    for (int i = 0; i < count; i++) list += (i ? ", " : "") + nets[i].ssid + (nets[i].saved ? "*" : "");
+    Serial.printf("[wizard] found %d networks: %s\n", count, list.c_str());
     return count;
 }
 
@@ -302,8 +308,12 @@ static Pick choose(Net *nets, int n, int *chosen)
             const Net &e = nets[page * per + rows];
             int y = Y0 + rows * RH;
             String name = e.ssid;
-            while (tft->textWidth(name, 2) > 240) name.remove(name.length() - 1);
+            while (tft->textWidth(name, 2) > 222) name.remove(name.length() - 1);
             tft->drawString(name, 12, y + 7, 2);
+            if (e.saved) {  // a check mark: this Tiny Mac knows the password
+                tft->drawLine(242, y + 15, 246, y + 19, TFT_BLACK), tft->drawLine(246, y + 19, 254, y + 9, TFT_BLACK);
+                tft->drawLine(242, y + 16, 246, y + 20, TFT_BLACK), tft->drawLine(246, y + 20, 254, y + 10, TFT_BLACK);
+            }
             if (!e.open) padlock(262, y + 9);
             bars(278, y + 8, e.rssi);
             tft->drawFastHLine(6, y + RH - 1, W - 12, TFT_BLACK);
@@ -506,6 +516,28 @@ static bool phone_setup(Net *nets, int n)
     return joined;
 }
 
+// A network this Tiny Mac already knows: join it with the saved password,
+// or forget it.
+enum Known { KNOWN_JOIN, KNOWN_FORGET, KNOWN_CANCEL };
+static Known known(const String &ssid)
+{
+    window(ssid.c_str());
+    tft->setTextColor(TFT_BLACK, TFT_WHITE);
+    tft->drawCentreString("This Tiny Mac knows this network.", W / 2, 70, 2);
+    const Button join_b = {16, 150, 90, 36, "Join"}, forget_b = {115, 150, 90, 36, "Forget"},
+                 cancel_b = {214, 150, 90, 36, "Cancel"};
+    button(join_b, true);
+    button(forget_b);
+    button(cancel_b);
+    for (;;) {
+        int x, y;
+        tap(&x, &y);
+        if (join_b.hit(x, y)) return KNOWN_JOIN;
+        if (forget_b.hit(x, y)) return KNOWN_FORGET;
+        if (cancel_b.hit(x, y)) return KNOWN_CANCEL;
+    }
+}
+
 static bool join(const String &ssid, const String &pass)
 {
     window("Joining");
@@ -648,6 +680,17 @@ void wizard_run(TFT_eSPI &t)
         } else {
             ssid = nets[chosen].ssid;
             open = nets[chosen].open;
+            if (nets[chosen].saved) {
+                Known k = known(ssid);
+                if (k == KNOWN_CANCEL) continue;
+                if (k == KNOWN_FORGET) {
+                    net_forget_ssid(ssid.c_str());
+                    continue;
+                }
+                String ss[NET_SAVED], ps[NET_SAVED];
+                for (int i = 0, n = net_saved(ss, ps); i < n; i++)
+                    if (ss[i] == ssid) pass = ps[i], open = true;  // no typing: straight to joining
+            }
         }
         for (;;) {
             if (!open && !wizard_keypad(("Password for " + ssid).c_str(), pass, true, "Join", "Cancel")) break;
@@ -660,6 +703,7 @@ void wizard_run(TFT_eSPI &t)
                 return;
             }
             if (!failed(ssid)) break;
+            if (p == PICK_NET) open = nets[chosen].open;  // a saved password that didn't work: type it this time
         }
     }
 }
@@ -671,12 +715,13 @@ bool wizard_join_saved(TFT_eSPI &t)
     tft = &t;
     WiFi.mode(WIFI_STA);
     WiFi.setHostname("tinymac");
-    WiFi.begin(cfg.ssid.c_str(), cfg.pass.c_str());
     window("Joining");
     tft->setTextColor(TFT_BLACK, TFT_WHITE);
-    tft->drawCentreString(("Joining \"" + cfg.ssid + "\"...").c_str(), W / 2, 90, 2);
     tft->drawCentreString("Tap to start the Mac without Wi-Fi", W / 2, 190, 2);
-    Serial.printf("[wizard] joining saved network \"%s\"\n", cfg.ssid.c_str());
+    String pass, ssid = net_best_saved(&pass);
+    WiFi.begin(ssid.c_str(), pass.c_str());
+    tft->drawCentreString(("Joining \"" + ssid + "\"...").c_str(), W / 2, 90, 2);
+    Serial.printf("[wizard] joining saved network \"%s\"\n", ssid.c_str());
     uint32_t t0 = millis();
     int dots = 0;
     while (WiFi.status() != WL_CONNECTED) {

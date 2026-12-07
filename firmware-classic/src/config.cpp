@@ -22,6 +22,14 @@ static const Key KEYS[] = {
     {"wifi", "net", "wifi", CHOICE, "on|off", "off: no Wi-Fi at all, and no setup wizard", "on"},
     {"wifi_ssid", "net", "ssid", TEXT, nullptr, "Wi-Fi network name", ""},
     {"wifi_pass", "net", "pass", SECRET, nullptr, "Wi-Fi password (stored only, never shown or logged)", ""},
+    {"wifi2_ssid", "net", "ssid1", TEXT, nullptr, "another Wi-Fi network (up to wifi5_ssid)", ""},
+    {"wifi2_pass", "net", "pass1", SECRET, nullptr, "its password", ""},
+    {"wifi3_ssid", "net", "ssid2", TEXT, nullptr, "another Wi-Fi network", ""},
+    {"wifi3_pass", "net", "pass2", SECRET, nullptr, "its password", ""},
+    {"wifi4_ssid", "net", "ssid3", TEXT, nullptr, "another Wi-Fi network", ""},
+    {"wifi4_pass", "net", "pass3", SECRET, nullptr, "its password", ""},
+    {"wifi5_ssid", "net", "ssid4", TEXT, nullptr, "another Wi-Fi network", ""},
+    {"wifi5_pass", "net", "pass4", SECRET, nullptr, "its password", ""},
     {"place", "net", "place", TEXT, nullptr, "town name shown with the weather", ""},
     {"lat", "net", "lat", NUMBER, "-90|90", "latitude for the weather", ""},
     {"lon", "net", "lon", NUMBER, "-180|180", "longitude for the weather", ""},
@@ -86,7 +94,7 @@ void config_to_json(JsonObject out)
         if (k.kind == SECRET) {
             Preferences p;
             p.begin(k.ns, true);
-            out["wifi_pass_set"] = p.getString(k.nvs, "").length() > 0;
+            out[String(k.key) + "_set"] = p.getString(k.nvs, "").length() > 0;  // wifi_pass_set, wifi2_pass_set...
             p.end();
         } else {
             out[k.key] = config_get(k.key);

@@ -130,7 +130,7 @@ With Wi-Fi up, the Mac running and album art loaded, about 25 KB of heap stays f
 ## Starting up
 
 1. The first time, a touch check: tap the three circles and see where the dots land. Looks Good keeps the calibration (Anthony's, by default); Try Again runs the 5-point one.
-2. With no network saved, a Wi-Fi wizard: pick your network (signal bars, padlocks), type the password on a full-screen keyboard, join, and type your town for the weather. The keyboard has 32 x 50 px keys, types a key when your finger lifts (so sliding off one cancels it), and shows the key under your finger above it; shift once for a capital, twice quickly for caps lock, 123 and #+= for the rest. The password stays visible unless you tap Hide. "Use Phone" puts up a hotspot and a QR code instead, so you can type the password on your phone; "Skip" carries on with USB only. Or skip the typing entirely: put `wifi_ssid` and `wifi_pass` in `tinymac.cfg` on the card. `../tools/touchsim/` tests all of this against recorded taps.
+2. With no network saved, a Wi-Fi wizard: pick your network (signal bars, padlocks), type the password on a full-screen keyboard, join, and type your town for the weather. Networks you join are remembered (up to five, shown with a check mark: tap one to join it again or forget it), and the strongest one in range is joined at start-up. The keyboard has 32 x 50 px keys, types a key when your finger lifts (so sliding off one cancels it), and shows the key under your finger above it; shift once for a capital, twice quickly for caps lock, 123 and #+= for the rest. The password stays visible unless you tap Hide. "Use Phone" puts up a hotspot and a QR code instead, so you can type the password on your phone; "Skip" carries on with USB only. Or skip the typing entirely: put `wifi_ssid` and `wifi_pass` in `tinymac.cfg` on the card. `../tools/touchsim/` tests all of this against recorded taps.
 3. With a network saved, "Joining" until it connects (a tap skips to the Mac). If it can't join for 60 s, the wizard comes back.
 4. The network, the address and `tinymac.local` for 10 seconds (a tap skips it).
 5. The Mac boots from the card, timed like a Plus booting from its 800K drive (`disk=fast` skips the waiting), into Now Playing.
@@ -146,6 +146,7 @@ One table of keys (`src/config.cpp`) shared by `tinymac.cfg`, NVS and the `confi
 | `name` | text | `Tiny Mac` |
 | `wifi` | `on` or `off` (no Wi-Fi and no setup screen) | `on` |
 | `wifi_ssid`, `wifi_pass` | text; the password is never shown or logged. Empty in `tinymac.cfg` means not set | |
+| `wifi2_ssid` ... `wifi5_ssid`, `wifi2_pass` ... `wifi5_pass` | up to four more networks; the strongest in range is joined | |
 | `place`, `lat`, `lon` | the weather location | |
 | `units` | `f` or `c` | `f` |
 | `disk` | `real` or `fast` floppy timing | `real` |

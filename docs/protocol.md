@@ -130,7 +130,7 @@ sending, not more.
 | `hello` | `proto` (int), `name` (str), `fw` (str), `id` (str), `caps` (list of str), `auth` (bool: this link may control the device; always true on USB), `heap`, `min_heap` (int, bytes), `art` (str, id of the art it has) | answer to every host `hello` |
 | `cmd` | `cmd`: `playpause`, `next`, `prev`, `vol_up`, `vol_down` | the user pressed something. Volume only if the device has `vol` in `caps` |
 | `need_art` | `id` (str), `off` (int, byte offset, 0 to start) | the last `now` named art the device doesn't have, or the next chunk of art in progress |
-| `config` | every key in [Config](#config), with `wifi_pass` left out and `wifi_pass_set` (bool) in its place | answer to `config_get` and `config` |
+| `config` | every key in [Config](#config), with each password left out and `<key>_set` (bool) in its place (`wifi_pass_set`, `wifi2_pass_set`...) | answer to `config_get` and `config` |
 | `error` | `for` (str, the type it's about), `msg` (str) | a message was understood but refused (bad key, not authorized) |
 | `ota` | `state` (`none`, `idle`, `receiving`, `verifying`, `done`, `error`), `pct` (int), `msg` (str, optional) | when OTA state changes. `none` = this build can't update over the air |
 | `log` | `msg` (str) | only on links that asked (`hello` with `logs:true`, or `log_level`). Over USB the plain-text lines are the log, so this is for the LAN |
@@ -247,6 +247,7 @@ LittleFS), so the file, the web page and the sidecars share one vocabulary.
 | `name` | str | `Tiny Mac` | shown in mDNS and to hosts |
 | `wifi_ssid` | str | | network to join. `""` turns Wi-Fi off |
 | `wifi_pass` | str | | write-only |
+| `wifi2_ssid` ... `wifi5_ssid`, `wifi2_pass` ... `wifi5_pass` | str | | more networks (Tiny Mac Classic); the strongest in range is joined |
 | `place` | str | | weather place name, shown on screen |
 | `lat`, `lon` | num | | weather location |
 | `units` | `f` or `c` | `f` | temperature units |
