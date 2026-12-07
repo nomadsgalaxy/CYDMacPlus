@@ -12,6 +12,7 @@
 #include <esp_partition.h>
 #include <pngle.h>
 #include "card.h"
+extern "C" uint32_t umac_ram_size;  // machw.h
 #include "paging.h"
 extern "C" {
 #include "rom.h"
@@ -148,7 +149,8 @@ void rom_install_from_card()
         } else if (rom_patch_split(h)) {
             rom_problem = "this ROM can't be patched (try v3, 4D1F8172)";
         } else {
-            RomHeader hd = {{'T', 'M', 'A', 'C', 'R', 'O', 'M', '1'}, stored, 0, DISP_WIDTH, DISP_HEIGHT, UMAC_MEMSIZE, 0};
+            RomHeader hd = {{'T', 'M', 'A', 'C', 'R', 'O', 'M', '1'}, stored, 0, DISP_WIDTH, DISP_HEIGHT,
+                           (uint16_t)(umac_ram_size == 256 * 1024 ? 256 : 128), 0};  // 128: the patch 128K, 512K and 1M share
             hd.crc32 = 0;
             for (auto p : h) hd.crc32 = crc32_le(hd.crc32, p, ROM_PIECE);
             const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "macrom");
@@ -162,7 +164,7 @@ void rom_install_from_card()
                 rom_problem = "couldn't write the ROM to flash";
             } else {
                 Serial.printf("[rom] copied to flash, patched for %dx%d %dK (crc %08X)\n", DISP_WIDTH, DISP_HEIGHT,
-                              UMAC_MEMSIZE, (unsigned)hd.crc32);
+                              (unsigned)(umac_ram_size / 1024), (unsigned)hd.crc32);
             }
         }
     }

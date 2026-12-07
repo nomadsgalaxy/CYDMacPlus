@@ -7,6 +7,8 @@ The Tiny Mac Classic can use a Bluetooth keyboard and mouse, one of each at a ti
 - A **Bluetooth LE** (Bluetooth Smart, "BLE") keyboard or mouse. Most made in the last few years are; ones that only do classic Bluetooth won't show up.
 - A card with the **scratch partition** (docs/sd-card.md, "Partitions"). The Bluetooth firmware keeps most of the Mac's memory there (`ram_cache` 32), because the Bluetooth stack takes about 60 KB of the board's RAM. Without the partition there isn't enough RAM for the Mac.
 
+Tested so far (December 2026): Anthony's BLE keyboard pairs, types and reconnects by itself after a restart. The keypad and the Shift-prefixed keypad keys were checked key by key in the Calculator desk accessory. A Bluetooth mouse hasn't been tried with real hardware yet.
+
 ## Pairing
 
 1. Put the keyboard or mouse in pairing mode (usually a button held for a few seconds until a light blinks).
@@ -24,10 +26,12 @@ The Mac Plus keyboard has fewer keys than today's, so:
 
 | On your keyboard | On the Mac |
 |---|---|
-| ⌘ (Command), or Ctrl on a PC keyboard | Command |
+| ⌘ (Command), the Windows key, or Ctrl on a PC keyboard | Command |
 | Option / Alt | Option |
-| Shift, Caps Lock, letters, numbers, punctuation, Return, Tab, Space, Delete | the same |
-| Escape, function keys, the arrow keys, the numeric keypad | nothing (the Plus's arrow keys need a code the emulator can't send yet) |
+| Shift, Caps Lock, letters, numbers, punctuation, Return, Tab, Space, Delete, the arrow keys | the same |
+| The numeric keypad (digits, `.`, Enter, `+ - * / =`) | the Plus keypad's keys; Num Lock is its Clear key |
+| Escape | Command-period, the Mac's "stop" (Cancel in most dialogs) |
+| Function keys | nothing |
 
 The mouse moves the pointer; any button is the Mac's one button.
 
@@ -37,6 +41,7 @@ The mouse moves the pointer; any button is the Mac's one button.
 |---|---|---|
 | `bt_keyboard` | `on` or `off` | `on` (the Bluetooth firmware only) |
 | `ram_cache` | KB of the Mac's memory kept on the board | 32 with Bluetooth; more doesn't fit |
+| `ram` | the Mac's memory: `128K`, `256K`, `512K` or `1M` | `128K`; `1M` works with Bluetooth too (83% speed, about 8 KB of the board's RAM to spare) |
 
 ## How fast
 

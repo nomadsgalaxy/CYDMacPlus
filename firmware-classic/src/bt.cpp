@@ -19,7 +19,7 @@ static const NimBLEUUID HID("1812"), PROTOCOL_MODE("2A4E"), BOOT_KBD_IN("2A22"),
 // ---------------------------------------------------------------- reports to the Mac
 
 // HID usage (0x04-0x38, 0x39 caps lock) to the Mac Plus key; 0xff for none.
-// The Plus has no Escape, Control, function or (single-byte) arrow keys.
+// The Plus has no Control or function keys; Escape and the arrows are below.
 static const uint8_t usage_to_mac[0x3A] = {
     0xff, 0xff, 0xff, 0xff,                                                          // 00-03
     MKC_A, MKC_B, MKC_C, MKC_D, MKC_E, MKC_F, MKC_G, MKC_H, MKC_I, MKC_J, MKC_K,      // 04-0E
@@ -36,6 +36,56 @@ static void key(uint8_t mac, bool down)
 {
     uint8_t b = (mac << 1 | 1) | (down ? 0 : 0x80);
     classic_type_keys(&b, 1);
+}
+
+// The Plus keyboard's arrows and keypad send 0x79 first, then the key's byte
+// (0x80 for a release); its = / * + keys are Shift (0x71) plus an arrow's
+// byte. Checked one by one with the Calculator desk accessory. HID usages
+// 0x4F-0x63 to the byte; 0x100 marks the Shift ones.
+static uint16_t keypad_byte(uint8_t usage)
+{
+    static const uint16_t bytes[] = {
+        0x05, 0x0D, 0x11, 0x1B,           // 4F-52: right, left, down, up
+        0x0F, 0x11B, 0x105, 0x1D,         // 53-56: Num Lock (the Plus's Clear), /, *, -
+        0x10D, 0x19, 0x27, 0x29,          // 57-5A: +, Enter, 1, 2
+        0x2B, 0x2D, 0x2F, 0x31,           // 5B-5E: 3, 4, 5, 6
+        0x33, 0x37, 0x39, 0x25,           // 5F-62: 7, 8, 9, 0
+        0x03,                             // 63: .
+    };
+    if (usage == 0x67) return 0x111;  // =
+    return usage >= 0x4F && usage <= 0x63 ? bytes[usage - 0x4F] : 0;
+}
+
+static bool keypad(uint8_t usage, bool down)
+{
+    uint16_t k = keypad_byte(usage);
+    if (!k) return false;
+    uint8_t b[4];
+    int n = 0;
+    if ((k & 0x100) && down) b[n++] = 0x71;  // Shift
+    b[n++] = 0x79;
+    b[n++] = (k & 0xff) | (down ? 0 : 0x80);
+    if ((k & 0x100) && down) b[n++] = 0xF1;  // Shift up again
+    classic_type_keys(b, n);
+    return true;
+}
+
+// Escape has no Plus key: it's Command-period, the Mac's "stop".
+static void escape()
+{
+    const uint8_t b[4] = {MKC_Command << 1 | 1, MKC_Period << 1 | 1, MKC_Period << 1 | 0x81, MKC_Command << 1 | 0x81};
+    classic_type_keys(b, 4);
+}
+
+// One key going down or up, whatever kind it is.
+static void usage_key(uint8_t u, bool down)
+{
+    if (keypad(u, down)) return;
+    if (u == 0x29) {
+        if (down) escape();
+        return;
+    }
+    if (u >= 4 && u < sizeof(usage_to_mac) && usage_to_mac[u] != 0xff) key(usage_to_mac[u], down);
 }
 
 // Modifier bits: 0 Ctrl, 1 Shift, 2 Alt, 3 GUI, then the same on the right.
@@ -55,16 +105,10 @@ static void keyboard_report(const uint8_t *r, size_t len)
     static const uint8_t mod_key[3] = {MKC_Command, MKC_Shift, MKC_Option};
     for (int i = 0; i < 3; i++)
         if ((was ^ now) & (1 << i)) key(mod_key[i], now & (1 << i));
-    for (int i = 2; i < 8; i++) {  // released: in the last report, not in this one
-        uint8_t u = last[i];
-        if (u >= 4 && u < sizeof(usage_to_mac) && !memchr(r + 2, u, 6) && usage_to_mac[u] != 0xff)
-            key(usage_to_mac[u], false);
-    }
-    for (int i = 2; i < 8; i++) {  // pressed
-        uint8_t u = r[i];
-        if (u >= 4 && u < sizeof(usage_to_mac) && !memchr(last + 2, u, 6) && usage_to_mac[u] != 0xff)
-            key(usage_to_mac[u], true);
-    }
+    for (int i = 2; i < 8; i++)  // released: in the last report, not in this one
+        if (last[i] >= 4 && !memchr(r + 2, last[i], 6)) usage_key(last[i], false);
+    for (int i = 2; i < 8; i++)  // pressed
+        if (r[i] >= 4 && !memchr(last + 2, r[i], 6)) usage_key(r[i], true);
     memcpy(last, r, 8);
 }
 

@@ -33,7 +33,11 @@
 #include "rom.h"
 
 #define ROM_ADDR        0x400000        /* Regular base (and 0, when overlay=0 */
-#define RAM_SIZE        (1024*UMAC_MEMSIZE)
+/* Tiny Mac: the Mac's RAM size is chosen at power-up (ram=128K, 256K, 512K or
+ * 1M), always a power of two, so wrapping an address is a mask. */
+extern uint32_t umac_ram_size;
+#define RAM_SIZE        umac_ram_size
+#define RAM_SIZE_MAX    (1024 * 1024)
 #define RAM_HIGH_ADDR   0x600000
 
 #define PV_SONY_ADDR    0xc00069        /* Magic address for replacement driver PV ops */
@@ -90,12 +94,7 @@ extern int overlay;
 /* RAM: always at 0x600000-0x7fffff, sometimes at 0 (0 most likely so check first!) */
 #define IS_RAM(x)       ((!overlay && ((ADR24(x) & 0xc00000) == 0)) || ((ADR24(x) & 0xe00000) == RAM_HIGH_ADDR))
 
-/* For regular power-of-two memory sizes, this should resolve to a
- * simple mask (i.e. be fast).  For non-Po2 (e.g. a Mac208K), this
- * involves a divide when an access is made off the end of memory.
- * But, that should never happen post-boot.
- */
-#define CLAMP_RAM_ADDR(x) ((x) >= RAM_SIZE ? (x) % RAM_SIZE : (x))
+#define CLAMP_RAM_ADDR(x) ((x) & (RAM_SIZE - 1))
 
 #define IS_VIA(x)       ((ADR24(x) & 0xe80000) == 0xe80000)
 #define IS_IWM(x)       ((ADR24(x) >= 0xdfe1ff) && (ADR24(x) < (0xdfe1ff + 0x2000)))
@@ -133,23 +132,23 @@ extern int overlay;
 /* Specific RAM/ROM access: */
 
 /* Tiny Mac: guest RAM is paged. The ESP32 has ~250 KB of free 8-bit RAM
- * but no single block over ~110 KB, so RAM is a table of 256-byte pages
+ * but no single block over ~110 KB, so RAM is a table of 1 KB pages
  * pointing into whatever heap blocks the board could get. The framebuffer
  * pages point into one contiguous buffer so the display can read it.
- * 68000 word/long accesses are even-aligned, so only a long at offset 0xfe
+ * 68000 word/long accesses are even-aligned, so only a long at offset 0x3fe
  * (or an odd word, which a real 68000 would trap) can straddle pages.
  */
-#define RAM_PAGE_SHIFT  8
+#define RAM_PAGE_SHIFT  10  /* 1 KB pages: a 1 MB Mac's tables stay at 4 KB each */
 #define RAM_PAGE_MASK   ((1 << RAM_PAGE_SHIFT) - 1)
 #define RAM_PAGES       (RAM_SIZE >> RAM_PAGE_SHIFT)
-extern uint8_t *umac_ram_pages[RAM_PAGES];
+extern uint8_t **umac_ram_pages;  /* RAM_PAGES entries, allocated by the platform */
 /* Tiny Mac: paged guest RAM. A page that isn't in SRAM has a NULL entry and
  * the platform's umac_ram_fault() brings it in. Writes go through their own
  * table: a page not yet written since it came in has no write entry, so the
  * first write faults once (umac_ram_wfault() marks it dirty), and after that
  * a write costs what a read does. Without paging both tables are full and
  * nothing ever faults. */
-extern uint8_t *umac_ram_wpages[RAM_PAGES];
+extern uint8_t **umac_ram_wpages;
 uint8_t *umac_ram_fault(uint32_t page);
 uint8_t *umac_ram_wfault(uint32_t page);
 static inline uint8_t *ram_page(uint32_t page)

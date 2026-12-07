@@ -76,8 +76,9 @@ static unsigned int g_int_controller_pending = 0;      /* list of pending interr
 static unsigned int g_int_controller_highest_int = 0;  /* Highest pending interrupt */
 
 uint8_t *_ram_base;
-uint8_t *umac_ram_pages[RAM_PAGES];  /* filled by the platform before umac_init() */
-uint8_t *umac_ram_wpages[RAM_PAGES];  /* the same pages, for writes (machw.h) */
+uint32_t umac_ram_size = 128 * 1024;  /* set by the platform before umac_init() */
+uint8_t **umac_ram_pages;   /* allocated and filled by the platform before umac_init() */
+uint8_t **umac_ram_wpages;  /* the same pages, for writes (machw.h) */
 /* Without paged RAM every page is mapped in both tables and these are never called. */
 __attribute__((weak)) uint8_t *umac_ram_fault(uint32_t page) { (void)page; abort(); }
 __attribute__((weak)) uint8_t *umac_ram_wfault(uint32_t page) { (void)page; abort(); }
@@ -223,6 +224,7 @@ static uint8_t  via_rb_in(void)
  */
 #define KBD_CMD_GET_MODEL       0x16
 #define KBD_CMD_INQUIRY         0x10
+#define KBD_CMD_INSTANT         0x14  /* Tiny Mac: the ROM asks for a keypad key's second byte with this */
 #define KBD_MODEL               5
 #define KBD_RSP_NULL            0x7b
 
@@ -251,6 +253,7 @@ static void     kbd_rx(uint8_t data)
                 via_sr_rx(0x01 | (KBD_MODEL << 1));
                 break;
         case KBD_CMD_INQUIRY:
+        case KBD_CMD_INSTANT:
                 if (kbd_pending_evt == -1) {
                         via_sr_rx(KBD_RSP_NULL);
                 } else {

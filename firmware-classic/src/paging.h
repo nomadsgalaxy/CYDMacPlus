@@ -13,6 +13,7 @@ struct PagingStats {
 // partition or the cache memory.
 bool paging_begin(int cache_kb, int pinned_kb, uint32_t fb_first_page, uint32_t heap_reserve);
 bool paging_active();
+bool paging_possible();  // the card has a scratch partition big enough for the Mac's RAM
 const PagingStats &paging_stats();
 // main.cpp: the card went while the Mac's memory was on it.
 void classic_ram_card_gone();

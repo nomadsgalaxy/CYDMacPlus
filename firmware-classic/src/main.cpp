@@ -45,17 +45,14 @@ static const int PIN_BOOT = 0;
 static const int PIN_LED_R = 4, PIN_LED_G = 16, PIN_LED_B = 17;  // active low
 static const int LCD_W = 320, LCD_H = 240;
 
-static_assert(FB_START % 256 == 0, "framebuffer must start on a RAM page");
-// The framebuffer buffer is rounded up to whole pages; the guest RAM just
-// past the end of the screen lives in its tail.
-static const uint32_t FB_PAGES = (FB_SIZE + 255) >> RAM_PAGE_SHIFT;
 static const int FB_ROW = DISP_WIDTH / 8;
 static const uint32_t CAPS = MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL;
 static const size_t HEAP_RESERVE = 12 * 1024;  // left for Wi-Fi buffers, mDNS, JSON and art (the card costs 15 KB, so 16 KB no longer fit)
 
 static TFT_eSPI tft;
 static Preferences prefs;
-static uint8_t *fb;
+static uint8_t *fb;         // the framebuffer the display reads (inside fb_region)
+static uint8_t *fb_region;  // the pages from the framebuffer's to the top of RAM, in one block
 static disc_descr_t discs[DISC_NUM_DRIVES];
 static uint32_t boot_ms;
 
@@ -89,9 +86,11 @@ static const uint8_t *load_rom()
     Serial.printf("[classic] ROM: original checksum %08X, patched for %ux%u %uK, crc %08X (stored %08X)\n",
                   (unsigned)h.orig_checksum, h.width, h.height, h.memsize_kb, (unsigned)crc, (unsigned)h.crc32);
     if (crc != h.crc32) return asset_error = "ROM partition is corrupt (crc mismatch)", nullptr;
-    if (h.width != DISP_WIDTH || h.height != DISP_HEIGHT || h.memsize_kb != UMAC_MEMSIZE) {
+    // The memory size only shows in the patch for a 256K Mac (128 marks the
+    // one patch that serves 128K, 512K and 1M, whose sizes the ROM finds itself).
+    if (h.width != DISP_WIDTH || h.height != DISP_HEIGHT || (h.memsize_kb == 256) != (RAM_SIZE == 256 * 1024)) {
         snprintf(asset_msg, sizeof(asset_msg), "ROM is patched for %ux%u %uK, firmware wants %ux%u %uK", h.width,
-                 h.height, h.memsize_kb, DISP_WIDTH, DISP_HEIGHT, UMAC_MEMSIZE);
+                 h.height, h.memsize_kb, DISP_WIDTH, DISP_HEIGHT, (unsigned)(RAM_SIZE / 1024));
         return asset_error = asset_msg, nullptr;
     }
     // A copy patched by an older firmware has no disk-inserted VBL task in its
@@ -296,37 +295,64 @@ extern "C" void umac_disc_ejected(int drive)
 static size_t ram_chunks = 0;
 static uint8_t *ram_chunk_ptr[16];  // so an update can hand the memory back
 
+// ram=128K, 256K, 512K or 1M. More than 128K only fits paged, so without
+// the card's scratch partition it's 128K. Before the ROM is installed: a 256K
+// Mac needs its own ROM patch.
+static void choose_ram_size()
+{
+    String r = config_get("ram");
+    uint32_t kb = r == "1M" ? 1024 : r == "512K" ? 512 : r == "256K" ? 256 : 128;
+    umac_ram_size = kb * 1024;
+    if (kb > 128 && !paging_possible()) {
+        Serial.printf("[ram] ram=%s needs the card's scratch partition: 128K\n", r.c_str());
+        umac_ram_size = 128 * 1024;
+    }
+}
+
 static bool alloc_guest_ram()
 {
-    fb = (uint8_t *)heap_caps_malloc(FB_PAGES << RAM_PAGE_SHIFT, CAPS);
-    if (!fb) return false;
-    memset(fb, 0, FB_PAGES << RAM_PAGE_SHIFT);
-    const uint32_t fb_first = FB_START >> RAM_PAGE_SHIFT, fb_pages = FB_PAGES;
-    for (uint32_t i = 0; i < fb_pages; i++) umac_ram_pages[fb_first + i] = fb + (i << RAM_PAGE_SHIFT);
+    // The page tables, sized for this Mac (1 KB pages).
+    umac_ram_pages = (uint8_t **)calloc(RAM_PAGES, sizeof(uint8_t *));
+    umac_ram_wpages = (uint8_t **)calloc(RAM_PAGES, sizeof(uint8_t *));
+    if (!umac_ram_pages || !umac_ram_wpages) return false;
+    // The framebuffer isn't page-aligned: its pages, up to the top of RAM, are one block the display reads.
+    const uint32_t fb_first = FB_START >> RAM_PAGE_SHIFT, fb_pages = RAM_PAGES - fb_first;
+    fb_region = (uint8_t *)heap_caps_malloc(fb_pages << RAM_PAGE_SHIFT, CAPS);
+    if (!fb_region) return false;
+    memset(fb_region, 0, fb_pages << RAM_PAGE_SHIFT);
+    for (uint32_t i = 0; i < fb_pages; i++) umac_ram_pages[fb_first + i] = fb_region + (i << RAM_PAGE_SHIFT);
+    memcpy(umac_ram_wpages + fb_first, umac_ram_pages + fb_first, fb_pages * sizeof(uint8_t *));
+    fb = fb_region + (FB_START - (fb_first << RAM_PAGE_SHIFT));
     // ram_cache=N (KB): the Mac's RAM on the card's scratch partition, N KB of it in SRAM.
     // With Bluetooth on, 32 KB unless set: the BLE stack needs the RAM (docs/flash-and-ram.md).
     bool bt = config_get("bt_keyboard") == "on";
-    int cache_kb = config_get("ram_cache").length() ? config_get("ram_cache").toInt() : bt ? 32 : 0;
+    int cache_kb = config_get("ram_cache").length() ? config_get("ram_cache").toInt()
+                   : bt                       ? 32
+                   : RAM_SIZE > 128 * 1024    ? 64  // a bigger Mac only fits paged
+                                              : 0;
+    if (RAM_SIZE > 128 * 1024 && cache_kb <= 0) cache_kb = 64;
     if (bt && (cache_kb <= 0 || cache_kb > 48)) {  // with the BLE stack up there's no room for more
         Serial.printf("[ram] ram_cache %d doesn't fit with Bluetooth on: using 32\n", cache_kb);
         cache_kb = 32;
     }
-    if (cache_kb > 0 && cache_kb < UMAC_MEMSIZE && paging_begin(cache_kb, 8, fb_first, HEAP_RESERVE)) return true;
+    // Bluetooth's connections take heap after the Mac starts: leave it 10 KB more (the cache gets what's left).
+    uint32_t reserve = HEAP_RESERVE + (bt ? 10 * 1024 : 0);
+    if (cache_kb > 0 && (uint32_t)cache_kb < RAM_SIZE / 1024 && paging_begin(cache_kb, 8, fb_first, reserve))
+        return true;
+    if (RAM_SIZE > 128 * 1024) return false;  // only a 128K Mac fits in SRAM
 
     uint32_t page = 0;
     while (page < RAM_PAGES) {
-        if (page == fb_first) {
-            page += fb_pages;
-            continue;
-        }
-        uint32_t want = (page < fb_first ? fb_first : RAM_PAGES) - page;  // pages up to the next hole
+        if (page >= fb_first) break;
+        uint32_t want = fb_first - page;
         size_t free_now = heap_caps_get_free_size(CAPS);
         size_t largest = heap_caps_get_largest_free_block(CAPS);
-        if (free_now < HEAP_RESERVE + 256) break;
-        size_t take = largest > 32 ? (largest - 32) & ~(size_t)255 : 0;
-        if (take > free_now - HEAP_RESERVE) take = (free_now - HEAP_RESERVE) & ~(size_t)255;
+        const size_t PG = 1 << RAM_PAGE_SHIFT;
+        if (free_now < HEAP_RESERVE + PG) break;
+        size_t take = largest > 32 ? (largest - 32) & ~(PG - 1) : 0;
+        if (take > free_now - HEAP_RESERVE) take = (free_now - HEAP_RESERVE) & ~(PG - 1);
         if (take > (size_t)want << RAM_PAGE_SHIFT) take = (size_t)want << RAM_PAGE_SHIFT;
-        if (take < 256) break;
+        if (take < PG) break;
         uint8_t *blk = (uint8_t *)heap_caps_malloc(take, CAPS);
         if (!blk) break;
         memset(blk, 0, take);
@@ -334,15 +360,15 @@ static bool alloc_guest_ram()
                       (unsigned)take, blk, (unsigned)page, (unsigned)(page + (take >> RAM_PAGE_SHIFT) - 1));
         if (ram_chunks < 16) ram_chunk_ptr[ram_chunks] = blk;
         ram_chunks++;
-        for (size_t off = 0; off < take; off += 256) umac_ram_pages[page++] = blk + off;
+        for (size_t off = 0; off < take; off += PG) umac_ram_pages[page++] = blk + off;
     }
-    if (page < RAM_PAGES) {
+    if (page < fb_first) {
         Serial.printf("[classic] FAIL: only %u of %u KB guest RAM fits (free %u, largest %u, reserve %u)\n",
-                      (unsigned)(page / 4), (unsigned)UMAC_MEMSIZE, (unsigned)heap_caps_get_free_size(CAPS),
+                      (unsigned)page, (unsigned)(RAM_SIZE / 1024), (unsigned)heap_caps_get_free_size(CAPS),
                       (unsigned)heap_caps_get_largest_free_block(CAPS), (unsigned)HEAP_RESERVE);
         return false;
     }
-    memcpy(umac_ram_wpages, umac_ram_pages, sizeof(umac_ram_wpages));  // all in SRAM: writes never fault
+    memcpy(umac_ram_wpages, umac_ram_pages, RAM_PAGES * sizeof(uint8_t *));  // all in SRAM: writes never fault
     return true;
 }
 
@@ -1262,7 +1288,7 @@ void setup()
     }
     pinMode(PIN_BOOT, INPUT_PULLUP);
     Serial.printf("\n[classic] Tiny Mac Classic %s: Mac Plus, %uK RAM, %ux%u screen\n", CLASSIC_FW_VERSION,
-                  (unsigned)UMAC_MEMSIZE, DISP_WIDTH, DISP_HEIGHT);
+                  (unsigned)(RAM_SIZE / 1024), DISP_WIDTH, DISP_HEIGHT);
     Serial.printf("[classic] reset reason %d\n", (int)esp_reset_reason());
     Serial.printf("[classic] heap at boot: free %u largest %u\n", (unsigned)heap_caps_get_free_size(CAPS),
                   (unsigned)heap_caps_get_largest_free_block(CAPS));
@@ -1286,6 +1312,7 @@ void setup()
     heap("before the card");
     card_begin();
     heap("card mounted");
+    choose_ram_size();
     rom_install_from_card();  // needs 128 KB in 16 KB blocks: before Wi-Fi and the Mac take the heap
     heap("after the ROM");
     logo_load();
@@ -1363,7 +1390,7 @@ void setup()
         halt(config_get("bt_keyboard") == "on" ? "Bluetooth needs the card's scratch partition (docs/keyboard.md)"
                                                 : "not enough RAM for the guest (see serial log)");
     Serial.printf("[classic] guest RAM %u KB in %u chunks + %u B framebuffer; heap left: free %u largest %u\n",
-                  (unsigned)UMAC_MEMSIZE, (unsigned)ram_chunks, (unsigned)FB_SIZE,
+                  (unsigned)(RAM_SIZE / 1024), (unsigned)ram_chunks, (unsigned)FB_SIZE,
                   (unsigned)heap_caps_get_free_size(CAPS), (unsigned)heap_caps_get_largest_free_block(CAPS));
 
     umac_init(umac_ram_pages[0], (void *)rom, fb, discs);
@@ -1425,8 +1452,8 @@ void classic_stop_mac_for_update()
     mac_stopped = true;
     delay(30);  // core 1 parks at the top of loop()
     for (size_t i = 0; i < ram_chunks && i < 16; i++) free(ram_chunk_ptr[i]);
-    free(fb);
-    fb = nullptr;
+    free(fb_region);
+    fb = fb_region = nullptr;
     tft.fillScreen(TFT_WHITE);
     tft.setTextColor(TFT_BLACK, TFT_WHITE);
     tft.drawCentreString("Updating Tiny Mac...", LCD_W / 2, LCD_H / 2 - 20, 4);

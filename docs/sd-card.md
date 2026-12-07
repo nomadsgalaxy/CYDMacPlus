@@ -102,3 +102,5 @@ With `ram_cache=32` (KB) in `tinymac.cfg`, the Mac's memory lives on the scratch
 
 The catch: the Mac's memory is on the card, so pulling the card can't work like ejecting a floppy. The screen says the card is out, and the Tiny Mac starts again when it's back. `ram_cache=0` (the default) keeps everything in the board's RAM, and a pulled card ejects the disk instead.
 
+`ram=1M` (or `512K`, `256K`) gives the Mac more memory: a 1 MB Mac Plus, like the real one shipped with. Anything over 128K lives on the scratch partition (64 KB of it in the board's RAM unless `ram_cache` says otherwise), so it needs the partition; without one the Mac stays at 128K. Booting takes longer while the System spreads out (26 s to Now Playing instead of 17), and then it runs as fast as ever.
+

@@ -38,7 +38,9 @@ static const Key KEYS[] = {
     {"bt_keyboard", "tmclassic", "bt", CHOICE, "on|off",
      "the Bluetooth keyboard and mouse (the -bt firmware only; also makes ram_cache 32 unless it's set)", "on"},
 #endif
-    {"ram_cache", "tmclassic", "rcache", NUMBER, "0|128",
+    {"ram", "tmclassic", "ram", CHOICE, "128K|256K|512K|1M",
+     "the Mac's memory; more than 128K is paged to the card's scratch partition", "128K"},
+    {"ram_cache", "tmclassic", "rcache", NUMBER, "0|1024",
      "KB of the Mac's RAM kept in SRAM, the rest paged to the card's scratch partition (0: all in SRAM; "
      "unset: 0, or 32 with bt_keyboard=on)", ""},
     {"disk", "tmclassic", "disk", CHOICE, "real|fast", "floppy timing: like a real 800K drive, or no waiting", "real"},

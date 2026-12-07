@@ -150,7 +150,7 @@ static void     rom_patch_plusv3(uint8_t *rom_base)
          * - No IWM init
          * - new Sound?
          */
-#if UMAC_MEMSIZE > 128 && UMAC_MEMSIZE < 512
+        if (RAM_SIZE > 128 * 1024 && RAM_SIZE < 512 * 1024) {  /* Tiny Mac: chosen at power-up */
         /* Hack to change memtop: try out a 256K Mac :) */
         for (int i = 0x376; i < 0x37e; i += 2)
                 ROM_WR16(i, M68K_INST_NOP);
@@ -166,7 +166,7 @@ static void     rom_patch_plusv3(uint8_t *rom_base)
          * allowing the ROM checksum to fail (it returns failure, then
          * we carry on).  This avoids wild RAM addrs being accessed.
          */
-#endif
+        }
 
 #if DISP_WIDTH != 512 || DISP_HEIGHT != 342
 #define SCREEN_SIZE                     (DISP_WIDTH*DISP_HEIGHT/8)
