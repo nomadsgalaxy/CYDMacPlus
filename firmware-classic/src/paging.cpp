@@ -8,6 +8,9 @@
 // finds still unmapped are evicted, and only dirty ones are written. A page
 // never written yet is zero-filled instead of read.
 #include <SD.h>
+#include <sd_diskio.h>
+#include "ff.h"
+#include "diskio.h"
 #include "classic.h"
 #include "card.h"
 #include "paging.h"
@@ -26,6 +29,12 @@ static uint8_t *on_card;     // bit per page: the card has it (it was evicted di
 static uint8_t *dirty_bits;  // bit per page: written since it came in
 static bool active;
 static PagingStats st;
+static uint8_t pdrv = 0xFF;  // the card's FatFs drive, for multi-sector reads
+
+// The SD library keeps its drive number private and only reads one sector per
+// command; ff_sd_read() reads a page's sectors in one (CMD18), which saves the
+// card's access time on the second. Found by its size and type: there's one card.
+DRESULT ff_sd_read(uint8_t pdrv, uint8_t *buffer, DWORD sector, UINT count);
 
 bool paging_active() { return active; }
 const PagingStats &paging_stats() { return st; }
@@ -50,6 +59,11 @@ static bool find_swap()
         uint32_t count = e[12] | e[13] << 8 | e[14] << 16 | (uint32_t)e[15] << 24;
         if (e[4] == 0xDA && count >= RAM_SIZE / 512) swap_lba = start;
     }
+    for (uint8_t d = 0; ok && d < FF_VOLUMES && pdrv == 0xFF; d++)
+        if (sdcard_type(d) == SD.cardType() && sdcard_num_sectors(d) == SD.numSectors()) pdrv = d;
+    uint8_t *check = ok && pdrv != 0xFF ? (uint8_t *)malloc(1024) : nullptr;  // the MBR both ways, then sector 1
+    if (!check || ff_sd_read(pdrv, check, 0, 2) != RES_OK || memcmp(check, mbr, 512)) pdrv = 0xFF;
+    free(check);
     free(mbr);
     return swap_lba != 0;
 }
@@ -58,9 +72,12 @@ static void card_io(bool write, uint8_t *buf, int p)
 {
     uint32_t t0 = micros();
     bool ok = true;
-    for (int s = 0; s < SECTORS && ok; s++)
-        ok = write ? SD.writeRAW(buf + s * 512, swap_lba + p * SECTORS + s)
-                   : SD.readRAW(buf + s * 512, swap_lba + p * SECTORS + s);
+    if (!write && pdrv != 0xFF && sdcard_type(pdrv) != CARD_NONE)  // the card can be remounted under us
+        ok = ff_sd_read(pdrv, buf, swap_lba + p * SECTORS, SECTORS) == RES_OK;
+    else
+        for (int s = 0; s < SECTORS && ok; s++)
+            ok = write ? SD.writeRAW(buf + s * 512, swap_lba + p * SECTORS + s)
+                       : SD.readRAW(buf + s * 512, swap_lba + p * SECTORS + s);
     st.io_us += micros() - t0;
     if (!ok) {  // the Mac's memory went with the card: say so and start again when it's back
         active = false;
@@ -173,8 +190,9 @@ bool paging_begin(int cache_kb, int pinned_kb, uint32_t fb_first_page, uint32_t 
     hand = 0;
     active = true;
     Serial.printf("[ram] paged: %u KB for the Mac, %d KB of it in SRAM (%d KB pinned), the rest on the card from "
-                  "sector %u; heap left: free %u largest %u\n",
+                  "sector %u (%s reads); heap left: free %u largest %u\n",
                   (unsigned)(RAM_SIZE / 1024), nframes * PAGE / 1024, pinned_kb, (unsigned)swap_lba,
+                  pdrv != 0xFF ? "2-sector" : "1-sector",
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     return true;
