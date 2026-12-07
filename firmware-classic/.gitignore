@@ -1,0 +1,9 @@
+# Apple ROMs, System disks and anything built from them never go in git.
+vendor/
+build/
+guest/build/
+.pio/
+*.rom
+*.dsk
+*.img
+data/

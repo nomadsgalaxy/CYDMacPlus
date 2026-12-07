@@ -1,0 +1,9 @@
+# Tiny Mac Classic, 4 MB flash. The Mac ROM and the boot disk live in their
+# own raw partitions and are memory-mapped, so they cost no RAM. "config"
+# is a small LittleFS for tinymac.cfg (pio run -t uploadfs, from data/).
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000
+app0,     app,  factory, 0x10000,  0x1F0000
+macrom,   data, 0x40,    0x200000, 0x30000
+macdisk,  data, 0x41,    0x230000, 0x1B0000
+config,   data, spiffs,  0x3E0000, 0x10000
