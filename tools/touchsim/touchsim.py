@@ -401,7 +401,12 @@ NAV_TARGETS = [("network row %d" % r, (4, 40 + r * 30, 312, 29)) for r in range(
     ("Rescan", (4, 200, 74, 36)), ("Other...", (82, 200, 74, 36)), ("Use Phone", (160, 200, 82, 36)),
     ("Skip", (246, 200, 70, 36)), ("Try Again", (40, 150, 110, 32)), ("Other Network", (170, 150, 110, 32)),
     ("touch: Try Again", (24, 198, 124, 36)), ("touch: Looks Good", (172, 198, 124, 36)),
-    ("phone: Cancel", (116, 200, 88, 34)), ("Cancel (keyboard)", (0, 0, 64, 34)), ("Join (keyboard)", (224, 190, 96, 50))]
+    ("phone: Cancel", (116, 200, 88, 34)), ("Cancel (keyboard)", (0, 0, 64, 34)), ("Join (keyboard)", (224, 190, 96, 50)),
+    # Bluetooth (the -bt build): the picker's buttons, the device list, the pairing screen's buttons.
+    ("picker: Bluetooth", (112, 200, 96, 36)), ("picker: Cancel (bt)", (216, 200, 96, 36)),
+    ("bt: device row 1", (4, 40, 312, 29)), ("bt: device row 3", (4, 100, 312, 29)),
+    ("bt: Scan Again", (40, 200, 110, 36)), ("bt: Done", (170, 200, 110, 36)),
+    ("bt: Forget", (40, 150, 110, 36)), ("bt: Cancel", (170, 150, 110, 36))]
 
 
 def nav_trials(model, trials, opt):

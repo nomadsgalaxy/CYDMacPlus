@@ -17,6 +17,7 @@
 #include "card.h"
 #include "keyboard.h"
 #include "touch.h"
+#include "bt.h"
 
 static TFT_eSPI *tft;
 static const int W = 320, H = 240;
@@ -797,7 +798,12 @@ bool wizard_disk_picker(TFT_eSPI &t, bool full, String *name)
     int n = card_list_disks(names, 40);
     Serial.printf("[disk] picker: %d disk images\n", n);
     const int RH = 30, Y0 = 40, per = n > 5 ? 4 : 5;
+#ifdef TINYMAC_BT
+    const Button eject_b = {8, 200, 96, 36, "Eject"}, bt_b = {112, 200, 96, 36, "Bluetooth"},
+                 cancel_b = {216, 200, 96, 36, "Cancel"};
+#else
     const Button eject_b = {40, 200, 110, 36, "Eject"}, cancel_b = {170, 200, 110, 36, "Cancel"};
+#endif
     int page = 0;
     for (;;) {
         window("Second Disk");
@@ -818,10 +824,19 @@ bool wizard_disk_picker(TFT_eSPI &t, bool full, String *name)
         }
         tft->drawFastHLine(0, 194, W, TFT_BLACK);
         if (full) button(eject_b);
+#ifdef TINYMAC_BT
+        button(bt_b);
+#endif
         button(cancel_b, !full);
         int x, y;
         if (!tap(&x, &y, 60000)) return false;  // left alone: back to the Mac
         if (cancel_b.hit(x, y)) return false;
+#ifdef TINYMAC_BT
+        if (bt_b.hit(x, y)) {
+            *name = WIZARD_BLUETOOTH;
+            return true;
+        }
+#endif
         if (full && eject_b.hit(x, y)) {
             *name = "";
             return true;
@@ -842,3 +857,84 @@ bool wizard_disk_picker(TFT_eSPI &t, bool full, String *name)
         }
     }
 }
+
+#ifdef TINYMAC_BT
+// Bluetooth, Chooser style: the keyboards and mice in range, paired ones
+// checked. Tap a new one to pair it (a keyboard shows a number to type on
+// it), a paired one to forget it.
+void wizard_bluetooth(TFT_eSPI &t)
+{
+    tft = &t;
+    static BtDevice devs[8];
+    const int RH = 30, Y0 = 40;
+    const Button again_b = {40, 200, 110, 36, "Scan Again"}, done_b = {170, 200, 110, 36, "Done"};
+    for (;;) {
+        window("Bluetooth");
+        tft->setTextColor(TFT_BLACK, TFT_WHITE);
+        tft->drawCentreString("Looking for keyboards and mice...", W / 2, 110, 2);
+        int n = bt_scan(devs, 5, 4000);
+        String list;
+        for (int i = 0; i < n; i++) list += (i ? ", " : "") + String(devs[i].name) + (devs[i].paired ? "*" : "");
+        Serial.printf("[bt] found %d: %s\n", n, list.c_str());
+        window("Bluetooth");
+        tft->setTextColor(TFT_BLACK, TFT_WHITE);
+        tft->drawCentreString(n ? "Tap one to pair it (or forget it)" : "None in range. Put it in pairing mode.", W / 2,
+                              22, 2);
+        for (int i = 0; i < n; i++) {
+            int y = Y0 + i * RH;
+            String nm = devs[i].name;
+            while (tft->textWidth(nm, 2) > 190) nm.remove(nm.length() - 1);
+            tft->drawString(nm, 12, y + 7, 2);
+            const char *kind = devs[i].kind == BT_KEYBOARD ? "keyboard" : devs[i].kind == BT_MOUSE ? "mouse" : "";
+            tft->drawRightString(kind, 290, y + 7, 2);
+            if (devs[i].paired) {  // the check mark, as for Wi-Fi
+                tft->drawLine(296, y + 15, 300, y + 19, TFT_BLACK), tft->drawLine(300, y + 19, 308, y + 9, TFT_BLACK);
+                tft->drawLine(296, y + 16, 300, y + 20, TFT_BLACK), tft->drawLine(300, y + 20, 308, y + 10, TFT_BLACK);
+            }
+            tft->drawFastHLine(6, y + RH - 1, W - 12, TFT_BLACK);
+        }
+        tft->drawFastHLine(0, 194, W, TFT_BLACK);
+        button(again_b);
+        button(done_b, true);
+        int x, y;
+        for (;;) {
+            if (!tap(&x, &y, 120000) || done_b.hit(x, y)) return;
+            if (again_b.hit(x, y)) break;
+            int r = (y - Y0) / RH;
+            if (y < Y0 || r >= n) continue;
+            BtDevice &d = devs[r];
+            if (d.paired) {
+                window(d.name);
+                tft->setTextColor(TFT_BLACK, TFT_WHITE);
+                tft->drawCentreString("This Tiny Mac is paired with it.", W / 2, 70, 2);
+                const Button forget_b = {40, 150, 110, 36, "Forget"}, cancel_b = {170, 150, 110, 36, "Cancel"};
+                button(forget_b);
+                button(cancel_b, true);
+                for (;;) {
+                    tap(&x, &y);
+                    if (forget_b.hit(x, y)) bt_forget(d);
+                    if (forget_b.hit(x, y) || cancel_b.hit(x, y)) break;
+                }
+                break;
+            }
+            uint32_t pk = bt_new_passkey();
+            window("Pairing");
+            tft->setTextColor(TFT_BLACK, TFT_WHITE);
+            tft->drawCentreString(String("Pairing with ") + d.name + "...", W / 2, 40, 2);
+            tft->drawCentreString("A keyboard: type this, then Return:", W / 2, 80, 2);
+            char num[8];
+            snprintf(num, sizeof(num), "%06u", (unsigned)pk);
+            tft->drawCentreString(num, W / 2, 110, 4);
+            tft->drawCentreString("A mouse: just a moment.", W / 2, 160, 2);
+            BtKind kind;
+            bool ok = bt_pair(d, &kind);
+            Serial.printf("[bt] pairing %s: %s\n", d.name, ok ? "ok" : "failed");
+            wizard_message(t, ok ? "Paired" : "Couldn't Pair",
+                           ok ? (String(d.name) + (kind == BT_KEYBOARD ? ": type away" : ": move it")).c_str()
+                              : "Put it in pairing mode and try again.");
+            delay(2500);
+            break;
+        }
+    }
+}
+#endif

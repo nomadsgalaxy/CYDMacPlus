@@ -13,3 +13,5 @@ void wizard_window(TFT_eSPI &tft, const char *title);  // a classic window with 
 void wizard_message(TFT_eSPI &tft, const char *title, const char *text);
 // The second drive's disk list: false on Cancel, else *name (or "" for Eject).
 bool wizard_disk_picker(TFT_eSPI &tft, bool full, String *name);
+#define WIZARD_BLUETOOTH "\x01bluetooth"  // the picker's Bluetooth button (the -bt build)
+void wizard_bluetooth(TFT_eSPI &tft);  // pair and forget Bluetooth keyboards and mice

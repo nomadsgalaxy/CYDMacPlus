@@ -1239,7 +1239,7 @@ static void M68K_COLD_FUNC(m68k_op_adda_16_i)(void) /* In SRAM, but in flash in 
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_adda_32_d)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_adda_32_d)(void) /* In SRAM */
 {
 	uint* r_dst = &AX;
 
@@ -2552,7 +2552,7 @@ static void m68k_op_and_16_er_ix(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_and_16_er_aw)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_and_16_er_aw)(void) /* In SRAM */
 {
 	FLAG_Z = MASK_OUT_ABOVE_16(DX &= (OPER_AW_16() | 0xffff0000));
 
@@ -4089,7 +4089,7 @@ static void M68K_COLD_FUNC(m68k_op_bls_8)(void) /* In SRAM, but in flash in the 
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_bcc_8)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_bcc_8)(void) /* In SRAM */
 {
 	if(COND_CC())
 	{
@@ -4308,7 +4308,7 @@ static void M68K_FAST_FUNC(m68k_op_bne_16)(void) /* In SRAM */
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_beq_16)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_beq_16)(void) /* In SRAM */
 {
 	if(COND_EQ())
 	{
@@ -8088,7 +8088,7 @@ static void M68K_FAST_FUNC(m68k_op_bra_8)(void) /* In SRAM */
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_bra_16)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_bra_16)(void) /* In SRAM */
 {
 	uint offset = OPER_I_16();
 	REG_PC -= 2;
@@ -8240,7 +8240,7 @@ static void M68K_COLD_FUNC(m68k_op_bset_32_s_d)(void) /* In SRAM, but in flash i
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_bset_8_s_ai)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_bset_8_s_ai)(void) /* In SRAM */
 {
 	uint mask = 1 << (OPER_I_8() & 7);
 	uint ea = EA_AY_AI_8();
@@ -10482,7 +10482,7 @@ static void m68k_op_clr_8_ix(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_clr_8_aw)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_clr_8_aw)(void) /* In SRAM */
 {
 	m68ki_write_8(EA_AW_8(), 0);
 
@@ -10515,7 +10515,7 @@ static void M68K_COLD_FUNC(m68k_op_clr_16_d)(void) /* In SRAM, but in flash in t
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_clr_16_ai)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_clr_16_ai)(void) /* In SRAM */
 {
 	m68ki_write_16(EA_AY_AI_16(), 0);
 
@@ -10537,7 +10537,7 @@ static void m68k_op_clr_16_pi(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_clr_16_pd)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_clr_16_pd)(void) /* In SRAM */
 {
 	m68ki_write_16(EA_AY_PD_16(), 0);
 
@@ -10592,7 +10592,7 @@ static void m68k_op_clr_16_al(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_clr_32_d)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_clr_32_d)(void) /* In SRAM */
 {
 	DY = 0;
 
@@ -10614,7 +10614,7 @@ static void M68K_COLD_FUNC(m68k_op_clr_32_ai)(void) /* In SRAM, but in flash in 
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_clr_32_pi)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_clr_32_pi)(void) /* In SRAM */
 {
 	m68ki_write_32(EA_AY_PI_32(), 0);
 
@@ -10625,7 +10625,7 @@ static void M68K_COLD_FUNC(m68k_op_clr_32_pi)(void) /* In SRAM, but in flash in 
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_clr_32_pd)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_clr_32_pd)(void) /* In SRAM */
 {
 	m68ki_write_32(EA_AY_PD_32(), 0);
 
@@ -10875,7 +10875,7 @@ static void m68k_op_cmp_16_a(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_cmp_16_ai)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_cmp_16_ai)(void) /* In SRAM */
 {
 	uint src = OPER_AY_AI_16();
 	uint dst = MASK_OUT_ABOVE_16(DX);
@@ -10888,7 +10888,7 @@ static void M68K_COLD_FUNC(m68k_op_cmp_16_ai)(void) /* In SRAM, but in flash in 
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_cmp_16_pi)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_cmp_16_pi)(void) /* In SRAM */
 {
 	uint src = OPER_AY_PI_16();
 	uint dst = MASK_OUT_ABOVE_16(DX);
@@ -10914,7 +10914,7 @@ static void m68k_op_cmp_16_pd(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_cmp_16_di)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_cmp_16_di)(void) /* In SRAM */
 {
 	uint src = OPER_AY_DI_16();
 	uint dst = MASK_OUT_ABOVE_16(DX);
@@ -11408,7 +11408,7 @@ static void m68k_op_cmpa_32_ix(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_cmpa_32_aw)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_cmpa_32_aw)(void) /* In SRAM */
 {
 	uint src = OPER_AW_32();
 	uint dst = AX;
@@ -11551,7 +11551,7 @@ static void m68k_op_cmpi_8_pd7(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_cmpi_8_di)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_cmpi_8_di)(void) /* In SRAM */
 {
 	uint src = OPER_I_8();
 	uint dst = OPER_AY_DI_8();
@@ -11691,7 +11691,7 @@ static void m68k_op_cmpi_16_pd(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_cmpi_16_di)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_cmpi_16_di)(void) /* In SRAM */
 {
 	uint src = OPER_I_16();
 	uint dst = OPER_AY_DI_16();
@@ -16261,7 +16261,7 @@ static void M68K_COLD_FUNC(m68k_op_ext_16)(void) /* In SRAM, but in flash in the
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_ext_32)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_ext_32)(void) /* In SRAM */
 {
 	uint* r_dst = &DY;
 
@@ -16343,7 +16343,7 @@ static void M68K_COLD_FUNC(m68k_op_jmp_32_al)(void) /* In SRAM, but in flash in 
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_jmp_32_pcdi)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_jmp_32_pcdi)(void) /* In SRAM */
 {
 	m68ki_jump(EA_PCDI_32());
 	m68ki_trace_t0();				   /* auto-disable (see m68kcpu.h) */
@@ -17076,7 +17076,7 @@ static void m68k_op_move_8_d_d(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_move_8_d_ai)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_move_8_d_ai)(void) /* In SRAM */
 {
 	uint res = OPER_AY_AI_8();
 	uint* r_dst = &DX;
@@ -17146,7 +17146,7 @@ static void m68k_op_move_8_d_pd7(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_move_8_d_di)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_move_8_d_di)(void) /* In SRAM */
 {
 	uint res = OPER_AY_DI_8();
 	uint* r_dst = &DX;
@@ -18154,7 +18154,7 @@ static void m68k_op_move_8_pd_i(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_move_8_di_d)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_move_8_di_d)(void) /* In SRAM */
 {
 	uint res = MASK_OUT_ABOVE_8(DY);
 	uint ea = EA_AX_DI_8();
@@ -18266,7 +18266,7 @@ static void m68k_op_move_8_di_ix(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_move_8_di_aw)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_move_8_di_aw)(void) /* In SRAM */
 {
 	uint res = OPER_AW_8();
 	uint ea = EA_AX_DI_8();
@@ -18966,7 +18966,7 @@ static void M68K_FAST_FUNC(m68k_op_move_16_d_di)(void) /* In SRAM */
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_move_16_d_ix)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_move_16_d_ix)(void) /* In SRAM */
 {
 	uint res = OPER_AY_IX_16();
 	uint* r_dst = &DX;
@@ -20408,7 +20408,7 @@ static void M68K_COLD_FUNC(m68k_op_move_32_ai_d)(void) /* In SRAM, but in flash 
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_move_32_ai_a)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_move_32_ai_a)(void) /* In SRAM */
 {
 	uint res = AY;
 	uint ea = EA_AX_AI_32();
@@ -20604,7 +20604,7 @@ static void M68K_COLD_FUNC(m68k_op_move_32_pi_ai)(void) /* In SRAM, but in flash
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_move_32_pi_pi)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_move_32_pi_pi)(void) /* In SRAM */
 {
 	uint res = OPER_AY_PI_32();
 	uint ea = EA_AX_PI_32();
@@ -21999,7 +21999,7 @@ static void m68k_op_move_16_tos_ai(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_move_16_tos_pi)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_move_16_tos_pi)(void) /* In SRAM */
 {
 	if(FLAG_S)
 	{
@@ -27014,7 +27014,7 @@ static void m68k_op_not_8_al(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_not_16_d)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_not_16_d)(void) /* In SRAM */
 {
 	uint* r_dst = &DY;
 	uint res = MASK_OUT_ABOVE_16(~*r_dst);
@@ -28430,7 +28430,7 @@ static void m68k_op_pea_32_ai(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_pea_32_di)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_pea_32_di)(void) /* In SRAM */
 {
 	uint ea = EA_AY_DI_32();
 
@@ -28438,7 +28438,7 @@ static void M68K_COLD_FUNC(m68k_op_pea_32_di)(void) /* In SRAM, but in flash in 
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_pea_32_ix)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_pea_32_ix)(void) /* In SRAM */
 {
 	uint ea = EA_AY_IX_32();
 
@@ -28446,7 +28446,7 @@ static void M68K_COLD_FUNC(m68k_op_pea_32_ix)(void) /* In SRAM, but in flash in 
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_pea_32_aw)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_pea_32_aw)(void) /* In SRAM */
 {
 	uint ea = EA_AW_32();
 
@@ -31436,7 +31436,7 @@ static void M68K_COLD_FUNC(m68k_op_sub_32_er_d)(void) /* In SRAM, but in flash i
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_sub_32_er_a)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_sub_32_er_a)(void) /* In SRAM */
 {
 	uint* r_dst = &DX;
 	uint src = AY;
@@ -34164,7 +34164,7 @@ static void m68k_op_tst_8_pi(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_tst_8_pi7)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_tst_8_pi7)(void) /* In SRAM */
 {
 	uint res = OPER_A7_PI_8();
 
@@ -34349,7 +34349,7 @@ static void m68k_op_tst_16_pd(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_tst_16_di)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_tst_16_di)(void) /* In SRAM */
 {
 	uint res = OPER_AY_DI_16();
 
@@ -34371,7 +34371,7 @@ static void m68k_op_tst_16_ix(void)
 }
 
 
-static void M68K_COLD_FUNC(m68k_op_tst_16_aw)(void) /* In SRAM, but in flash in the Bluetooth build */
+static void M68K_FAST_FUNC(m68k_op_tst_16_aw)(void) /* In SRAM */
 {
 	uint res = OPER_AW_16();
 

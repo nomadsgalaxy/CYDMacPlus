@@ -103,3 +103,4 @@ int bridge_local_hour();  // -1 until the time is known
 void classic_type_keys(const uint8_t *k, int n);
 void classic_open_picker();  // the second drive's disk picker (the B button)
 void bt_begin();  // bt.cpp: the Bluetooth keyboard and mouse (bt_keyboard=on)
+void classic_mouse_rel(int dx, int dy, int btn);  // a relative move (Bluetooth mouse); btn -1: no change

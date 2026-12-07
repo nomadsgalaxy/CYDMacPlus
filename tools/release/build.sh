@@ -41,6 +41,7 @@ umask 022
 
 # project  env  target
 builds="firmware-classic classic512 classic512
+firmware-classic classic512-bt classic512-bt
 firmware-classic classic classic
 firmware esp32dev main
 firmware esp32dev-ili9341 main-ili9341"

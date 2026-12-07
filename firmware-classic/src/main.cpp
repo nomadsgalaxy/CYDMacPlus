@@ -163,21 +163,21 @@ extern "C" void umac_disc_access(uint32_t offset, uint32_t len)
 
 // Keys typed for the Mac, one at a time as it reads them (umac holds one).
 // Each byte is the keyboard's own: (key << 1) | 1, plus 0x80 for a release.
-static uint8_t keys_out[8];
-static int nkeys_out;
+// A queue, since the Bluetooth keyboard types from its own task.
+static QueueHandle_t keys_out = xQueueCreate(64, 1);
 
 static void type_keys(const uint8_t *k, int n)
 {
-    for (int i = 0; i < n && nkeys_out < 8; i++) keys_out[nkeys_out++] = k[i];
+    for (int i = 0; i < n; i++) xQueueSend(keys_out, &k[i], 0);
 }
 
 void classic_type_keys(const uint8_t *k, int n) { type_keys(k, n); }
 
 static void feed_keys()
 {
-    if (!nkeys_out || umac_kbd_busy()) return;
-    umac_kbd_event(keys_out[0] & 0x7f, !(keys_out[0] & 0x80));
-    memmove(keys_out, keys_out + 1, --nkeys_out);
+    uint8_t k;
+    if (umac_kbd_busy() || !xQueueReceive(keys_out, &k, 0)) return;
+    umac_kbd_event(k & 0x7f, !(k & 0x80));
 }
 
 // The card went: eject the disk the way a Mac user would, with
@@ -246,6 +246,9 @@ static void disk2_pick()
 {
     String name;
     if (!wizard_disk_picker(tft, disk2_full, &name)) return;  // Cancel
+#ifdef TINYMAC_BT
+    if (name == WIZARD_BLUETOOTH) return wizard_bluetooth(tft);
+#endif
     if (name.length()) {
         wizard_message(tft, "Checking the Disk", "Making a backup the first time...");
         if (const char *why = card_check_disk2(name.c_str())) {
@@ -304,6 +307,10 @@ static bool alloc_guest_ram()
     // With Bluetooth on, 32 KB unless set: the BLE stack needs the RAM (docs/flash-and-ram.md).
     bool bt = config_get("bt_keyboard") == "on";
     int cache_kb = config_get("ram_cache").length() ? config_get("ram_cache").toInt() : bt ? 32 : 0;
+    if (bt && (cache_kb <= 0 || cache_kb > 48)) {  // with the BLE stack up there's no room for more
+        Serial.printf("[ram] ram_cache %d doesn't fit with Bluetooth on: using 32\n", cache_kb);
+        cache_kb = 32;
+    }
     if (cache_kb > 0 && cache_kb < UMAC_MEMSIZE && paging_begin(cache_kb, 8, fb_first, HEAP_RESERVE)) return true;
 
     uint32_t page = 0;
@@ -345,7 +352,7 @@ static bool alloc_guest_ram()
 // mouse globals (MTemp, RawMouse) and set CrsrNew, the same trick Mini vMac
 // uses. The button goes through umac's VIA emulation.
 struct MouseEv {
-    int16_t x, y;  // x < 0: no move
+    int16_t x, y;  // x < 0: no move; x == -2: a move by y >> 8, y & 0xff signed (a Bluetooth mouse)
     int8_t btn;    // -1: no change
 };
 static QueueHandle_t mouse_q;
@@ -365,6 +372,21 @@ static void post_mouse(int x, int y, int btn)
 
 // Runs on core 1 once per guest vsync. Moves are coalesced; a button change
 // ends the batch so the Mac sees every press and release for at least a tick.
+// A Bluetooth mouse: a move (each step -127..127) and/or the button (-1: no change).
+void classic_mouse_rel(int dx, int dy, int btn)
+{
+    while (dx || dy) {
+        int sx = dx > 127 ? 127 : dx < -127 ? -127 : dx, sy = dy > 127 ? 127 : dy < -127 ? -127 : dy;
+        MouseEv e = {-2, (int16_t)((sx & 0xff) << 8 | (sy & 0xff)), -1};
+        xQueueSend(mouse_q, &e, 0);
+        dx -= sx, dy -= sy;
+    }
+    if (btn >= 0) {
+        MouseEv e = {-1, 0, (int8_t)btn};
+        xQueueSend(mouse_q, &e, 0);
+    }
+}
+
 static void apply_mouse()
 {
     static int hold = 0;
@@ -374,6 +396,11 @@ static void apply_mouse()
     }
     MouseEv e;
     while (xQueueReceive(mouse_q, &e, 0)) {
+        if (e.x == -2) {  // relative: from where the pointer is, kept on the screen
+            int x = RAM_RD16(0x82E) + (int8_t)(e.y >> 8), y = RAM_RD16(0x82C) + (int8_t)(e.y & 0xff);
+            e.x = x < 0 ? 0 : x > DISP_WIDTH - 1 ? DISP_WIDTH - 1 : x;
+            e.y = y < 0 ? 0 : y > DISP_HEIGHT - 1 ? DISP_HEIGHT - 1 : y;
+        }
         if (e.x >= 0) {
             RAM_WR16(0x828, e.y);
             RAM_WR16(0x82A, e.x);
@@ -1332,7 +1359,9 @@ void setup()
 #ifdef TINYMAC_BT
     if (config_get("bt_keyboard") == "on") bt_begin();  // before guest RAM: the BLE stack takes what it needs first
 #endif
-    if (!alloc_guest_ram()) halt("not enough RAM for the guest (see serial log)");
+    if (!alloc_guest_ram())
+        halt(config_get("bt_keyboard") == "on" ? "Bluetooth needs the card's scratch partition (docs/keyboard.md)"
+                                                : "not enough RAM for the guest (see serial log)");
     Serial.printf("[classic] guest RAM %u KB in %u chunks + %u B framebuffer; heap left: free %u largest %u\n",
                   (unsigned)UMAC_MEMSIZE, (unsigned)ram_chunks, (unsigned)FB_SIZE,
                   (unsigned)heap_caps_get_free_size(CAPS), (unsigned)heap_caps_get_largest_free_block(CAPS));

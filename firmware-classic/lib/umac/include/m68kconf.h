@@ -226,9 +226,9 @@
 #if defined(ESP32) || defined(ESP32_S3)
 #include "esp_attr.h"
 #define M68K_FAST_FUNC(x) IRAM_ATTR x
-/* Tiny Mac: the 119 hot-list handlers that ran least in a profile (6.9% of
- * instructions). The Bluetooth build needs their 8 KB of IRAM for the BLE
- * stack, so there they run from flash. */
+/* Tiny Mac: the 83 hot-list handlers that ran least for their size in a
+ * profile (2.5% of instructions). The Bluetooth build needs their 6 KB of
+ * IRAM for the BLE stack, so there they run from flash. */
 #ifdef TINYMAC_BT
 #define M68K_COLD_FUNC(x) x
 #else
