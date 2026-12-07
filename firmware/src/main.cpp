@@ -32,9 +32,16 @@ static const int PIN_LED_R = 4, PIN_LED_G = 16, PIN_LED_B = 17;  // active low
 static const int PIN_TOUCH_CLK = 25, PIN_TOUCH_MISO = 39, PIN_TOUCH_MOSI = 32, PIN_TOUCH_CS = 33;
 static const int BL_CHANNEL = 7;  // away from TFT_eSPI's channels
 
-// Raw XPT2046 range, from the reference project. Per-board calibration is on
-// the hardware test list.
-static const int TOUCH_MIN_X = 200, TOUCH_MAX_X = 3700, TOUCH_MIN_Y = 300, TOUCH_MAX_Y = 3800;
+// Touch calibration: screen x = a*rx + b*ry + c, y = d*rx + e*ry + f. The
+// default is a 5-point calibration of Anthony's 2USB board (mean error 3.7 px);
+// a calibration saved by firmware-classic's touchcal tool (NVS namespace
+// "touch") replaces it. A TOUCH_EDGE px border on each side is stretched to
+// reach the screen edge, since the panel's edges are hard to press.
+struct TouchCal {
+    float a, b, c, d, e, f;
+};
+static TouchCal touch_cal = {-0.001441f, 0.099983f, -30.223f, 0.078753f, 0.000022f, -36.941f};
+static int touch_edge = 10;
 
 static TFT_eSPI tft;
 static SPIClass touch_spi(HSPI);
@@ -128,11 +135,10 @@ static uint16_t touch_channel(uint8_t command)
     return touch_spi.transfer16(0) >> 3;
 }
 
-static int32_t scale(int32_t raw, int32_t lo, int32_t hi, int32_t size, bool invert)
+static int32_t edge_scale(float v, int32_t size)
 {
-    int32_t v = (raw - lo) * (size - 1) / (hi - lo);
-    v = v < 0 ? 0 : v >= size ? size - 1 : v;
-    return invert ? size - 1 - v : v;
+    int32_t s = lroundf((v - touch_edge) * (size - 1) / (size - 1 - 2 * touch_edge));
+    return s < 0 ? 0 : s >= size ? size - 1 : s;
 }
 
 // The XPT2046 sits on its own HSPI bus on this board, so TFT_eSPI's touch
@@ -157,10 +163,11 @@ static void touch_cb(lv_indev_t *, lv_indev_data_t *data)
         data->state = LV_INDEV_STATE_RELEASED;
         return;
     }
-    // In landscape the touch axes are swapped; rotation 3 flips both.
-    const bool flip = TINYMAC_ROTATION == 3;
-    data->point.x = scale(ry, TOUCH_MIN_Y, TOUCH_MAX_Y, SCREEN_W, flip);
-    data->point.y = scale(rx, TOUCH_MIN_X, TOUCH_MAX_X, SCREEN_H, flip);
+    const TouchCal &c = touch_cal;
+    int32_t x = edge_scale(c.a * rx + c.b * ry + c.c, SCREEN_W), y = edge_scale(c.d * rx + c.e * ry + c.f, SCREEN_H);
+    if (TINYMAC_ROTATION == 3) x = SCREEN_W - 1 - x, y = SCREEN_H - 1 - y;  // calibrated in rotation 1
+    data->point.x = x;
+    data->point.y = y;
     data->state = LV_INDEV_STATE_PRESSED;
 }
 
@@ -256,6 +263,13 @@ void setup()
     digitalWrite(PIN_TOUCH_CS, HIGH);
     touch_spi.begin(PIN_TOUCH_CLK, PIN_TOUCH_MISO, PIN_TOUCH_MOSI, PIN_TOUCH_CS);
 
+    {
+        Preferences t;
+        t.begin("touch", true);
+        if (t.getBytesLength("aff") == sizeof(TouchCal)) t.getBytes("aff", &touch_cal, sizeof(TouchCal));
+        touch_edge = t.getInt("edge", touch_edge);
+        t.end();
+    }
     prefs.begin("tinymac", false);
     Settings s;
     if (prefs.getBytesLength("settings") == sizeof(Settings)) prefs.getBytes("settings", &s, sizeof(s));
