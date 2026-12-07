@@ -58,9 +58,11 @@ RAM is the wall. The BLE controller and the NimBLE host need roughly 50 to 70 KB
   | `ram_cache` | Free heap (largest block) | Page faults once running | Speed |
   |---|---|---|---|
   | 0 (all in SRAM) | 6 KB (4.6 KB) | none | 101% of a Plus |
-  | 64 KB | 50 KB (47 KB) | 0/s | 101% |
-  | 48 KB | 67 KB (63 KB) | 0/s | 101% |
+  | 64 KB | 50 KB (47 KB) | 0/s | not re-measured* |
+  | 48 KB | 67 KB (63 KB) | 0/s | not re-measured* |
   | 32 KB | 81 KB (78 KB) | 0/s | 101% |
+
+  \* 64 and 48 KB were measured before the write-table change below, at 86 to 88% like everything else then; with no faults once running they should match the 32 KB row.
 
   Launching the Finder takes about 20 s with 32 KB instead of 10 s, while 30-ish pages a second come off the card. The cache counts against the 106 KB of the Mac's RAM outside the screen, so 96 KB saves only about 10 KB.
 
