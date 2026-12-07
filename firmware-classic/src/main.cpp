@@ -9,6 +9,8 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <SPI.h>
+#include <SD.h>
+#include <WiFi.h>
 #include <TFT_eSPI.h>
 #include <esp32/rom/crc.h>
 #include <esp_heap_caps.h>
@@ -20,6 +22,7 @@
 #include "net.h"
 #include "config.h"
 #include "wizard.h"
+#include "tinymac_update.h"
 extern "C" {
 #include "umac.h"
 }
@@ -55,12 +58,6 @@ struct __attribute__((packed)) RomHeader {
     uint32_t orig_checksum, crc32;
     uint16_t width, height, memsize_kb, pad;
 };
-// First 4 KB of the macdisk partition; the image starts at 0x1000.
-struct __attribute__((packed)) DiskHeader {
-    char magic[8];  // "TMACDSK1"
-    uint32_t size, crc32;
-};
-
 static const char *asset_error = nullptr;
 static char asset_msg[160];
 
@@ -93,45 +90,112 @@ static const uint8_t *load_rom()
     return rom;
 }
 
-static const uint8_t *load_disk(uint32_t *size)
+// The System disk: /tinymac.dsk on the microSD card, a raw 800K or 1.44 MB
+// floppy image (no header). It's read and written a sector at a time through
+// umac's disc callbacks, on core 1. The card has the ESP32's second SPI host
+// to itself (touch is bit-banged).
+static SPIClass sd_spi(HSPI);
+static File disk_file;
+static const char *no_disk_hint = nullptr;
+// The no-disk hint sits over the bottom of the picture; it's redrawn after
+// any frame that touched those rows.
+static const int HINT_Y = LCD_H - 22;
+static bool hint_dirty = true;
+static const char *overlay_text();
+
+static int disk_read(void *, uint8_t *data, unsigned int offset, unsigned int len)
 {
-    const uint8_t *hp = (const uint8_t *)map_partition("macdisk", 0x1000);
-    if (!hp) return asset_error = "no macdisk partition", nullptr;
-    DiskHeader h;
-    memcpy(&h, hp, sizeof(h));
-    if (memcmp(h.magic, "TMACDSK1", 8)) {
-        Serial.println("[classic] no disk flashed: the Mac will show the disk-with-a-question-mark");
-        *size = 0;
-        return nullptr;
-    }
-    const uint8_t *d = (const uint8_t *)map_partition("macdisk", 0x1000 + h.size);
-    if (!d) return asset_error = "disk image bigger than its partition", nullptr;
-    uint32_t t = millis();
-    uint32_t crc = crc32_le(0, d + 0x1000, h.size);
-    Serial.printf("[classic] disk: %u bytes, crc %08X (stored %08X), checked in %u ms\n", (unsigned)h.size,
-                  (unsigned)crc, (unsigned)h.crc32, (unsigned)(millis() - t));
-    if (crc != h.crc32) return asset_error = "disk partition is corrupt (crc mismatch)", nullptr;
-    *size = h.size;
-    return d + 0x1000;
+    return disk_file.seek(offset) && disk_file.read(data, len) == (int)len ? 0 : -1;
 }
 
-// Floppy pacing. A Mac Plus's 800K drive moves up to 500 kbit/s (62.5 KB/s)
-// off the disk surface, less on the slower inner zones; with GCR decoding and
-// the 2:1 sector interleave a long read runs at roughly 24 KB/s, and every
-// jump to another place on the disk costs a seek and some rotation (~30 ms).
-// The emulator thread just waits, as the real Mac did. Set "fastdisk" (NVS,
-// or disk=fast in tinymac.cfg) to skip it.
+static int disk_write(void *, uint8_t *data, unsigned int offset, unsigned int len)
+{
+    if (!disk_file.seek(offset) || disk_file.write(data, len) != len) return -1;
+    disk_file.flush();  // a pulled card loses at most this sector
+    return 0;
+}
+
+static bool open_disk(uint32_t *size, bool *read_only)
+{
+    sd_spi.begin(18, 19, 23, 5);
+    if (!SD.begin(5, sd_spi, 20000000)) {
+        no_disk_hint = "No disk: put a card with tinymac.dsk in the slot and restart";
+        Serial.println("[disk] no microSD card");
+        return false;
+    }
+    *read_only = false;
+    disk_file = SD.open("/tinymac.dsk", "r+");
+    if (!disk_file) {
+        disk_file = SD.open("/tinymac.dsk", FILE_READ);
+        *read_only = true;
+    }
+    if (!disk_file) {
+        no_disk_hint = "No disk: tinymac.dsk isn't on the card";
+        Serial.println("[disk] the card has no /tinymac.dsk");
+        return false;
+    }
+    char lk[2] = {};
+    disk_file.read((uint8_t *)lk, 2);
+    *size = disk_file.size();
+    if (lk[0] != 'L' || lk[1] != 'K' || *size % 512 || *size < 400 * 1024 || *size > 1440 * 1024) {
+        no_disk_hint = "No disk: tinymac.dsk isn't a Mac boot floppy";
+        Serial.printf("[disk] /tinymac.dsk: %u bytes, no boot blocks\n", (unsigned)*size);
+        disk_file.close();
+        return false;
+    }
+    Serial.printf("[disk] /tinymac.dsk: %u KB, %s\n", (unsigned)(*size / 1024), *read_only ? "read-only" : "writable");
+    return true;
+}
+
+// Floppy pacing, modelled on the Mac Plus's 800K Sony drive rather than a
+// flat rate: GCR in five speed zones (tracks 0-15 have 12 sectors a side and
+// spin at 394 rpm, down to 8 sectors at 590 rpm on tracks 64-79), two sides,
+// a 2:1 sector interleave (so reading a track takes two turns), about 12 ms
+// per track stepped plus 30 ms to settle, and on average half a turn waiting
+// for the first sector after any seek. Each read the Mac asks for costs what
+// it would have on the real drive; the emulator thread just waits, as the
+// real Mac did. disk=fast in the config skips it.
 static bool disk_fast = false;
-static uint32_t mac_start_ms = 0, disk_bytes = 0, disk_wait_ms = 0, disk_next = UINT32_MAX;
+static uint32_t mac_start_ms = 0, disk_bytes = 0, disk_wait_ms = 0, disk_seeks = 0;
+static int head_track = 0, next_sector = -1;
+
+static void sector_place(int lba, int *track, int *per_track, float *rev_ms)
+{
+    static const int spt[5] = {12, 11, 10, 9, 8};
+    static const float rpm[5] = {394, 429, 472, 525, 590};
+    for (int z = 0; z < 5; z++) {
+        int zone_sectors = 16 * 2 * spt[z];  // 16 tracks, two sides
+        if (lba < zone_sectors) {
+            *track = z * 16 + lba / (2 * spt[z]);
+            *per_track = spt[z];
+            *rev_ms = 60000.0f / rpm[z];
+            return;
+        }
+        lba -= zone_sectors;
+    }
+    *track = 79, *per_track = 8, *rev_ms = 60000.0f / 590;
+}
 
 extern "C" void umac_disc_access(uint32_t offset, uint32_t len)
 {
     disk_bytes += len;
     if (disk_fast) return;
-    uint32_t ms = len * 1000 / (24 * 1024) + (offset == disk_next ? 0 : 30);
-    disk_next = offset + len;
-    disk_wait_ms += ms;
-    vTaskDelay(pdMS_TO_TICKS(ms));
+    float ms = 0;
+    for (uint32_t lba = offset / 512; lba < (offset + len + 511) / 512; lba++) {
+        int track, per_track;
+        float rev;
+        sector_place(lba, &track, &per_track, &rev);
+        if ((int)lba != next_sector) {  // a seek: step, settle, wait for the sector to come round
+            int steps = abs(track - head_track);
+            ms += steps * 12.0f + (steps ? 30 : 0) + rev / 2;
+            disk_seeks++;
+        }
+        ms += 2 * rev / per_track;  // 2:1 interleave: every other sector passes under the head
+        head_track = track;
+        next_sector = lba + 1;
+    }
+    disk_wait_ms += (uint32_t)ms;
+    vTaskDelay(pdMS_TO_TICKS((uint32_t)ms));
 }
 
 // Called by umac when the guest ejects a disc; the default resets the machine.
@@ -140,6 +204,7 @@ extern "C" void umac_disc_ejected(void) {}
 // ---------------------------------------------------------------- guest RAM
 
 static size_t ram_chunks = 0;
+static uint8_t *ram_chunk_ptr[16];  // so an update can hand the memory back
 
 static bool alloc_guest_ram()
 {
@@ -168,6 +233,7 @@ static bool alloc_guest_ram()
         memset(blk, 0, take);
         Serial.printf("[classic] guest RAM chunk %u: %u bytes at %p (pages %u-%u)\n", (unsigned)ram_chunks,
                       (unsigned)take, blk, (unsigned)page, (unsigned)(page + (take >> RAM_PAGE_SHIFT) - 1));
+        if (ram_chunks < 16) ram_chunk_ptr[ram_chunks] = blk;
         ram_chunks++;
         for (size_t off = 0; off < take; off += 256) umac_ram_pages[page++] = blk + off;
     }
@@ -588,7 +654,7 @@ static void touch_task_step()
 // ---------------------------------------------------------------- display
 
 static uint16_t line_buf[LCD_W * 2];  // two rows per push: RAM is tight with Wi-Fi up
-static uint32_t row_hash[DISP_HEIGHT];
+static uint32_t row_hash[DISP_HEIGHT];  // 0 never matches a real FNV hash, so the first frame is all sent
 static bool row_dirty[DISP_HEIGHT];
 static volatile uint32_t frames_drawn = 0, rows_drawn = 0;
 
@@ -596,6 +662,11 @@ static inline int px(int x, int y) { return (fb[y * FB_ROW + (x >> 3)] >> (7 - (
 
 static void push_rows(int y, int n)
 {
+    if (overlay_text() && y + n > HINT_Y) {
+        hint_dirty = true;
+        if (y >= HINT_Y) return;
+        n = HINT_Y - y;
+    }
     tft.startWrite();
     tft.setAddrWindow(0, y, LCD_W, n);
     tft.pushColors(line_buf, LCD_W * n, true);
@@ -655,14 +726,31 @@ static bool render_row(int ly, uint16_t *out, bool all)
     return false;
 }
 
+// What the bottom band says: a pairing code beats the no-disk hint.
+static const char *overlay_text() { return lan_pairing_banner() ?: no_disk_hint; }
+
+static void draw_hint()
+{
+    tft.fillRect(0, HINT_Y, LCD_W, LCD_H - HINT_Y, TFT_BLACK);
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.drawCentreString(overlay_text(), LCD_W / 2, HINT_Y + 3, 2);
+    hint_dirty = false;
+}
+
+static volatile bool mac_stopped = false;  // an update took the Mac's memory
+
 static void render()
 {
+    if (mac_stopped) return;
     bool all = full_redraw;
     full_redraw = false;
     for (int y = 0; y < DISP_HEIGHT; y++) {
         const uint32_t *w = (const uint32_t *)(fb + y * FB_ROW);
-        uint32_t h = 0;
-        for (int i = 0; i < FB_ROW / 4; i++) h = ((h << 5) | (h >> 27)) ^ w[i];
+        // FNV-1a over the words. (A rotate-and-xor hash cancels out on rows of
+        // identical words, so black, white and 50% grey rows all looked alike
+        // and the grey desktop the ROM paints over them was never sent.)
+        uint32_t h = 2166136261u;
+        for (int i = 0; i < FB_ROW / 4; i++) h = (h ^ w[i]) * 16777619u;
         row_dirty[y] = h != row_hash[y];
         row_hash[y] = h;
     }
@@ -679,6 +767,14 @@ static void render()
         }
     }
     frames_drawn++;
+    static const char *shown = nullptr;
+    const char *o = overlay_text();
+    if (o != shown) {
+        if (!o) full_redraw = true;  // the band is gone: give the rows back to the Mac
+        hint_dirty = true;
+        shown = o;
+    }
+    if (o && (hint_dirty || all)) draw_hint();
 }
 
 // ---------------------------------------------------------------- debug dumps
@@ -695,6 +791,18 @@ static void dump_base64(const uint8_t *p, size_t n)
         Serial.write(out, olen);
         Serial.write('\n');
     }
+}
+
+// A progress bar along the bottom of the panel while an update is written.
+static void update_progress(const tmu_status &st)
+{
+    static uint32_t last = 0;
+    if (st.state != TMU_WRITING || !st.total || millis() - last < 200) return;
+    last = millis();
+    int w = (int64_t)(LCD_W - 20) * st.done / st.total;
+    tft.fillRect(0, LCD_H - 22, LCD_W, 22, TFT_BLACK);
+    tft.drawRect(10, LCD_H - 16, LCD_W - 20, 10, TFT_WHITE);
+    tft.fillRect(10, LCD_H - 16, w, 10, TFT_WHITE);
 }
 
 // The panel's own memory, read back over SPI: proof of what's really on the
@@ -781,10 +889,21 @@ static void watch_app()
     name[len] = 0;
     if (strcmp(name, cur_app)) {
         strcpy(cur_app, name);
+        static bool healthy = false;
+#ifndef TMU_TEST_NEVER_HEALTHY  // a test build that has to be rolled back
+        if (!healthy && (!strcmp(name, "NowPlaying") || !strcmp(name, "Finder"))) {
+#else
+        if (false) {
+#endif
+            tmu_mark_healthy();  // the Mac booted and the bridge is running: keep this firmware
+            healthy = true;
+            Serial.println("[update] marked healthy");
+        }
         Serial.printf("[mac] app \"%s\" at %u ms (%u ms after Mac power-on, guest time %u ms; disk read %u KB, "
-                      "floppy wait %u ms)\n",
+                      "%u seeks, floppy wait %u ms)\n",
                       name, (unsigned)(millis() - boot_ms), (unsigned)(millis() - mac_start_ms),
-                      (unsigned)(emu_us / 1000), (unsigned)(disk_bytes / 1024), (unsigned)disk_wait_ms);
+                      (unsigned)(emu_us / 1000), (unsigned)(disk_bytes / 1024), (unsigned)disk_seeks,
+                      (unsigned)disk_wait_ms);
     }
 }
 
@@ -795,6 +914,12 @@ static void io_task(void *)
     uint32_t last_draw = 0, last_stats = 0, last_app = 0;
     for (;;) {
         bridge_poll();
+        if (mac_stopped) {  // an update has the Mac's memory: only the links run
+            net_poll();
+            lan_poll();
+            vTaskDelay(pdMS_TO_TICKS(2));
+            continue;
+        }
         touch_task_step();
         uint32_t now = millis();
         if (want_calibrate) {
@@ -813,6 +938,7 @@ static void io_task(void *)
             emu_paused = false;
         }
         net_poll();
+        lan_poll();
         backlight_poll(bridge_local_hour());
         if (now - last_draw >= 30) {
             last_draw = now;
@@ -821,6 +947,16 @@ static void io_task(void *)
         if (now - last_app >= 500) {
             last_app = now;
             watch_app();
+#ifndef TMU_TEST_NEVER_HEALTHY
+            // With no disk the Mac can't get past the floppy "?", so a minute of
+            // the emulator, the panel and the bridge running counts as healthy.
+            static bool healthy_nodisk = false;
+            if (!healthy_nodisk && no_disk_hint && now - mac_start_ms > 60000) {
+                tmu_mark_healthy();
+                healthy_nodisk = true;
+                Serial.println("[update] marked healthy (no disk, but everything else runs)");
+            }
+#endif
         }
         if (now - last_stats >= 10000) {
             last_stats = now;
@@ -869,6 +1005,10 @@ void setup()
 
     bridge_begin();  // the 18 KB line buffer, while the heap is still in one piece
     bool have_file = config_read_file();  // before the touch SPI starts: the microSD borrows it
+    tmu_config uc;
+    uc.progress = update_progress;
+    uc.pause = [](bool p) { emu_paused = p; };
+    tmu_begin(uc);  // installs /update/tinymac.bin from the card if it's there, and restarts
     net_load_config();
     touch_begin();
     prefs.begin("tmclassic", false);
@@ -906,6 +1046,10 @@ void setup()
     uint32_t t_net = millis();
     if (net_wants_setup(boot_held && !have_file)) wizard_run(tft);
     else if (!cfg.ssid.isEmpty() && !wizard_join_saved(tft)) wizard_run(tft);
+    if (tmu_take_request() && WiFi.status() == WL_CONNECTED) {  // asked for last boot, before guest RAM exists
+        tmu_err e = tmu_install();                                 // restarts on success
+        Serial.printf("[update] install from GitHub: %s\n", tmu_err_str(e));
+    }
     net_begin();
     Serial.printf("[boot] Wi-Fi done after %u ms (%u ms in this step), heap free %u largest %u\n",
                   (unsigned)(millis() - boot_ms), (unsigned)(millis() - t_net), (unsigned)heap_caps_get_free_size(CAPS),
@@ -916,8 +1060,8 @@ void setup()
     const uint8_t *rom = load_rom();
     uint32_t disk_size = 0;
     if (!rom) halt(asset_error);
-    const uint8_t *disk = load_disk(&disk_size);
-    if (asset_error) halt(asset_error);
+    bool disk_ro = true;
+    bool have_disk = open_disk(&disk_size, &disk_ro);
 
     setup_view();
     mouse_q = xQueueCreate(64, sizeof(MouseEv));
@@ -928,9 +1072,12 @@ void setup()
                   (unsigned)UMAC_MEMSIZE, (unsigned)ram_chunks, (unsigned)FB_SIZE,
                   (unsigned)heap_caps_get_free_size(CAPS), (unsigned)heap_caps_get_largest_free_block(CAPS));
 
-    discs[0].base = (uint8_t *)disk;  // memory-mapped flash: read-only
-    discs[0].size = disk_size;
-    discs[0].read_only = 1;
+    if (have_disk) {  // otherwise the drive is empty and the Mac asks for a disk
+        discs[0].size = disk_size;
+        discs[0].read_only = disk_ro;
+        discs[0].op_read = disk_read;
+        discs[0].op_write = disk_write;
+    }
     umac_init(umac_ram_pages[0], (void *)rom, fb, discs);
     xTaskCreatePinnedToCore(io_task, "io", 6144, nullptr, 2, nullptr, 0);
     mac_start_ms = millis();
@@ -943,7 +1090,7 @@ void loop()
     // umac_loop() runs UMAC_EXECLOOP_QUANTUM (5 ms) of guest time per call.
     static uint64_t next_vsync = 16667;
     static uint32_t last_1hz = millis();
-    while (emu_paused) delay(1);
+    while (emu_paused || mac_stopped) delay(1);
     for (int i = 0; i < 20; i++) {
         umac_loop();
         emu_us += UMAC_EXECLOOP_QUANTUM;
@@ -962,3 +1109,23 @@ void loop()
 }
 
 void classic_settings_changed() { backlight_reload(); }
+
+// An update needs more heap than the Mac leaves (ECDSA, TCP buffers, flash
+// writes), so the Mac stops for good and its 150 KB go back to the heap. On
+// success the board restarts into the new firmware; on failure the caller
+// restarts it to bring the Mac back.
+void classic_stop_mac_for_update()
+{
+    if (mac_stopped) return;
+    mac_stopped = true;
+    delay(30);  // core 1 parks at the top of loop()
+    for (size_t i = 0; i < ram_chunks && i < 16; i++) free(ram_chunk_ptr[i]);
+    free(fb);
+    fb = nullptr;
+    tft.fillScreen(TFT_WHITE);
+    tft.setTextColor(TFT_BLACK, TFT_WHITE);
+    tft.drawCentreString("Updating Tiny Mac...", LCD_W / 2, LCD_H / 2 - 20, 4);
+    tft.drawCentreString("Don't unplug it. It restarts by itself.", LCD_W / 2, LCD_H / 2 + 14, 2);
+    Serial.printf("[update] the Mac is stopped for the update; heap free %u, largest %u\n", (unsigned)ESP.getFreeHeap(),
+                  (unsigned)ESP.getMaxAllocHeap());
+}

@@ -121,9 +121,14 @@ bool config_read_file()
     SPIClass sd_spi(HSPI);
     sd_spi.begin(18, 19, 23, 5);
     if (SD.begin(5, sd_spi, 4000000)) {
+        static const char *types[] = {"none", "MMC", "SD", "SDHC", "unknown"};
+        uint8_t t = SD.cardType();
+        Serial.printf("[sd] card: %s, %llu MB\n", types[t < 4 ? t : 4], SD.cardSize() / (1024 * 1024));
         File f = SD.open("/tinymac.cfg");
         if (f) found = true, ok = apply(f, "microSD"), f.close();
         SD.end();
+    } else {
+        Serial.println("[sd] no card");
     }
     sd_spi.end();
     if (!found && LittleFS.begin(false, "/littlefs", 5, "config")) {

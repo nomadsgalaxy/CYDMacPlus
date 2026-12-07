@@ -9,7 +9,6 @@
 
 static const int PIN_TOUCH_CLK = 25, PIN_TOUCH_MISO = 39, PIN_TOUCH_MOSI = 32, PIN_TOUCH_CS = 33;
 static const int W = 320, H = 240;
-static SPIClass spi(HSPI);
 
 // Default: Anthony's 5-point calibration of his 2USB board (2026-12-06, mean
 // error 3.7 px, worst 4.7 px), for rotation 1. Rotation 3 flips both axes.
@@ -22,29 +21,50 @@ static TouchCal default_cal()
 TouchCal touch_cal = default_cal();
 int touch_edge = 10;
 
+// The touch controller is bit-banged, which leaves the ESP32's second SPI
+// host free for the microSD card (the System disk lives there, read by core 1
+// while core 0 reads touch). At these pin speeds a full filtered reading
+// takes about 1 ms.
 void touch_begin()
 {
     pinMode(PIN_TOUCH_CS, OUTPUT);
     digitalWrite(PIN_TOUCH_CS, HIGH);
-    spi.begin(PIN_TOUCH_CLK, PIN_TOUCH_MISO, PIN_TOUCH_MOSI, PIN_TOUCH_CS);
+    pinMode(PIN_TOUCH_CLK, OUTPUT);
+    digitalWrite(PIN_TOUCH_CLK, LOW);
+    pinMode(PIN_TOUCH_MOSI, OUTPUT);
+    pinMode(PIN_TOUCH_MISO, INPUT);
+}
+
+// SPI mode 0, MSB first: data out on the falling edge, sampled on the rising.
+static uint32_t xfer(uint32_t out, int bits)
+{
+    uint32_t in = 0;
+    for (int i = bits - 1; i >= 0; i--) {
+        digitalWrite(PIN_TOUCH_MOSI, (out >> i) & 1);
+        delayMicroseconds(1);
+        digitalWrite(PIN_TOUCH_CLK, HIGH);
+        in = (in << 1) | digitalRead(PIN_TOUCH_MISO);
+        delayMicroseconds(1);
+        digitalWrite(PIN_TOUCH_CLK, LOW);
+    }
+    return in;
 }
 
 // Same command sequence as ../firmware/src/main.cpp.
 static uint16_t channel(uint8_t command)
 {
-    spi.transfer(command);
-    spi.transfer16(0);  // discard the first conversion after a channel change
-    spi.transfer(command);
-    return spi.transfer16(0) >> 3;
+    xfer(command, 8);
+    xfer(0, 16);  // discard the first conversion after a channel change
+    xfer(command, 8);
+    return xfer(0, 16) >> 3;
 }
 
 int touch_read(int *rx, int *ry)
 {
-    spi.beginTransaction(SPISettings(2000000, MSBFIRST, SPI_MODE0));
     digitalWrite(PIN_TOUCH_CS, LOW);
-    spi.transfer(0xB0);
-    int32_t z1 = spi.transfer16(0xC0) >> 3;
-    int32_t z2 = spi.transfer16(0) >> 3;
+    xfer(0xB0, 8);
+    int32_t z1 = xfer(0xC0, 16) >> 3;
+    int32_t z2 = xfer(0, 16) >> 3;
     int z = 4095 + z1 - z2;
     if (z > TOUCH_Z_UP) {
         int xs[8], ys[8];
@@ -61,7 +81,6 @@ int touch_read(int *rx, int *ry)
         z = 0;
     }
     digitalWrite(PIN_TOUCH_CS, HIGH);
-    spi.endTransaction();
     return z;
 }
 
