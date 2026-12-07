@@ -3,6 +3,7 @@
 // that 68k programs use to read it.
 #include <ArduinoJson.h>
 #include "classic.h"
+#include "touch.h"
 #include "umac_ipc.h"
 
 NowPlaying g_now;
@@ -61,6 +62,8 @@ static void utf8_to_pstr(uint8_t *dst, size_t n, const char *s)
 }
 
 // ---------------------------------------------------------------- serial
+
+static void mailbox_debug(int cmd, int arg);
 
 void bridge_send_line(const char *json)
 {
@@ -129,9 +132,13 @@ static void handle_line(char *line, size_t len)
     else if (!strcmp(type, "_view")) classic_set_view(doc["mode"] | "");
     else if (!strcmp(type, "_touch")) classic_inject_touch(doc["x"] | 0, doc["y"] | 0, doc["down"] | false);
     else if (!strcmp(type, "_stats")) classic_print_stats();
+    else if (!strcmp(type, "_mb")) mailbox_debug(doc["cmd"] | 0, doc["arg"] | -1);
     else if (!strcmp(type, "_touchraw")) classic_touch_raw(doc["on"] | false);
-    else if (!strcmp(type, "_cal"))
-        classic_set_touch_cal(doc["x0"] | 0, doc["x1"] | 0, doc["y0"] | 0, doc["y1"] | 0);
+    else if (!strcmp(type, "_calibrate")) classic_request_calibration();
+    else if (!strcmp(type, "_touchmode")) {
+        classic_set_touch_mode(doc["mode"] | classic_touch_mode(), doc["offset"] | classic_touch_offset());
+        if (doc["edge"].is<int>()) touch_set_edge(doc["edge"]);
+    }
     // "config" and "art" are for the LVGL app; art lines are dropped by size anyway.
 }
 
@@ -175,6 +182,9 @@ enum {
     MB_GET_WEATHER = 0x51,
     MB_GET_TIME = 0x52,
     MB_HOST_CMD = 0x58,
+    MB_TOUCH_CALIBRATE = 0x60,
+    MB_TOUCH_SET = 0x61,
+    MB_TOUCH_GET = 0x62,
 };
 
 static uint8_t req_cmd, req_len, req_data[254];
@@ -250,6 +260,17 @@ static void mailbox_run()
         if (req_len >= 1 && req_data[0] >= 1 && req_data[0] <= 3) g_host_cmd = req_data[0];
         else resp_status = 0xFF;
         break;
+    case MB_TOUCH_CALIBRATE:
+        classic_request_calibration();
+        break;
+    case MB_TOUCH_SET:
+        if (req_len >= 2) classic_set_touch_mode(req_data[0], req_data[1]);
+        else resp_status = 0xFF;
+        break;
+    case MB_TOUCH_GET:
+        *p++ = classic_touch_mode();
+        *p++ = classic_touch_offset();
+        break;
     default:
         resp_status = 0xFF;
     }
@@ -270,4 +291,17 @@ void umac_ipc_write(uint8_t offset, uint8_t value)
         req_len = value;
         mailbox_run();
     } else req_data[offset - 2] = value;
+}
+
+// Runs a mailbox command from the serial side and prints the reply, so the
+// mailbox can be checked without a guest app. Not thread-safe against a
+// guest call in the same instant; it's a test hook.
+static void mailbox_debug(int cmd, int arg)
+{
+    umac_ipc_write(0, cmd);
+    if (arg >= 0) umac_ipc_write(2, arg);
+    umac_ipc_write(1, arg >= 0 ? 1 : 0);
+    Serial.printf("[mailbox] cmd %02x status %02x len %u:", cmd, umac_ipc_read(0), umac_ipc_read(1));
+    for (int i = 0; i < umac_ipc_read(1); i++) Serial.printf(" %02x", umac_ipc_read(2 + i));
+    Serial.println();
 }

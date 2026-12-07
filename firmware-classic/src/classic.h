@@ -37,5 +37,8 @@ void classic_fbdump();
 void classic_set_view(const char *mode);
 void classic_inject_touch(int x, int y, bool down);
 void classic_print_stats();
-void classic_set_touch_cal(int x0, int x1, int y0, int y1);
 void classic_touch_raw(bool on);
+void classic_request_calibration();
+void classic_set_touch_mode(int mode, int offset);  // 0 direct, 1 trackpad; offset: px above the finger
+int classic_touch_mode();
+int classic_touch_offset();

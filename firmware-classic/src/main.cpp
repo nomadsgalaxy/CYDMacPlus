@@ -13,8 +13,10 @@
 #include <esp32/rom/crc.h>
 #include <esp_heap_caps.h>
 #include <esp_partition.h>
+#include <esp_system.h>
 #include <mbedtls/base64.h>
 #include "classic.h"
+#include "touch.h"
 extern "C" {
 #include "umac.h"
 }
@@ -26,7 +28,6 @@ extern "C" {
 static const int PIN_BL = 21;
 static const int PIN_BOOT = 0;
 static const int PIN_LED_R = 4, PIN_LED_G = 16, PIN_LED_B = 17;  // active low
-static const int PIN_TOUCH_CLK = 25, PIN_TOUCH_MISO = 39, PIN_TOUCH_MOSI = 32, PIN_TOUCH_CS = 33;
 static const int LCD_W = 320, LCD_H = 240;
 
 static_assert(FB_START % 256 == 0, "framebuffer must start on a RAM page");
@@ -38,7 +39,6 @@ static const uint32_t CAPS = MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL;
 static const size_t HEAP_RESERVE = 16 * 1024;  // left for serial, JSON and the core-0 task
 
 static TFT_eSPI tft;
-static SPIClass touch_spi(HSPI);
 static Preferences prefs;
 static uint8_t *fb;
 static disc_descr_t discs[DISC_NUM_DRIVES];
@@ -158,9 +158,6 @@ static bool alloc_guest_ram()
     return true;
 }
 
-// Guest low memory, valid once the ROM has set it up.
-static uint16_t guest_rd16(uint32_t a) { return RAM_RD16(a); }
-
 // ---------------------------------------------------------------- mouse
 
 // Absolute positioning: write the cursor straight into the Mac's low-memory
@@ -211,97 +208,25 @@ static void apply_mouse()
     }
 }
 
-// ---------------------------------------------------------------- touch
+// ---------------------------------------------------------------- touch settings
 
-static int cal_x0 = 300, cal_x1 = 3800, cal_y0 = 200, cal_y1 = 3700;  // raw at screen 0 and max
-static volatile bool touch_raw_log = false;
-
-static bool touch_read_raw(int *rx, int *ry, int *z)
-{
-    touch_spi.beginTransaction(SPISettings(2000000, MSBFIRST, SPI_MODE0));
-    digitalWrite(PIN_TOUCH_CS, LOW);
-    touch_spi.transfer(0xB0);
-    int32_t z1 = touch_spi.transfer16(0xC0) >> 3;
-    int32_t z2 = touch_spi.transfer16(0) >> 3;
-    int32_t pressure = 4095 + z1 - z2;
-    int sx = 0, sy = 0;
-    if (pressure > 250) {
-        // Four samples each, keep the middle two: resistive panels are noisy.
-        int xs[4], ys[4];
-        for (int i = 0; i < 4; i++) {
-            touch_spi.transfer(0xD0);
-            xs[i] = touch_spi.transfer16(0xD0) >> 3;
-            touch_spi.transfer(0x90);
-            ys[i] = touch_spi.transfer16(0x90) >> 3;
-        }
-        std::sort(xs, xs + 4);
-        std::sort(ys, ys + 4);
-        sx = (xs[1] + xs[2]) / 2;
-        sy = (ys[1] + ys[2]) / 2;
-    }
-    touch_spi.transfer(0x80);  // power down, keep PENIRQ enabled
-    digitalWrite(PIN_TOUCH_CS, HIGH);
-    touch_spi.endTransaction();
-    *z = pressure;
-    *rx = sx;
-    *ry = sy;
-    return pressure > 250 && sx > 100 && sx < 4000 && sy > 100 && sy < 4000;
-}
-
-// In landscape the touch axes are swapped: screen x follows raw y.
-static void raw_to_screen(int rx, int ry, int *x, int *y)
-{
-    *x = constrain((ry - cal_x0) * (LCD_W - 1) / (cal_x1 - cal_x0), 0, LCD_W - 1);
-    *y = constrain((rx - cal_y0) * (LCD_H - 1) / (cal_y1 - cal_y0), 0, LCD_H - 1);
-}
-
-void classic_set_touch_cal(int x0, int x1, int y0, int y1)
-{
-    if (x0 == x1 || y0 == y1) return;
-    cal_x0 = x0, cal_x1 = x1, cal_y0 = y0, cal_y1 = y1;
-    int c[4] = {x0, x1, y0, y1};
-    prefs.putBytes("cal", c, sizeof(c));
-    Serial.printf("[touch] calibration x %d..%d y %d..%d saved\n", x0, x1, y0, y1);
-}
+enum { TOUCH_DIRECT = 0, TOUCH_TRACKPAD = 1 };
+static volatile bool touch_raw_log = false, want_calibrate = false;
+static volatile int touch_mode = TOUCH_DIRECT;
+static volatile int touch_offset = 0;  // direct mode: pointer this many px above the finger
 
 void classic_touch_raw(bool on) { touch_raw_log = on; }
+void classic_request_calibration() { want_calibrate = true; }
+int classic_touch_mode() { return touch_mode; }
+int classic_touch_offset() { return touch_offset; }
 
-// Two-point calibration, run before the emulator starts when BOOT is held at
-// reset. Each target: press and hold until it turns black, then let go.
-static void touch_calibrate()
+void classic_set_touch_mode(int mode, int offset)
 {
-    const int tx[2] = {24, LCD_W - 25}, ty[2] = {24, LCD_H - 25};
-    int rawx[2], rawy[2];
-    for (int i = 0; i < 2; i++) {
-        tft.fillScreen(TFT_WHITE);
-        tft.setTextColor(TFT_BLACK, TFT_WHITE);
-        tft.drawCentreString("Touch the cross and hold", LCD_W / 2, LCD_H / 2 - 8, 2);
-        tft.drawFastHLine(tx[i] - 10, ty[i], 21, TFT_BLACK);
-        tft.drawFastVLine(tx[i], ty[i] - 10, 21, TFT_BLACK);
-        long sx = 0, sy = 0;
-        int n = 0, rx, ry, z;
-        while (touch_read_raw(&rx, &ry, &z)) delay(10);  // wait for release first
-        while (n < 40) {
-            if (touch_read_raw(&rx, &ry, &z)) {
-                sx += rx;
-                sy += ry;
-                n++;
-            } else {
-                sx = sy = n = 0;  // a lift restarts the sample
-            }
-            delay(10);
-        }
-        tft.fillCircle(tx[i], ty[i], 6, TFT_BLACK);
-        rawx[i] = sx / n;
-        rawy[i] = sy / n;
-        while (touch_read_raw(&rx, &ry, &z)) delay(10);
-        delay(200);
-    }
-    // Screen x follows raw y, screen y follows raw x; extrapolate to the edges.
-    float kx = float(rawy[1] - rawy[0]) / (tx[1] - tx[0]);
-    float ky = float(rawx[1] - rawx[0]) / (ty[1] - ty[0]);
-    int x0 = rawy[0] - kx * tx[0], y0 = rawx[0] - ky * ty[0];
-    classic_set_touch_cal(x0, x0 + kx * (LCD_W - 1), y0, y0 + ky * (LCD_H - 1));
+    touch_mode = mode == TOUCH_TRACKPAD ? TOUCH_TRACKPAD : TOUCH_DIRECT;
+    touch_offset = constrain(offset, 0, 40);
+    prefs.putInt("tmode", touch_mode);
+    prefs.putInt("toff", touch_offset);
+    Serial.printf("[touch] mode %s, pointer offset %d px\n", touch_mode ? "trackpad" : "direct", touch_offset);
 }
 
 // ---------------------------------------------------------------- view
@@ -334,84 +259,178 @@ void classic_set_view(const char *mode)
 
 // ---------------------------------------------------------------- touch gestures
 //
-// Tap = click where you tap. Press and move more than a few pixels = drag
-// (the button stays down). Double-tap: a second tap within 500 ms and 12 px of
-// the first lands exactly on the first, so the Mac sees a real double-click
-// even though the resistive panel jitters. In the panned view, dragging near
-// an edge scrolls the view.
+// A contact starts after 3 readings above the touch-down pressure and ends
+// after 2 below the (lower) release pressure. The first readings of a press
+// and the last ones before a lift are the noisiest, so the first two are
+// dropped and positions are used two readings late, which means the lift
+// readings never move the pointer.
+//
+// Direct mode: the pointer goes under the finger (optionally a few px above)
+// and the button goes down. It only follows the finger once it has moved
+// more than DRAG_PX, so a tap never turns into a tiny drag. A second tap
+// within the Mac's double-click time and 16 px of the first lands exactly on
+// the first, so the Mac sees a real double-click.
+//
+// Trackpad mode: sliding moves the pointer by the finger's movement, a quick
+// tap clicks where the pointer is, and tap-then-touch-again holds the button
+// down for dragging (a double-tap is a double-click).
 
-struct Touch {
-    bool down = false;
-    int sx = 0, sy = 0;
-};
+static const int DRAG_PX = 5;
+static const uint32_t TAP_MS = 250;
+
 static volatile bool inject_active = false;
-static Touch injected;
+static volatile bool inject_down = false;
+static volatile int inject_x = 0, inject_y = 0;
 
 void classic_inject_touch(int x, int y, bool down)
 {
-    injected.sx = x;
-    injected.sy = y;
-    injected.down = down;
+    inject_x = x;
+    inject_y = y;
+    inject_down = down;
     inject_active = true;
     Serial.printf("[touch] inject %s %d,%d\n", down ? "down" : "up", x, y);
 }
 
-static void touch_task_step()
+// The Mac's DoubleTime (low memory 0x2F0, in ticks) as milliseconds.
+static uint32_t double_click_ms()
 {
-    static int good = 0, bad = 0;
-    static bool pressed = false, dragging = false;
-    static int start_sx, start_sy, last_tap_gx = -100, last_tap_gy = -100;
-    static uint32_t last_tap_ms = 0;
+    uint32_t ticks = RAM_RD32(0x2F0);
+    return ticks >= 10 && ticks <= 60 ? ticks * 1000 / 60 : 500;
+}
 
-    Touch t;
-    if (inject_active) {
-        t = injected;
-    } else {
-        int rx, ry, z;
-        t.down = touch_read_raw(&rx, &ry, &z);
-        if (t.down) raw_to_screen(rx, ry, &t.sx, &t.sy);
-        if (touch_raw_log && t.down) Serial.printf("[touch] raw %d,%d z %d -> %d,%d\n", rx, ry, z, t.sx, t.sy);
-    }
+static void pan_follow(int gx, int gy)
+{
+    if (view != VIEW_PAN) return;
+    int nx = view_x, ny = view_y;
+    if (gx < view_x + 16) nx = gx - 16;
+    if (gx > view_x + LCD_W - 17) nx = gx - LCD_W + 17;
+    if (gy < view_y + 16) ny = gy - 16;
+    if (gy > view_y + LCD_H - 17) ny = gy - LCD_H + 17;
+    nx = constrain(nx, 0, DISP_WIDTH - LCD_W);
+    ny = constrain(ny, 0, DISP_HEIGHT - LCD_H);
+    if (nx != view_x || ny != view_y) view_x = nx, view_y = ny, full_redraw = true;
+}
 
-    // Debounce: two good samples to press, three missing ones to release.
-    if (t.down) good++, bad = 0;
-    else bad++, good = 0;
+static struct {
+    int sx, sy, start_x, start_y, prev_x, prev_y;
+    float acc_x, acc_y;
+    bool moved, tapdrag;
+    uint32_t down_ms;
+} c;
+static int last_click_gx = -999, last_click_gy = -999;
+static uint32_t last_up_ms = 0;
 
-    if (!pressed && good >= 2) {
-        pressed = true;
-        dragging = false;
-        start_sx = t.sx;
-        start_sy = t.sy;
+static void contact_begin(int sx, int sy)
+{
+    c.start_x = c.prev_x = sx;
+    c.start_y = c.prev_y = sy;
+    c.moved = false;
+    c.acc_x = c.acc_y = 0;
+    c.down_ms = millis();
+    if (touch_mode == TOUCH_DIRECT) {
         int gx, gy;
-        screen_to_guest(t.sx, t.sy, &gx, &gy);
-        if (millis() - last_tap_ms < 500 && abs(gx - last_tap_gx) <= 12 && abs(gy - last_tap_gy) <= 12)
-            gx = last_tap_gx, gy = last_tap_gy;
+        screen_to_guest(sx, sy - touch_offset, &gx, &gy);
+        bool snapped = false;
+        if (millis() - last_up_ms < double_click_ms() && abs(gx - last_click_gx) <= 16 && abs(gy - last_click_gy) <= 16) {
+            gx = last_click_gx, gy = last_click_gy;
+            snapped = true;
+        }
         post_mouse(gx, gy, -1);
         post_mouse(-1, -1, 1);
-    } else if (pressed && t.down) {
-        if (!dragging && (abs(t.sx - start_sx) > 6 || abs(t.sy - start_sy) > 6)) dragging = true;
-        if (dragging) {
-            if (view == VIEW_PAN) {  // drag at an edge scrolls the view
-                int nx = view_x + (t.sx < 16 ? -8 : t.sx > LCD_W - 17 ? 8 : 0);
-                int ny = view_y + (t.sy < 16 ? -8 : t.sy > LCD_H - 17 ? 8 : 0);
-                nx = constrain(nx, 0, DISP_WIDTH - LCD_W);
-                ny = constrain(ny, 0, DISP_HEIGHT - LCD_H);
-                if (nx != view_x || ny != view_y) view_x = nx, view_y = ny, full_redraw = true;
-            }
-            int gx, gy;
-            screen_to_guest(t.sx, t.sy, &gx, &gy);
-            if (gx != cursor_x || gy != cursor_y) post_mouse(gx, gy, -1);
+        Serial.printf("[touch] down at %d,%d -> guest %d,%d%s\n", sx, sy, gx, gy, snapped ? " (double-click)" : "");
+    } else {
+        c.tapdrag = millis() - last_up_ms < 300;
+        if (c.tapdrag) post_mouse(-1, -1, 1);
+    }
+}
+
+static void contact_move(int sx, int sy)
+{
+    if (!c.moved && (abs(sx - c.start_x) > DRAG_PX || abs(sy - c.start_y) > DRAG_PX)) c.moved = true;
+    if (touch_mode == TOUCH_DIRECT) {
+        if (!c.moved) return;
+        if (view == VIEW_PAN) {  // dragging at an edge scrolls the view
+            int nx = view_x + (sx < 16 ? -8 : sx > LCD_W - 17 ? 8 : 0);
+            int ny = view_y + (sy < 16 ? -8 : sy > LCD_H - 17 ? 8 : 0);
+            nx = constrain(nx, 0, DISP_WIDTH - LCD_W);
+            ny = constrain(ny, 0, DISP_HEIGHT - LCD_H);
+            if (nx != view_x || ny != view_y) view_x = nx, view_y = ny, full_redraw = true;
         }
-    } else if (pressed && bad >= 3) {
-        pressed = false;
+        int gx, gy;
+        screen_to_guest(sx, sy - touch_offset, &gx, &gy);
+        if (gx != cursor_x || gy != cursor_y) post_mouse(gx, gy, -1);
+    } else {
+        // Faster finger, farther pointer: 1x when slow, up to 2.5x.
+        float dx = sx - c.prev_x, dy = sy - c.prev_y, speed = fabsf(dx) + fabsf(dy);
+        float gain = constrain(1.0f + speed / 8.0f, 1.0f, 2.5f);
+        c.acc_x += dx * gain;
+        c.acc_y += dy * gain;
+        int mx = (int)c.acc_x, my = (int)c.acc_y;
+        if (c.moved && (mx || my)) {
+            c.acc_x -= mx, c.acc_y -= my;
+            post_mouse(cursor_x + mx, cursor_y + my, -1);
+            pan_follow(cursor_x, cursor_y);
+        }
+    }
+    c.prev_x = sx, c.prev_y = sy;
+}
+
+static void contact_end()
+{
+    uint32_t held = millis() - c.down_ms;
+    if (touch_mode == TOUCH_DIRECT) {
         post_mouse(-1, -1, 0);
-        if (!dragging) {
-            last_tap_ms = millis();
-            last_tap_gx = cursor_x;
-            last_tap_gy = cursor_y;
-        } else {
-            last_tap_ms = 0;
+        if (!c.moved) last_click_gx = cursor_x, last_click_gy = cursor_y, last_up_ms = millis();
+        else last_up_ms = 0;
+        Serial.printf("[touch] %s, held %u ms, guest %d,%d\n", c.moved ? "drag" : "click", (unsigned)held, cursor_x,
+                      cursor_y);
+    } else if (c.tapdrag) {
+        post_mouse(-1, -1, 0);
+        last_up_ms = 0;
+        Serial.printf("[touch] trackpad %s\n", c.moved ? "drag" : "second click");
+    } else if (!c.moved && held < TAP_MS) {
+        post_mouse(-1, -1, 1);
+        post_mouse(-1, -1, 0);
+        last_up_ms = millis();
+        Serial.printf("[touch] trackpad click at guest %d,%d\n", cursor_x, cursor_y);
+    }
+}
+
+static void touch_task_step()
+{
+    static bool contact = false;
+    static int above = 0, below = 0, hx[3], hy[3];
+    bool pressed;
+    int sx = 0, sy = 0;
+    if (inject_active) {
+        pressed = inject_down;
+        sx = inject_x, sy = inject_y;
+    } else {
+        int rx, ry, z = touch_read(&rx, &ry);
+        pressed = z > (contact ? TOUCH_Z_UP : TOUCH_Z_DOWN);
+        if (pressed && !touch_map(rx, ry, &sx, &sy)) {  // a reading far off the panel: noise
+            pressed = contact;                             // don't start or end a contact on it
+            sx = hx[2], sy = hy[2];
         }
+        if (touch_raw_log && z) Serial.printf("[touch] raw %d,%d z %d -> %d,%d\n", rx, ry, z, sx, sy);
+    }
+    if (pressed) above++, below = 0;
+    else below++, above = 0;
+
+    if (!contact) {
+        if (above >= 3) {
+            contact = true;
+            for (int i = 0; i < 3; i++) hx[i] = sx, hy[i] = sy;
+            contact_begin(sx, sy);
+        }
+        return;
+    }
+    if (pressed) {
+        hx[0] = hx[1], hy[0] = hy[1], hx[1] = hx[2], hy[1] = hy[2], hx[2] = sx, hy[2] = sy;
+        contact_move(hx[0], hy[0]);  // two readings late
+    } else if (below >= 2) {
+        contact = false;
+        contact_end();
     }
 }
 
@@ -578,6 +597,11 @@ static void io_task(void *)
         bridge_poll();
         touch_task_step();
         uint32_t now = millis();
+        if (want_calibrate) {
+            want_calibrate = false;
+            touch_calibrate(tft, 30000);
+            full_redraw = true;
+        }
         if (want_fbdump) {
             want_fbdump = false;
             do_fbdump();
@@ -625,6 +649,7 @@ void setup()
     pinMode(PIN_BOOT, INPUT_PULLUP);
     Serial.printf("\n[classic] Tiny Mac Classic %s: Mac Plus, %uK RAM, %ux%u screen\n", CLASSIC_FW_VERSION,
                   (unsigned)UMAC_MEMSIZE, DISP_WIDTH, DISP_HEIGHT);
+    Serial.printf("[classic] reset reason %d\n", (int)esp_reset_reason());
     Serial.printf("[classic] heap at boot: free %u largest %u\n", (unsigned)heap_caps_get_free_size(CAPS),
                   (unsigned)heap_caps_get_largest_free_block(CAPS));
 
@@ -636,19 +661,26 @@ void setup()
     digitalWrite(PIN_BL, HIGH);
     for (int i = 0; i < 5; i++) gray[i] = tft.color565(255 - i * 255 / 4, 255 - i * 255 / 4, 255 - i * 255 / 4);
 
-    pinMode(PIN_TOUCH_CS, OUTPUT);
-    digitalWrite(PIN_TOUCH_CS, HIGH);
-    touch_spi.begin(PIN_TOUCH_CLK, PIN_TOUCH_MISO, PIN_TOUCH_MOSI, PIN_TOUCH_CS);
+    touch_begin();
     prefs.begin("tmclassic", false);
-    int c[4];
-    if (prefs.getBytesLength("cal") == sizeof(c)) {
-        prefs.getBytes("cal", c, sizeof(c));
-        cal_x0 = c[0], cal_x1 = c[1], cal_y0 = c[2], cal_y1 = c[3];
-        Serial.printf("[touch] calibration from NVS: x %d..%d y %d..%d\n", c[0], c[1], c[2], c[3]);
-    } else {
-        Serial.println("[touch] no calibration saved, using defaults (hold BOOT at reset to calibrate)");
+    touch_mode = prefs.getInt("tmode", TOUCH_DIRECT);
+    touch_offset = prefs.getInt("toff", 0);
+    bool have_cal = touch_load_cal();
+    Serial.printf("[touch] %s; mode %s, offset %d\n", have_cal ? "calibration from NVS" : "not calibrated yet",
+                  touch_mode ? "trackpad" : "direct", touch_offset);
+    // Calibrate on first boot, or when BOOT or a finger is held down at power-up.
+    bool held = digitalRead(PIN_BOOT) == LOW;
+    int rx, ry;
+    if (!held && touch_read(&rx, &ry) > TOUCH_Z_DOWN) {
+        tft.setTextColor(TFT_WHITE, TFT_BLACK);
+        tft.drawCentreString("Keep holding to calibrate touch", LCD_W / 2, LCD_H / 2 - 8, 2);
+        uint32_t t0 = millis();
+        while (millis() - t0 < 1500 && touch_read(&rx, &ry) > TOUCH_Z_UP) delay(20);
+        held = millis() - t0 >= 1500;
+        tft.fillScreen(TFT_BLACK);
     }
-    if (digitalRead(PIN_BOOT) == LOW) touch_calibrate();
+    if (held || !have_cal) touch_calibrate(tft, have_cal ? 0 : 45000);
+    tft.fillScreen(TFT_BLACK);
 
     const uint8_t *rom = load_rom();
     uint32_t disk_size = 0;
