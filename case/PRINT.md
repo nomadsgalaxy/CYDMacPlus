@@ -14,9 +14,10 @@ Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original c
 | `3mf/housing.3mf` | Body: bezel, CRT well, chin, drafted sides, handle groove, plinth. Single colour |
 | `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount and the RESET/BOOT button guide |
 | `3mf/buttons.3mf` | RESET and BOOT plungers (standing, head down) and their snap clips |
+| `3mf/stylus.3mf` | Printable stylus that lives in the silo (standing, cap down) |
 | `3mf/accents-dark.3mf` | Screen mask and badge, for a dark accent colour |
 | `3mf/housing-2color.3mf` | Two-colour version: body on tool 1, badge and screen mask on tool 2 |
-| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, and a scrap of panel with both buttons, short plungers and clips |
+| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons, short plungers and clips, and 25 mm of the stylus silo with a short stylus |
 | `stl/*.stl` | The same parts in assembled orientation (Z up = top of the Mac) |
 | `tiny-mac-cyd.sc`, `tiny-mac-cyd.step` | SolidCraft design, and STEP for other CAD tools |
 | `src/gen_build.py` | Writes the SolidCraft build script. Every dimension lives at the top of this file |
@@ -30,16 +31,17 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 
 | Plate | Orientation | Time | Filament |
 |---|---|---|---|
-| Housing | Front face down | 3h 22m | 162.5 g |
+| Housing | Front face down | 3h 30m | 166.0 g |
 | Back panel | Outside face down | 1h 50m | 37.0 g |
 | Buttons (2 plungers + 2 clips) | Plungers standing head down, clips flat | 17m | 1.6 g |
 | Accents (mask + badge) | Flat | 7m | 2.5 g |
-| Test coupon | Hook, jack and button plates flat, catch and plungers upright | 27m | 7.8 g |
+| Stylus | Standing, cap down | 11m | 1.5 g |
+| Test coupon | Hook, jack and button plates flat, catch, silo and plungers upright | 35m | 12.3 g |
 
 Numbers are from the PrusaSlicer 2.9.7 command line.
 
 - **Bridging warning:** the slicer flags "long bridging" on the housing. That's the side and top of the badge pocket, the floppy slot and the panel grooves, all under 15 mm, and PLA handles them fine.
-- **Coupon catch:** the slicer suggests a brim on the coupon's catch, because it stands upright and is small. Add one to that part only if your plate's adhesion is marginal. Do add a brim to the two 94 mm plungers on the buttons plate: they're 3 mm rods standing on a 6 mm head.
+- **Coupon catch:** the slicer suggests a brim on the coupon's catch, because it stands upright and is small. Add one to that part only if your plate's adhesion is marginal. Do add a brim to the two 94 mm plungers on the buttons plate: they're 3 mm rods standing on a 6 mm head. The same goes for the 86 mm stylus.
 
 ### Accent colour, single extruder
 
@@ -105,6 +107,18 @@ Fitting them: with the back panel off, push each plunger in from the outside, ro
 
 Print the coupon first. It has a scrap of panel with both pockets, 15 mm of guide, short plungers and clips, so you can check the click, the fit and the head depth in under half an hour. If a button won't reach the switch, lower `gap` or raise `sw_h`. If it's held pressed at rest, do the opposite.
 
+### Stylus
+
+A silo for the stylus is built into the housing at the back-left corner (as you face the screen), entered from the top just in front of the handle groove's end. You can't see it from the front, and it stays clear of the board, the ribbon, the button plungers and the snap hooks.
+
+- **Bore:** 4.8 mm across and 85 mm deep below a 6.6 mm seat for the cap. In the housing's print orientation (front face down) the bore lies horizontal, so it has a teardrop top that points up in print. The tube has a 45-degree keel down to the side wall, so it prints without supports.
+- **Retention:** three friction ribs stand 0.25 mm into the top 12 mm of the bore and grip a 4.5 mm stylus, so it stays put when the Mac is tipped.
+- **Getting it out:** a small finger notch beside the seat lets you catch the cap and pull.
+
+**Printed stylus:** `3mf/stylus.3mf` is an original design that fits the silo: a 6 mm cap that sits flush in the top, a 4.5 mm body, and a short cone down to a 1.5 mm-radius rounded tip. Print it standing, cap down, with a brim. Before using it on the screen, smooth the tip with fine sandpaper (or a quick pass of a heat gun) so it can't scratch the resistive panel. For a softer touch, print the tip in PETG or TPU.
+
+**The CYD's own stylus:** the defaults assume a DS-style stylus about 4.5 mm across and 75–90 mm long. Measure the real one when the board's accessories arrive and change `stylus_bore` (bore before the ribs; aim for the stylus diameter plus 0.3) and `stylus_depth` at the top of `src/gen_build.py`. Then print the coupon's 25 mm silo test before the housing.
+
 ### Speaker (optional)
 
 A 28 mm round speaker press-fits into the ring behind the lower-left grille, as seen from the back. Its lead has to reach the board's SPEAK connector, which is near the board's top edge, about 18 mm right of the screen centre.
@@ -166,5 +180,6 @@ Designed for a 0.4 nozzle at 0.2 mm:
 - That the three clip spots on the PCB edges are free of parts. They're placed from the photo.
 - That the plungers land on the RESET and BOOT actuators, and the switch height (`sw_h`). Print the coupon first.
 - The female overmould's real width, thickness, length and shoulder. Print the coupon first.
+- The included stylus's diameter and length, against `stylus_bore` and `stylus_depth`.
 - That the 100 mm ribbon reaches the jack with a little slack.
 - That the screen window frames the picture with an even dark border. If it's off, change `margin` in `src/gen_build.py`.
