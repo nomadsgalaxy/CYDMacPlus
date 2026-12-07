@@ -115,7 +115,8 @@ static void keyboard_report(const uint8_t *r, size_t len)
 // A boot mouse report: buttons, dx, dy (signed). Any button is the Mac's one.
 static void mouse_report(const uint8_t *r, size_t len)
 {
-    static int last_btn = 0;
+    static int last_btn = 0, logged = 0;
+    if (logged < 5) logged++, Serial.printf("[bt] mouse report: %u bytes, %02x %02x %02x\n", (unsigned)len, r[0], len > 1 ? r[1] : 0, len > 2 ? r[2] : 0);
     if (len < 3) return;
     int btn = (r[0] & 7) ? 1 : 0;
     classic_mouse_rel((int8_t)r[1], (int8_t)r[2], btn != last_btn ? btn : -1);
@@ -215,6 +216,18 @@ int bt_scan(BtDevice *out, int max, uint32_t ms)
         o.rssi = d->getRSSI();
         o.paired = NimBLEDevice::isBonded(o.addr);
     }
+    // Paired devices the scan didn't see (connected ones don't advertise) are listed too, so they can be forgotten.
+    for (int i = 0; i < NimBLEDevice::getNumBonds() && n < max; i++) {
+        NimBLEAddress a = NimBLEDevice::getBondedAddress(i);
+        bool listed = false;
+        for (int j = 0; j < n && !listed; j++) listed = out[j].addr == a;
+        if (listed) continue;
+        BtDevice &o = out[n++];
+        NimBLEClient *c = NimBLEDevice::getClientByPeerAddress(a);
+        snprintf(o.name, sizeof(o.name), "%s %s", c && c->isConnected() ? "Connected" : "Paired", a.toString().c_str());
+        o.addr = a, o.kind = BT_UNKNOWN, o.rssi = 0, o.paired = true;
+    }
+    Serial.printf("[bt] scan: %d devices seen, %d keyboards or mice\n", (int)res.getCount(), n);
     scan->clearResults();
     return n;
 }
