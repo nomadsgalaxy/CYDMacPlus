@@ -15,8 +15,11 @@ These are real renders from the simulator, which runs the same UI code as the bo
 - `firmware/` is the PlatformIO project for the board (Arduino, LVGL 9.5, TFT_eSPI).
 - `mac/` is the menu bar app for the Mac (Swift, macOS 14 or newer).
 - `sim/` builds the board's UI on Linux or macOS so you can see and test it without hardware.
+- `linux/` is the sidecar for Linux (one Python file, standard library only, MPRIS for now playing).
+- `web/` is a setup page that works over USB (Web Serial) or Wi-Fi, no install needed.
 - `tools/fake_mac.py` pretends to be the Mac app, for testing the simulator or a real board.
-- `docs/protocol.md` describes what the Mac and the board say to each other.
+- `tools/fake_device.py` pretends to be the board, for testing the Mac and Linux apps; `tools/test_host.py` runs the Linux one against it.
+- `docs/protocol.md` describes what a computer and the board say to each other, and `docs/connecting.md` is the quick guide for Mac, Linux and no-install setups.
 
 The board setup, touch code and the Mac app's serial pattern come from [esp32-ai-monitor](https://github.com/tobymarks/esp32-ai-monitor) by Tobias Marks (MIT). The font is ChicagoFLF, which is public domain. The icons, screensaver and startup chime were made for this project, and there's no Apple ROM, system file or sound in here. Details are in `NOTICE`.
 

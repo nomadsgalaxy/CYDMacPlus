@@ -1,0 +1,15 @@
+[Unit]
+Description=Tiny Mac sidecar (now playing, buttons, brightness)
+# default.target, not graphical-session.target: some window managers never reach the latter.
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/bin/tinymacd
+Restart=always
+RestartSec=5
+# It only needs the session bus, the serial port and the LAN.
+NoNewPrivileges=yes
+MemoryMax=64M
+
+[Install]
+WantedBy=default.target
