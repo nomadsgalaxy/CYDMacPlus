@@ -13,7 +13,7 @@ Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original c
 |---|---|
 | `3mf/housing.3mf` | Body: bezel, CRT well, chin, drafted sides, handle groove, plinth. Single colour |
 | `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount and reset/boot pin guide |
-| `3mf/accents-dark.3mf` | Screen mask and badge inlay, for a dark accent colour |
+| `3mf/accents-dark.3mf` | Screen mask and badge, for a dark accent colour |
 | `3mf/housing-2color.3mf` | Two-colour version: body on tool 1, badge and screen mask on tool 2 |
 | `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, plus the USB-C jack mount on a small plate |
 | `stl/*.stl` | The same parts in assembled orientation (Z up = top of the Mac) |
@@ -31,7 +31,7 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 |---|---|---|---|
 | Housing | Front face down | 3h 22m | 162.5 g |
 | Back panel | Outside face down | 1h 50m | 36.6 g |
-| Accents (mask + badge inlay) | Flat | 7m | 2.6 g |
+| Accents (mask + badge) | Flat | 7m | 2.5 g |
 | Test coupon | Hook and jack plate flat, catch upright | 20m | 4.9 g |
 
 Numbers are from the PrusaSlicer 2.9.7 command line.
@@ -41,13 +41,13 @@ Numbers are from the PrusaSlicer 2.9.7 command line.
 
 ### Accent colour, single extruder
 
-The mask and the badge inlay are separate small parts. Print `accents-dark.3mf` in black or dark grey: that's the only colour change, and it happens between plates, so there's no M600.
+The mask and the badge are separate small parts. Print `accents-dark.3mf` in black or dark grey: that's the only colour change, and it happens between plates, so there's no M600.
 
-The inlay is 0.1 mm smaller than its pocket on each side and presses in from the front. The mask drops into the well from the inside before the board goes in.
+The badge is the exact shape of its pocket, so in PrusaSlicer set XY size compensation to -0.1 mm on that object to get a press fit, then press it in from the front. The mask drops into the well from the inside before the board goes in.
 
 ### Accent colour, multi-material
 
-`housing-2color.3mf` puts the body on tool 1 and the badge and mask on tool 2. The badge is the housing's first five layers (1.0 mm). The mask is a separate 0.8 mm object on the same plate. So the second colour only shows up in the first five layers, and purge stays small.
+`housing-2color.3mf` puts the body on tool 1 and the badge and mask on tool 2. The badge is the housing's first three layers (0.6 mm). The mask is a separate 0.8 mm object on the same plate. So the second colour only shows up in the first five layers, and purge stays small.
 
 - **CORE One INDX:** set up for the INDX 4T. The housing is 115.8 mm tall as printed, which is under the INDX profile's height limit. I measured that limit at about 123.6 mm in PrusaSlicer 2.9.7. An earlier, bigger version of this case didn't fit.
 - **Original Prusa XL:** the 2T or 5T works too. Open the 3MF and switch the printer.
@@ -102,7 +102,14 @@ A 28 mm round speaker press-fits into the ring behind the lower-left grille, as 
 
 ## Badge
 
-The badge is a plain apple I drew from circles: two lobes, a stem and a leaf, no bite. It's a 1.0 mm deep pocket bottom-left on the chin. Fill it with the accent colour, paint it, or leave it as an engraving.
+The badge comes from a logo file you supply. It isn't in the repo, and `case/badge/` is in `.gitignore` so it never gets committed. Without a file you get a plain 7.5 x 9 mm plate.
+
+1. Put your SVG at `case/badge/logo.svg`, or pass its path as the second argument in the next step. It should be a filled outline. Holes are fine.
+2. Run `python3 src/gen_build.py <build.json> [path/to/logo.svg]`. It scales the logo to 9 mm tall, keeps the aspect ratio, centres it bottom-left on the chin, sinks a 0.6 mm pocket into the housing and makes the `BadgeAccent` body that fills it.
+3. In SolidCraft, start a new design and run `<build.json>` with the batch tool. Export `Housing` and `BadgeAccent` as STL into `stl/`.
+4. Run `python3 src/make3mf.py stl 3mf`, then slice.
+
+The committed STLs and 3MFs have the blank plate.
 
 ## Board numbers this case is built on
 
@@ -128,7 +135,7 @@ Designed for a 0.4 nozzle at 0.2 mm:
 | Mask holes over the ledges | 0.2 mm per side |
 | Board edge to clips | 0.2 mm |
 | Jack pocket | 0.15 mm, plus 0.2 mm crush ribs |
-| Badge inlay | 0.1 mm per side (press fit) |
+| Badge (single colour) | 0.1 mm per side via XY size compensation (press fit) |
 
 ## Changed in this revision
 

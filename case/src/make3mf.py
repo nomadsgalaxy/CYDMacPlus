@@ -70,7 +70,7 @@ def plate(name, objects):
 plate("housing.3mf", [("Housing", [("Housing", "housing.stl", 1)], FRONT_DOWN, (125, 102))])
 plate("back-panel.3mf", [("Back panel", [("Back panel", "back-panel.stl", 1)], BACK_DOWN, (125, 102))])
 plate("accents-dark.3mf", [("Screen mask", [("Screen mask", "screen-mask.stl", 1)], FRONT_DOWN, (110, 102)),
-                           ("Badge inlay", [("Badge inlay", "badge-inlay.stl", 1)], FRONT_DOWN, (180, 102))])
+                           ("Badge", [("Badge", "badge-accent.stl", 1)], FRONT_DOWN, (180, 102))])
 # Two colours, toolchanger: T1 beige, T2 dark accent. Badge sits in the housing's first five layers.
 plate("housing-2color.3mf", [("Housing", [("Housing", "housing.stl", 1), ("Badge", "badge-accent.stl", 2)], FRONT_DOWN, (62, 102)),
                              ("Screen mask", [("Screen mask", "screen-mask.stl", 2)], FRONT_DOWN, (170, 102))])
