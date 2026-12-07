@@ -279,7 +279,7 @@ static void build_main()
     lv_obj_t *apple_hit = box(mb, 0, 0, 30, 19, WHITE);
     lv_obj_add_flag(apple_hit, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(apple_hit, on_apple, LV_EVENT_CLICKED, nullptr);
-    image(apple_hit, img_apple, 11, 3);
+    image(apple_hit, img_apple, 10, 2);
     label(mb, &chicago_16, 36, 1, 0, "File", BLACK);
     label(mb, &chicago_16, 76, 1, 0, "Edit", BLACK);
     lbl_clock = label(mb, &chicago_16, 0, 1, 0, "", BLACK);
@@ -342,7 +342,7 @@ static void build_main()
     box(about_box, 1, 1, 220, 148, BLACK);
     lv_obj_t *ab = box(about_box, 0, 0, 220, 148, WHITE, 1);
     box(ab, 2, 2, 214, 142, WHITE, 2);
-    image(ab, img_apple, 14, 14);
+    image(ab, img_apple, 14, 11);
     label(ab, &chicago_16, 34, 11, 0, "Tiny Mac", BLACK);
     about_text = label(ab, &chicago_12, 14, 36, 0, "", BLACK);
     lv_obj_set_style_text_line_space(about_text, 2, 0);
