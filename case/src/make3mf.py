@@ -9,6 +9,7 @@ src, out = Path(sys.argv[1]), Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 
 FRONT_DOWN = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)  # Mac front (y=0) onto the bed
+CAP_DOWN = np.diag([1.0, -1.0, -1.0])                              # stylus: cap on the bed, tip up
 BACK_DOWN = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)   # Mac back onto the bed
 
 
@@ -82,9 +83,13 @@ plate("coupon.3mf", [("Coupon hook", [("Coupon hook", "coupon-hook.stl", 1)], BA
                      ("Coupon plunger R", [("Coupon plunger R", "coupon-plunger-reset.stl", 1)], BACK_DOWN, (80, 130)),
                      ("Coupon plunger B", [("Coupon plunger B", "coupon-plunger-boot.stl", 1)], BACK_DOWN, (95, 130)),
                      ("Coupon clip R", [("Coupon clip R", "coupon-clip-reset.stl", 1)], FRONT_DOWN, (115, 130)),
-                     ("Coupon clip B", [("Coupon clip B", "coupon-clip-boot.stl", 1)], FRONT_DOWN, (130, 130))])
+                     ("Coupon clip B", [("Coupon clip B", "coupon-clip-boot.stl", 1)], FRONT_DOWN, (130, 130)),
+                     ("Coupon silo", [("Coupon silo", "coupon-silo.stl", 1)], FRONT_DOWN, (155, 130)),
+                     ("Coupon stylus", [("Coupon stylus", "coupon-stylus.stl", 1)], CAP_DOWN, (175, 130))])
 # RESET/BOOT plungers stand head-down so they print along their axis; clips print flat
 plate("buttons.3mf", [("Plunger RESET", [("Plunger RESET", "plunger-reset.stl", 1)], BACK_DOWN, (110, 100)),
                       ("Plunger BOOT", [("Plunger BOOT", "plunger-boot.stl", 1)], BACK_DOWN, (125, 100)),
                       ("Clip RESET", [("Clip RESET", "clip-reset.stl", 1)], FRONT_DOWN, (145, 100)),
                       ("Clip BOOT", [("Clip BOOT", "clip-boot.stl", 1)], FRONT_DOWN, (160, 100))])
+# Stylus, standing cap-down so it prints along its length
+plate("stylus.3mf", [("Stylus", [("Stylus", "stylus.stl", 1)], CAP_DOWN, (125, 100))])

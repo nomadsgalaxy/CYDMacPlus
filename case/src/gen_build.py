@@ -22,6 +22,10 @@ btn_x = {"Reset": -30.2, "Boot": -25.9}    # actuator centres
 sw_h = 2.5                                 # switch height above the PCB back, actuator included
 gap = 0.4                                  # plunger tip to actuator at rest
 sw_travel, stop_extra = 0.25, 0.2          # switch travel, extra travel before the head bottoms out
+# Stylus silo, entered from the top at the back-left corner. Defaults fit a DS-style stylus; measure the real one.
+stylus_bore, stylus_depth = 4.8, 85.0     # bore diameter before the ribs, depth below the cap seat
+rib = 0.25                                 # friction ribs stand this far into the bore
+silo_x, silo_y = -43.5, 80.0
 bx, bz = -(W / 2) + 13.5, 13.5                              # badge centre
 
 C = []
@@ -139,6 +143,44 @@ c("sketch.line", points=poly(3, 0, D - 3), closed=True)
 c("sketch.line", points=poly(5, 2, D - 5), closed=True)
 c("sketch.finish")
 c("solid.extrude", sketch="PlinthSketch", distance=2.7, operation="join", targets=["Housing"], name="Plinth")
+
+
+# Stylus silo: a horizontal tube in print (front face down), so its outside has a 45-degree keel down to the side wall
+# and the bore has a teardrop top pointing at the back, which is up in print.
+def silo_cut(p, body, cx, cy, z0, z1):
+    r = stylus_bore / 2
+    c("sketch.create", plane="XY", offset=round(z0, 3), name=f"{p}BoreSketch")
+    c("sketch.circle.center", center=[cx, cy], radius=round(r, 3))
+    k = r * math.sqrt(0.5)
+    c("sketch.line", points=[[round(cx - k, 3), round(cy + k, 3)], [round(cx + k, 3), round(cy + k, 3)], [cx, round(cy + r * math.sqrt(2), 3)]], closed=True)
+    c("sketch.finish")
+    c("solid.extrude", sketch=f"{p}BoreSketch", distance=round(z1 - z0, 3), operation="cut", targets=[body], name=f"{p}Bore")
+    zr = z1 - 3                                  # three friction ribs in the top 12 mm
+    for nm, (lx, ly) in {"L": (0.55, 0.8), "R": (0.55, 0.8), "F": (0.8, 0.55)}.items():   # 0.55 thick, centred so `rib` sticks into the bore
+        c("solid.box", length=lx, width=ly, height=12, center=[round(cx - r - 0.275 + rib if nm == "L" else cx + r + 0.275 - rib if nm == "R" else cx, 3),
+          round(cy - r - 0.275 + rib if nm == "F" else cy, 3), round(zr - 6, 3)], operation="join", targets=[body], name=f"{p}Rib{nm}")
+def stylus(p, cx, cy, z_seat, length):
+    """Original stylus: 6 mm cap seated flush in the counterbore, slim body, cone, 1.5 mm round tip."""
+    d = stylus_bore - 0.3
+    z_tip = z_seat - length
+    c("solid.cylinder", diameter=6.0, height=2.0, base=[cx, cy, round(z_seat, 3)], axis="Z", operation="new", body_name=f"{p}Stylus", name=f"{p}StylusCap")
+    c("solid.cylinder", diameter=round(d, 3), height=round(length - 6, 3), base=[cx, cy, round(z_tip + 6, 3)], axis="Z", operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusBody")
+    c("sketch.create", plane="XY", offset=round(z_tip + 6, 3), name=f"{p}StylusConeSketch")
+    c("sketch.circle.center", center=[cx, cy], radius=round(d / 2, 3))
+    c("sketch.finish")
+    c("solid.extrude", sketch=f"{p}StylusConeSketch", distance=4.6, direction="negative", taper=f"-{round(math.degrees(math.atan((d / 2 - 1.5) / 4.6)), 3)} deg",
+      operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusCone")
+    c("solid.sphere", radius=1.5, center=[cx, cy, round(z_tip + 1.4, 3)], operation="join", targets=[f"{p}Stylus"], name=f"{p}StylusTip")
+z_top = rear_top(silo_y)                          # top surface above the silo
+z_seat = z_top - 2.0                              # cap seat (counterbore floor)
+z_bot = z_seat - stylus_depth
+c("sketch.create", plane="XY", offset=round(z_bot - 1.2, 3), name="SiloSketch")
+c("sketch.line", points=[[-47.6, silo_y - 10], [round(silo_x + 3.6, 3), round(silo_y - 10 + (silo_x + 3.6 + 47.6), 3)], [round(silo_x + 3.6, 3), silo_y + 5], [-47.6, silo_y + 5]], closed=True)
+c("sketch.finish")
+c("solid.extrude", sketch="SiloSketch", distance=round(z_top - 1 - (z_bot - 1.2), 3), operation="join", targets=["Housing"], name="Silo")
+silo_cut("Silo", "Housing", silo_x, silo_y, z_bot, z_top + 1)
+c("solid.cylinder", diameter=6.6, height=3.0, base=[silo_x, silo_y, round(z_seat, 3)], axis="Z", operation="cut", targets=["Housing"], name="SiloSeat")
+c("solid.box", length=5, width=4, height=3, center=[silo_x + 2.5, silo_y, round(z_top - 1.6 + 1.5, 3)], operation="cut", targets=["Housing"], name="SiloFingerNotch")
 
 # Back panel (recessed 2.7 mm)
 hw_D = W / 2 - step - (D - bez) * a
@@ -284,6 +326,15 @@ BX = 270
 c("solid.box", length=24, width=2.4, height=16, center=[BX - 28.5, pc, btn_z], operation="new", body_name="CouponButtons", name="CouponButtonPlate")
 c("solid.box", length=18, width=15.4, height=10, center=[BX - 28.5, panel_front + 0.4 - 7.7, btn_z], operation="join", targets=["CouponButtons"], name="CouponButtonGuide")
 buttons("Cp", "CouponButtons", BX, panel_back, panel_front + 0.4 - 15.4, panel_front + 0.4 - 15.4 - 4)
+
+stylus("", silo_x, silo_y, z_seat, stylus_depth - 1)
+
+# Silo test: 25 mm of the same bore in a block printed the same way as the housing, and a short stylus
+SX = 330
+c("solid.box", length=12, width=26, height=25, center=[SX + silo_x, silo_y - 3, 100], operation="new", body_name="CouponSilo", name="CouponSiloBlock")
+silo_cut("CpSilo", "CouponSilo", SX + silo_x, silo_y, 85, 115)
+c("solid.cylinder", diameter=6.6, height=3.0, base=[SX + silo_x, silo_y, 110.5], axis="Z", operation="cut", targets=["CouponSilo"], name="CpSiloSeat")
+stylus("Cp", SX + silo_x, silo_y + 30, 110.5, 22)
 
 json.dump({"commands": C}, open(sys.argv[1], "w"), indent=1)
 print(f"phw={phw} JX={JX} JZ={JZ} rear_y={rear_y:.2f} zs={zs:.3f} pcb_y={pcb_y} panel y {panel_front:.2f}..{panel_back:.2f} top {ptop:.3f} btn_z={btn_z:.3f} steps={len(C)}")
