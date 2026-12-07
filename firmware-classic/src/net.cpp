@@ -17,6 +17,7 @@
 #include <time.h>
 #include "classic.h"
 #include "net.h"
+#include "config.h"
 
 static NetState state = NET_OFF;
 static uint32_t start_ms;
@@ -35,22 +36,22 @@ void net_load_config()
     cfg.ssid = p.getString("ssid", "");
     cfg.pass = p.getString("pass", "");
     cfg.place = p.getString("place", "");
-    cfg.lat = p.getFloat("lat", NAN);
-    cfg.lon = p.getFloat("lon", NAN);
-    cfg.fahrenheit = p.getBool("fahr", true);
+    String lat = p.getString("lat", ""), lon = p.getString("lon", "");
+    cfg.lat = lat.length() ? lat.toFloat() : NAN;
+    cfg.lon = lon.length() ? lon.toFloat() : NAN;
+    cfg.fahrenheit = p.getString("units", "f") != "c";
     cfg.utc_offset = p.getInt("utcoff", 0);
     p.end();
 }
 
 void net_save_wifi(const char *ssid, const char *pass)
 {
+    config_set("wifi_ssid", ssid);
+    config_set("wifi_pass", pass);  // logged as "(set)", never the value
     Preferences p;
     p.begin("net", false);
-    p.putString("ssid", ssid);
-    p.putString("pass", pass);
     p.putBool("skip", false);
     p.end();
-    Serial.printf("[net] network \"%s\" saved\n", ssid);  // the password is never printed
 }
 
 void net_request_setup()
@@ -237,78 +238,11 @@ void net_poll()
 
 void net_save_place(const char *place, float lat, float lon, bool fahrenheit)
 {
-    Preferences p;
-    p.begin("net", false);
-    p.putString("place", place);
-    p.putFloat("lat", lat);
-    p.putFloat("lon", lon);
-    p.putBool("fahr", fahrenheit);
-    p.end();
-    Serial.printf("[net] weather location %s (%.3f, %.3f), %s\n", place, lat, lon, fahrenheit ? "F" : "C");
-}
-
-// ---------------------------------------------------------------- config file
-//
-// tinymac.cfg, key=value lines, from the root of a microSD card or from the
-// LittleFS partition (pio run -t uploadfs). Keys: wifi_ssid, wifi_pass,
-// place, lat, lon, units (f or c), disk (real or fast). Unknown keys and
-// lines starting with # are ignored.
-
-static bool apply_config(Stream &f, const char *where)
-{
-    String ssid, pass, place, units, disk;
-    float lat = NAN, lon = NAN;
-    while (f.available()) {
-        String line = f.readStringUntil('\n');
-        line.trim();
-        int eq = line.indexOf('=');
-        if (line.startsWith("#") || eq < 1) continue;
-        String k = line.substring(0, eq), v = line.substring(eq + 1);
-        k.trim();
-        v.trim();
-        if (k == "wifi_ssid") ssid = v;
-        else if (k == "wifi_pass") pass = v;
-        else if (k == "place" || k == "location") place = v;
-        else if (k == "lat") lat = v.toFloat();
-        else if (k == "lon") lon = v.toFloat();
-        else if (k == "units") units = v;
-        else if (k == "disk") disk = v;
-    }
-    Serial.printf("[net] config file on %s: network \"%s\"%s\n", where, ssid.c_str(), pass.length() ? ", password set" : "");
-    if (ssid.length()) net_save_wifi(ssid.c_str(), pass.c_str());
-    if (!isnan(lat) && !isnan(lon)) net_save_place(place.c_str(), lat, lon, units != "c");
-    if (disk.length()) {
-        Preferences p;
-        p.begin("tmclassic", false);
-        p.putBool("fastdisk", disk == "fast");
-        p.end();
-    }
-    return ssid.length() > 0;
-}
-
-#include <FS.h>
-#include <LittleFS.h>
-#include <SD.h>
-
-// True when a config file named a network; it's applied to NVS either way.
-bool net_read_config_file()
-{
-    bool ok = false;
-    // microSD: VSPI pins on this board. The touch controller's SPI host isn't
-    // started yet, so the card can borrow it for this one read.
-    SPIClass sd_spi(HSPI);
-    sd_spi.begin(18, 19, 23, 5);
-    if (SD.begin(5, sd_spi, 4000000)) {
-        File f = SD.open("/tinymac.cfg");
-        if (f) ok = apply_config(f, "microSD"), f.close();
-        SD.end();
-    }
-    sd_spi.end();
-    if (!ok && LittleFS.begin(false, "/littlefs", 5, "config")) {
-        File f = LittleFS.open("/tinymac.cfg");
-        if (f) ok = apply_config(f, "flash"), f.close();
-        LittleFS.end();
-    }
-    if (ok) net_load_config();
-    return ok;
+    char buf[24];
+    config_set("place", place);
+    snprintf(buf, sizeof(buf), "%.4f", lat);
+    config_set("lat", buf);
+    snprintf(buf, sizeof(buf), "%.4f", lon);
+    config_set("lon", buf);
+    config_set("units", fahrenheit ? "f" : "c");
 }

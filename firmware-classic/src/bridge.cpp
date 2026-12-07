@@ -4,6 +4,7 @@
 #include <ArduinoJson.h>
 #include "classic.h"
 #include "net.h"
+#include "config.h"
 #include "touch.h"
 #include "umac_ipc.h"
 
@@ -271,6 +272,25 @@ static void handle_line(char *line, size_t len)
         g_weather = w;
         portEXIT_CRITICAL(&g_state_lock);
         host_weather_ms = millis();
+    } else if (!strcmp(type, "config_get")) {  // every setting; the Wi-Fi password only as set/not set
+        JsonDocument out;
+        out["type"] = "config";
+        config_to_json(out.to<JsonObject>());
+        out["type"] = "config";
+        char buf[768];
+        serializeJson(out, buf, sizeof(buf));
+        bridge_send_line(buf);
+    } else if (!strcmp(type, "config_set")) {  // {"type":"config_set","units":"c",...}; takes effect on restart
+        JsonDocument reply;
+        reply["type"] = "config_set";
+        for (JsonPair kv : doc.as<JsonObject>()) {
+            if (!strcmp(kv.key().c_str(), "type")) continue;
+            String v = kv.value().is<const char *>() ? String(kv.value().as<const char *>()) : kv.value().as<String>();
+            reply[kv.key()] = config_set(kv.key().c_str(), v.c_str());
+        }
+        char buf[512];
+        serializeJson(reply, buf, sizeof(buf));
+        bridge_send_line(buf);
     } else if (!strcmp(type, "wifi")) {  // the Tiny Mac app's "Use Wi-Fi instead of the cable"
         const char *ssid = doc["ssid"] | "";
         if (*ssid) net_save_wifi(ssid, doc["pass"] | "");

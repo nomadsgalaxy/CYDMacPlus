@@ -25,4 +25,3 @@ NetState net_state();
 void net_status(char *ssid, size_t n, uint32_t *ip, int *rssi);
 bool net_client_connected();
 void net_send_line(const char *json);
-bool net_read_config_file();  // tinymac.cfg on microSD or LittleFS; true if it names a network

@@ -18,6 +18,7 @@
 #include "classic.h"
 #include "touch.h"
 #include "net.h"
+#include "config.h"
 #include "wizard.h"
 extern "C" {
 #include "umac.h"
@@ -867,7 +868,8 @@ void setup()
     digitalWrite(PIN_BL, HIGH);
 
     bridge_begin();  // the 18 KB line buffer, while the heap is still in one piece
-    bool have_file = net_read_config_file();  // before the touch SPI starts: the microSD borrows it
+    bool have_file = config_read_file();  // before the touch SPI starts: the microSD borrows it
+    net_load_config();
     touch_begin();
     prefs.begin("tmclassic", false);
     touch_mode = prefs.getInt("tmode", TOUCH_DIRECT);
@@ -909,7 +911,7 @@ void setup()
                   (unsigned)(millis() - boot_ms), (unsigned)(millis() - t_net), (unsigned)heap_caps_get_free_size(CAPS),
                   (unsigned)heap_caps_get_largest_free_block(CAPS));
     tft.fillScreen(TFT_BLACK);
-    disk_fast = prefs.getBool("fastdisk", false);
+    disk_fast = config_get("disk") == "fast";
 
     const uint8_t *rom = load_rom();
     uint32_t disk_size = 0;
