@@ -1,7 +1,10 @@
 import Foundation
 import Network
+import Security
 
-/// A byte pipe to the Tiny Mac that speaks newline-terminated JSON.
+/// A link to the Tiny Mac that carries one JSON message at a time
+/// (docs/protocol.md). USB and the old raw socket split on newlines; the
+/// WebSocket sends one message per frame.
 protocol Transport: AnyObject {
     var onLine: ((String) -> Void)? { get set }
     var onClose: (() -> Void)? { get set }
@@ -101,9 +104,9 @@ final class SerialTransport: Transport {
     }
 }
 
-// MARK: - Wi-Fi (Bonjour _tinymac._tcp on the LAN)
+// MARK: - LAN, protocol 0: newline JSON on a raw TCP socket (port 4242)
 
-final class WifiTransport: Transport {
+final class TcpTransport: Transport {
     var onLine: ((String) -> Void)?
     var onClose: (() -> Void)?
     let name = "Wi-Fi"
@@ -150,16 +153,92 @@ final class WifiTransport: Transport {
     }
 }
 
+// MARK: - LAN, protocol 1: a WebSocket on ws://<device>/ws
+
+final class WebSocketTransport: Transport {
+    var onLine: ((String) -> Void)?
+    var onClose: (() -> Void)?
+    let name = "Wi-Fi"
+    private let task: URLSessionWebSocketTask
+    private var closed = false
+
+    init(url: URL) {
+        task = URLSession.shared.webSocketTask(with: url)
+        task.resume()
+        receive()
+    }
+
+    private func receive() {
+        task.receive { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(.string(let s)): self.onLine?(s.trimmingCharacters(in: .whitespacesAndNewlines))
+                case .success: break
+                case .failure: self.close(); return
+                }
+                self.receive()
+            }
+        }
+    }
+
+    func send(_ line: String) {
+        task.send(.string(line)) { _ in }
+    }
+
+    func close() {
+        guard !closed else { return }
+        closed = true
+        task.cancel(with: .normalClosure, reason: nil)
+        onClose?()
+    }
+}
+
+// MARK: - Pairing tokens, in the login Keychain
+
+enum Tokens {
+    private static let service = "com.nomadsgalaxy.tinymac"
+
+    static func get(_ id: String) -> String? {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                kSecAttrAccount as String: id, kSecReturnData as String: true]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+
+    static func set(_ id: String, _ token: String) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                kSecAttrAccount as String: id]
+        SecItemDelete(q as CFDictionary)
+        var add = q
+        add[kSecValueData as String] = Data(token.utf8)
+        SecItemAdd(add as CFDictionary, nil)
+    }
+}
+
 // MARK: - Device
 
-/// Finds the Tiny Mac, keeps the link up and turns lines into callbacks.
+/// A Tiny Mac found on the LAN: its address once resolved, and its TXT record.
+struct LanDevice {
+    var id: String
+    var proto: Int
+    var endpoint: NWEndpoint
+}
+
+/// Finds the Tiny Mac (USB first, then the LAN), keeps the link up and turns
+/// messages into callbacks.
 final class Device: ObservableObject {
     @Published private(set) var connected = false
     @Published private(set) var status = "Looking for your Tiny Mac…"
+    /// A Tiny Mac on the LAN with no token yet. The setup window offers to pair it.
+    @Published private(set) var unpaired: LanDevice?
+    @Published private(set) var proto = 0
+    private(set) var caps: [String] = []
 
     var onConnect: (() -> Void)?
     var onCommand: ((String) -> Void)?
-    var onNeedArt: ((String) -> Void)?
+    var onNeedArt: ((String, Int) -> Void)?
 
     private var transport: Transport?
     private var openedAt = Date.distantPast
@@ -167,49 +246,74 @@ final class Device: ObservableObject {
     private var lastReply = Date.distantPast
     private var portIndex = 0
     private var browser: NWBrowser?
-    private var bonjourResults: [NWBrowser.Result] = []
+    private var lan: [LanDevice] = []
+    private var token: String?
 
     /// Call every couple of seconds.
     func tick() {
-        let wifi = Settings.shared.useWifi
-        if let t = transport, (t is WifiTransport) != wifi {
-            t.close()  // the user switched between USB and Wi-Fi
+        startBrowsing()  // cheap, and keeps the LAN list fresh for when USB goes away
+        let usbPorts = SerialTransport.candidatePorts()
+        if let t = transport, !(t is SerialTransport), !usbPorts.isEmpty {
+            t.close()  // USB showed up: it wins
         }
-        if wifi { startBrowsing() } else { stopBrowsing() }
-
         guard let t = transport else {
-            open(wifi: wifi)
+            open(usbPorts: usbPorts)
             return
         }
         // Opening the port can reset the ESP32, so give it time to boot
         // before the first hello, then keep saying hello until it answers.
         let age = Date().timeIntervalSince(openedAt)
-        if !connected && age > 2.5 && Date().timeIntervalSince(lastHello) > 2 {
-            lastHello = Date()
-            send(["type": "hello"])
+        let firstWait = t is SerialTransport ? 2.5 : 0
+        if !connected && age > firstWait && Date().timeIntervalSince(lastHello) > 2 {
+            sayHello()
         }
         if !connected && age > 12 {
             t.close()  // wrong port or not our firmware; try the next one
             portIndex += 1
         }
-        if connected && Date().timeIntervalSince(lastReply) > 30 {
-            send(["type": "hello"])  // still there?
-            if Date().timeIntervalSince(lastReply) > 40 { t.close() }
+        if connected && Date().timeIntervalSince(lastHello) > 30 {
+            sayHello()  // keepalive
         }
+        if connected && Date().timeIntervalSince(lastReply) > 75 { t.close() }
     }
 
-    private func open(wifi: Bool) {
+    private func sayHello() {
+        lastHello = Date()
+        var hello: [String: Any] = ["type": "hello", "proto": 1, "host": Host.current().localizedName ?? "Mac",
+                                    "app": "tinymac-mac/1.1"]
+        if let token, !(transport is SerialTransport) { hello["token"] = token }
+        send(hello)
+    }
+
+    private func open(usbPorts: [String]) {
         var t: Transport?
-        if wifi {
-            if let r = bonjourResults.first { t = WifiTransport(endpoint: r.endpoint) }
-        } else {
-            let ports = SerialTransport.candidatePorts()
-            if !ports.isEmpty { t = SerialTransport(path: ports[portIndex % ports.count]) }
+        token = nil
+        if !usbPorts.isEmpty {
+            t = SerialTransport(path: usbPorts[portIndex % usbPorts.count])
+        } else if let d = lan.first(where: { $0.proto < 1 || Tokens.get($0.id) != nil }) {
+            if d.proto < 1 {
+                t = TcpTransport(endpoint: d.endpoint)
+            } else {
+                token = Tokens.get(d.id)
+                resolve(d.endpoint) { [weak self] host, port in
+                    guard let self, self.transport == nil,
+                          let url = URL(string: "ws://\(host):\(port)/ws") else { return }
+                    self.attach(WebSocketTransport(url: url))
+                }
+                status = "Found your Tiny Mac on Wi-Fi…"
+                return
+            }
         }
+        unpaired = lan.first(where: { $0.proto >= 1 && Tokens.get($0.id) == nil })
         guard let t else {
-            status = wifi ? "Looking for your Tiny Mac on Wi-Fi…" : "Plug in your Tiny Mac with its USB cable."
+            status = unpaired != nil ? "Found a Tiny Mac on Wi-Fi. Pair it in Settings."
+                : "Plug in your Tiny Mac with its USB cable."
             return
         }
+        attach(t)
+    }
+
+    private func attach(_ t: Transport) {
         t.onLine = { [weak self] line in self?.handle(line) }
         t.onClose = { [weak self, weak t] in
             guard let self, self.transport === t else { return }
@@ -225,16 +329,38 @@ final class Device: ObservableObject {
 
     private func startBrowsing() {
         guard browser == nil else { return }
-        let b = NWBrowser(for: .bonjour(type: "_tinymac._tcp", domain: nil), using: .tcp)
-        b.browseResultsChangedHandler = { [weak self] results, _ in self?.bonjourResults = Array(results) }
+        let b = NWBrowser(for: .bonjourWithTXTRecord(type: "_tinymac._tcp", domain: nil), using: .tcp)
+        b.browseResultsChangedHandler = { [weak self] results, _ in
+            self?.lan = results.map { r in
+                var txt: [String: String] = [:]
+                if case .bonjour(let record) = r.metadata { txt = record.dictionary }
+                var name = ""
+                if case .service(let n, _, _, _) = r.endpoint { name = n }
+                return LanDevice(id: txt["id"] ?? name, proto: Int(txt["proto"] ?? "0") ?? 0, endpoint: r.endpoint)
+            }
+        }
         b.start(queue: .main)
         browser = b
     }
 
-    private func stopBrowsing() {
-        browser?.cancel()
-        browser = nil
-        bonjourResults = []
+    /// Bonjour gives a service name; URLSession wants a host and port.
+    private func resolve(_ endpoint: NWEndpoint, then: @escaping (String, Int) -> Void) {
+        let c = NWConnection(to: endpoint, using: .tcp)
+        c.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                if case .hostPort(let host, let port) = c.currentPath?.remoteEndpoint {
+                    var h = "\(host)"
+                    if let pct = h.firstIndex(of: "%") { h = String(h[..<pct]) }  // drop an IPv6 zone
+                    if h.contains(":") { h = "[\(h)]" }
+                    then(h, Int(port.rawValue))
+                }
+                c.cancel()
+            case .failed: c.cancel()
+            default: break
+            }
+        }
+        c.start(queue: .main)
     }
 
     private func handle(_ line: String) {
@@ -245,15 +371,24 @@ final class Device: ObservableObject {
         lastReply = Date()
         switch type {
         case "hello":
+            if msg["auth"] as? Bool == false {
+                status = "Your Tiny Mac forgot this Mac. Pair it again in Settings."
+                transport?.close()
+                return
+            }
             let wasConnected = connected
             connected = true
+            proto = msg["proto"] as? Int ?? 0
+            caps = msg["caps"] as? [String] ?? []
             status = "Connected over \(transport?.name ?? "USB")"
-            if let heap = msg["heap"] as? Int { NSLog("[TinyMac] hello: free heap %d, min %d", heap, msg["min_heap"] as? Int ?? 0) }
+            if let heap = msg["heap"] as? Int { NSLog("[TinyMac] hello: proto %d, free heap %d", proto, heap) }
             if !wasConnected { onConnect?() }
         case "cmd":
             if let c = msg["cmd"] as? String { onCommand?(c) }
         case "need_art":
-            if let id = msg["id"] as? String { onNeedArt?(id) }
+            if let id = msg["id"] as? String { onNeedArt?(id, msg["off"] as? Int ?? 0) }
+        case "error":
+            NSLog("[TinyMac] device refused %@: %@", msg["for"] as? String ?? "?", msg["msg"] as? String ?? "")
         default:
             break
         }
@@ -267,10 +402,58 @@ final class Device: ObservableObject {
         t.send(s)
     }
 
+    var onUSB: Bool { transport is SerialTransport }
+
     /// Hands Wi-Fi details to the board over the cable it's on right now.
     func sendWifi(ssid: String, password: String) -> Bool {
-        guard connected, transport is SerialTransport else { return false }
-        send(["type": "wifi", "ssid": ssid, "pass": password])
+        guard connected, onUSB else { return false }
+        if proto >= 1 {
+            send(["type": "config", "wifi_ssid": ssid, "wifi_pass": password])
+        } else {
+            send(["type": "wifi", "ssid": ssid, "pass": password])
+        }
         return true
+    }
+
+    // MARK: pairing (docs/protocol.md, "Pairing and security")
+
+    private var pairing: (host: String, port: Int)?
+
+    /// Asks the unpaired Tiny Mac to show a code. Calls back with nil on success.
+    func startPairing(done: @escaping (String?) -> Void) {
+        guard let d = unpaired else { return done("No unpaired Tiny Mac on the network.") }
+        resolve(d.endpoint) { [weak self] host, port in
+            self?.pairing = (host, port)
+            self?.post(host, port, ["host": Host.current().localizedName ?? "Mac"]) { status, _ in
+                done(status == 202 ? nil : "The Tiny Mac didn't start pairing.")
+            }
+        }
+    }
+
+    func finishPairing(code: String, done: @escaping (String?) -> Void) {
+        guard let p = pairing else { return done("Start pairing first.") }
+        let digits = code.filter(\.isNumber)
+        post(p.host, p.port, ["host": Host.current().localizedName ?? "Mac", "code": digits]) { [weak self] status, body in
+            guard status == 200, let token = body["token"] as? String, let id = body["id"] as? String else {
+                return done(status == 403 ? "That's not the code on the screen." : "Pairing didn't work. Try again.")
+            }
+            Tokens.set(id, token)
+            self?.unpaired = nil
+            self?.pairing = nil
+            done(nil)
+        }
+    }
+
+    private func post(_ host: String, _ port: Int, _ body: [String: Any],
+                      done: @escaping (Int, [String: Any]) -> Void) {
+        guard let url = URL(string: "http://\(host):\(port)/api/pair") else { return done(0, [:]) }
+        var r = URLRequest(url: url, timeoutInterval: 5)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: r) { data, resp, _ in
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+            DispatchQueue.main.async { done((resp as? HTTPURLResponse)?.statusCode ?? 0, json) }
+        }.resume()
     }
 }
