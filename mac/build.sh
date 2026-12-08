@@ -15,7 +15,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 SLICES=()
 for ARCH in arm64 x86_64; do
-  echo "Compiling $ARCH…"
+  echo "Compiling ${ARCH}…"
   swiftc Sources/*.swift \
     -swift-version 5 \
     -target "$ARCH-apple-macosx14.0" \
