@@ -26,6 +26,12 @@ jobs:
         with:
           fetch-depth: 0  # the tag message becomes the release notes
 
+      # checkout leaves a pushed tag lightweight, so %(contents) would be the
+      # commit message (v0.1.11 got a case commit's); fetch the real tag.
+      - name: Fetch the annotated tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: git fetch --force origin "+$GITHUB_REF:$GITHUB_REF"
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
