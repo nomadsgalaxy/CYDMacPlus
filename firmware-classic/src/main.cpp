@@ -1313,7 +1313,7 @@ void setup()
     card_begin();
     heap("card mounted");
     choose_ram_size();
-    rom_install_from_card();  // needs 128 KB in 16 KB blocks: before Wi-Fi and the Mac take the heap
+    rom_install_from_card();  // needs 128 KB in 4 KB blocks: before Wi-Fi and the Mac take the heap
     heap("after the ROM");
     logo_load();
     heap("after the logo");

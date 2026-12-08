@@ -264,7 +264,7 @@ static int scan(Net *nets, int max)
     // timed out) makes the scan fail, which reads as no networks at all.
     WiFi.disconnect();
     int n = WiFi.scanNetworks(), count = 0;
-    if (n < 0) {
+    if (n <= 0) {  // straight after the phone hotspot the radio answers 0, not an error
         Serial.printf("[wizard] scan failed (%d), trying again\n", n);
         delay(500);
         n = WiFi.scanNetworks();
