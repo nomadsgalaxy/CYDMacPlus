@@ -19,6 +19,7 @@ These come off a real board running the Classic firmware (0.1.15): the Mac's scr
 - `mac/` is the menu bar app for the Mac (Swift, macOS 14 or newer).
 - `sim/` builds the board's UI on Linux or macOS so you can see and test it without hardware.
 - `linux/` is the sidecar for Linux (one Python file, standard library only, MPRIS for now playing).
+- `case/` is the printed case. [`case/PRINT.md`](case/PRINT.md) has the print settings, assembly and parts list. Besides the board and its cables, it takes four M3x6 thread-forming screws for plastic (pan or button head; plain M3 machine screws work too).
 - `web/` is a setup page that works over USB (Web Serial) or Wi-Fi, no install needed.
 - `tools/fake_mac.py` pretends to be the Mac app, for testing the simulator or a real board.
 - `tools/fake_device.py` pretends to be the board, for testing the Mac and Linux apps; `tools/test_host.py` runs the Linux one against it.

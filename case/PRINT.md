@@ -1,6 +1,6 @@
 # Tiny Mac case: printing and assembly
 
-A compact-Mac-shaped case for the ESP32-2432S028R "2USB" board (USB-C plus micro-USB), screen in landscape. It clips together: no screws, no glue. Print it in PLA.
+A compact-Mac-shaped case for the ESP32-2432S028R "2USB" board (USB-C plus micro-USB), screen in landscape. It clips together, apart from four M3 screws that hold the board. No glue. Print it in PLA.
 
 Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original compact Mac's 1 : 1.40 : 1.12, scaled just big enough for the board and its cable.
 
@@ -13,14 +13,12 @@ Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original c
 |---|---|
 | `3mf/housing.3mf` | Body: bezel, CRT well, chin, drafted sides, handle groove, plinth. Single colour |
 | `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount, the RESET/BOOT buttons printed in place, and the hole and sleeve the stylus rests in |
-| `3mf/board-caps.3mf` | The four board caps, printed flat |
-| `3mf/board-caps-sizes.3mf` | Cap fit test: four caps at each of three grip sizes, marked by notches in the rim (see Board retention) |
-| `3mf/board-retention-test.3mf` | Five-minute test: one ledge with its pin standing up as in the housing, and one board cap |
+| `3mf/screw-boss-test.3mf` | Quick test, about 9 minutes: a scrap of front plate with two board bosses, printed front face down like the housing. Drive an M3 screw into one before you print the whole housing |
 | `3mf/button-holder-test.3mf` | Quick test, about 13 minutes: the button frame on its own (both pads, hinge arms, the funnel behind them and stalk stubs), and the stylus holder scrap |
 | `3mf/holder-test.3mf` | Quick test, about 7 minutes: a 16 mm square of back panel with the stylus hole, lead-in and sleeve, printed like the panel. Push the CYD's stylus in and check it stops on its fin, holds, and pulls out easily |
 | `3mf/accents-dark.3mf` | Screen mask and badge, for a dark accent colour |
 | `3mf/housing-2color.3mf` | Two-colour version: body on tool 1, badge and screen mask on tool 2 |
-| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons printed in place on short stalks, the stylus holder scrap, the microSD mount (front-plate scrap with the slide-in rails and detents, plus a dummy card), and one board ledge with its cap |
+| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons printed in place on short stalks, the stylus holder scrap, the microSD mount (front-plate scrap with the slide-in rails and detents, plus a dummy card), and the two screw bosses |
 | `stl/*.stl` | The same parts in assembled orientation (Z up = top of the Mac) |
 | `tiny-mac-cyd.sc`, `tiny-mac-cyd.step` | SolidCraft design, and STEP for other CAD tools |
 | `src/gen_build.py` | Writes the SolidCraft build script. Every dimension lives at the top of this file |
@@ -36,14 +34,13 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 |---|---|---|---|
 | Housing | Front face down | 3h 20m | 151.9 g |
 | Back panel | Outside face down, buttons, stalks and stylus sleeve included | 1h 51m | 37.1 g |
-| Board caps | Flat | 2m | 0.3 g |
-| Board-retention test | Pin standing up, cap flat | 5m | 0.8 g |
+| Screw boss test | Front face down, like the housing | 9m | 1.7 g |
 | Accents (mask + badge) | Flat | 6m | 2.5 g |
-| Test coupon | Hook, jack, button and holder plates flat; catch, SD mount and ledge upright | 43m | 13.5 g |
+| Test coupon | Hook, jack, button and holder plates flat; catch, SD mount and screw bosses upright | 43m | 13.5 g |
 | Button and holder quick test | Both outside face down | 13m | 3.3 g |
 | Stylus holder test | Outside face down, like the panel | 7m | 1.2 g |
 
-Numbers are from the PrusaSlicer 2.9.7 command line.
+Numbers are from the PrusaSlicer 2.9.7 command line. The screw boss test is from the CORE One HF0.4 profile, the rest from the plain 0.4 one.
 
 The slicer gives three warnings, and all three were there before this revision:
 
@@ -60,18 +57,17 @@ Every part is sized for a 0.4 mm nozzle at 0.2 mm layers, which is what the prof
 - **Thin features** (ribs, pins, hooks, lips, the button hinges) are at least 0.8 mm wide, so the slicer never drops them or prints them as a single wobbly line.
 - **Print-in-place gaps** are at least 0.3 mm sideways and one layer (0.2 mm) vertically. The button slots are 0.6 mm, the stalks have 0.5 mm all round, and behind each pad is a 0.8 mm gap (4 layers) and then a 45-degree funnel, so nothing over a pad is a bridge. Those are sized for PETG, which fuses and sags more than PLA.
 - **Sunk text and vents** are at least 0.4 mm wide. The R and B are bold, so their strokes are about 0.6 mm.
-- **Heights** that matter land on 0.2 mm layers: the panel (2.4), the hinge arms (1.0), the gap behind the pads (0.8), the caps (2.0), the mask (0.8) and the badge (0.6).
+- **Heights** that matter land on 0.2 mm layers: the panel (2.4), the hinge arms (1.0), the gap behind the pads (0.8), the mask (0.8) and the badge (0.6).
 
 **Orientation:** the 3MF plates already have these. I checked each STL with a script that tries the six flat orientations and scores overhang and bed contact.
 
 | Part | Print it | Why |
 |---|---|---|
-| Housing | Front face down | Least overhang. The board pins and SD rails stand up or lie flat in this pose |
+| Housing | Front face down | Least overhang. The board bosses, their pilot holes and the SD rails stand up or lie flat in this pose |
 | Back panel | Outside face down | Flat on the bed; the hooks and hinge arms lie in the layers, so they bend along the lines |
-| Board caps | Flat | The crush ribs flex in the layer plane |
 | Screen mask, badge | Flat | 0.8 mm and 0.6 mm plates |
 | Button test | Outside face down | Same as the back panel |
-| Coupon catch | Front face down, like the housing | They test the housing's real layer direction, so they print the way the housing does, not the way the script would pick |
+| Coupon catch, screw boss test | Front face down, like the housing | They test the housing's real layer direction, so they print the way the housing does, not the way the script would pick |
 | Other coupon parts | As their full-size parts | |
 
 ### Accent colour, single extruder
@@ -92,26 +88,18 @@ The badge is the exact shape of its pocket, so in PrusaSlicer set XY size compen
 
 ### Board
 
-- **Ledges and pins:** the board sits face-down on four ledges behind the screen. Ø2.8 mm pins go through its 3.2 mm corner holes, so it can't slide.
-- **Caps:** the four corner pins stand 2 mm proud of the PCB's back. A small printed cap (6.6 mm across, 2 mm thick) pushes onto each one. Its hole is 3.0 mm with three crush ribs that stand 0.25 mm into it and are about 0.9 mm wide, leaving a 2.5 mm circle, so each rib grips the 2.8 mm pin by 0.15 mm. The first caps left a 2.7 mm circle (0.05 mm a rib) and fell off: PLA caps, 0.15 mm layers, on PETG pins. Pressing on the screen pushes the board into the ledges, so the caps only have to stop it lifting. They print flat, so the only thing that flexes is the crush ribs, in the layer plane.
+- **Bosses:** the board sits face-down on four round bosses behind the screen, 6.5 mm across. An M3 screw goes through each of its 3.2 mm corner holes into a 2.5 mm pilot hole in the boss.
+- **Screws:** four M3x6 thread-forming screws for plastic, pan or button head. Plain M3 machine screws work too; they cut their own thread in the pilot. M3x8 is the longest that fits: it goes 6.4 mm into the boss and the pilot is 6.8 mm deep. Snug them up and stop. PLA strips if you keep going.
+- **Pilot size:** `cap_pilot` at the top of the board bosses in `src/gen_build.py`. It's 2.5 mm for PLA. For PETG, which is softer and closes up holes a little more, use 2.6.
+- **Why 6.8 mm deep and not more:** the board sits 2.75 mm off centre, so the two left-hand holes (as you face the screen) are close to the 45-degree bevel of the screen well. At 6.8 mm there's 0.9 mm of plastic left between the bottom of the hole and the bevel, two lines. Deeper and it starts to show through.
+- **Printing them:** the housing prints front face down, so the bosses stand straight up and the pilots are plain vertical holes with a small chamfer at the mouth. No supports.
 - **Screen fit:** the LCD presses the 0.8 mm screen mask against the back of the well, so the glass sits tight behind the window.
-- **Removing it:** pry the four caps off with a fingernail or a small flat screwdriver and lift the board off its pins. The caps are reusable.
+- **Clearance:** the screw heads sit on the back of the PCB, well clear of the back panel, the button stalks (about 1.7 mm from the nearest one) and the microSD mount. They take less room than the old push-on caps did.
+- **Removing it:** take out the four screws and lift the board off.
 
-**Why caps and not something printed in place:** the pins grow out of the housing, which prints front face down. A latch or twist-lock there would need a part that bends across layer lines, and that's what broke the first time. The caps are separate, but they're four identical 2-minute discs, they come off for service, and nothing in the housing flexes.
+**Why screws now:** the first push-on caps fell off, and getting their grip right meant a fit test in every material. A screw into a printed boss doesn't need that, and it comes out for service as often as you like.
 
-This replaces the three flex clips from the first test print. They broke: they were thin cantilevers along the board edge, and the housing prints front face down, so their arms were built across layer lines and snapped there. The pins now stand upright in print, short and thick, and nothing in the housing has to bend.
-
-**Testing it:** print `3mf/board-retention-test.3mf` (5 minutes). It has one ledge with its pin standing up exactly as it prints in the housing, plus one cap printed flat. Push the cap on and check it grips and pries off. If it's too tight or too loose, change `cap_rib_bore` at the top of the board caps in `src/gen_build.py`.
-
-**Fit test:** `3mf/board-caps-sizes.3mf` has four caps at each of three sizes. Count the notches in the rim:
-
-| Notches | Circle the ribs leave | Grip per rib on the 2.8 mm pin |
-|---|---|---|
-| 1 | 2.6 mm (0.1 tighter than the first caps) | 0.10 mm |
-| 2 | 2.5 mm (0.2 tighter), the default in `board-caps.3mf` | 0.15 mm |
-| 3 | 2.4 mm (0.3 tighter) | 0.20 mm |
-
-Push one of each onto the housing's pins. Pick the tightest that still goes on by thumb and pries off without bending a pin. If that's not 2 notches, set `cap_rib_bore` to its size and rebuild.
+**Testing it:** print `3mf/screw-boss-test.3mf` (about 9 minutes). It's a scrap of front plate with two bosses, printed front face down exactly like the housing. Drive a screw into one through a scrap of PCB or anything 1.6 mm thick. It should bite and pull down snug without splitting the boss. If it's too tight, raise `cap_pilot` by 0.1. If it strips easily, lower it.
 
 ### USB-C cable
 
@@ -186,7 +174,7 @@ A UCTRONICS-style microSD extension puts the card where the floppy went. The con
 **Assembly order**
 1. Slide the remote board into its rails from behind, socket first and components up, until both detents click into its holes.
 2. Plug the ribbon into the remote board, then the plug into the CYD's TF slot.
-3. Lay the CYD on its ledges with the pins through its corner holes, and push on the four board caps.
+3. Lay the CYD face-down on its four bosses and screw it down with the four M3 screws.
 4. Route the ribbon down the guide channel, then fit the USB-C cable and the back panel.
 
 ### Stylus
@@ -211,6 +199,7 @@ A 28 mm round speaker press-fits into the ring behind the lower-left grille, as 
 - Flat USB-C extension, 100 mm: 90° male to female, 5.6 × 0.6 mm ribbon
 - Optional: a 28 mm round speaker with a 1.25 mm JST plug
 - microSD extension, UCTRONICS-style: microSD plug, about 100 mm FFC, 28 x 28 mm push-push socket board
+- 4 x M3x6 thread-forming screws for plastic, pan or button head (plain M3 machine screws work too; M3x8 is the longest that fits)
 
 ## Badge
 
@@ -233,7 +222,7 @@ The committed STLs and 3MFs have the blank plate.
 | LCD stack | 3.6 mm from PCB face to glass | Havenview's model |
 | USB-C and micro-USB | Short edge; USB-C about 1.8 mm off the board centreline, micro-USB about 12.5 mm, P5 header about 8.5 mm the other way | Measured off Anthony's photo (`board-photo-2usb.png`), about ±0.7 mm |
 | RESET and BOOT | Top-pressed 3 x 6 mm tact switches; actuators at about 32.9 and 28.7 mm from the board centre toward the antenna end, about 17.7 mm off the centreline (19.0 used, inside the 3.5 mm-long actuator) | Anthony's photo, cross-checked against Havenview's model |
-| Light sensor (front) | Antenna end, beside the LCD | Havenview's model; the ledges stay clear of it |
+| Light sensor (front) | Antenna end, beside the LCD | Havenview's model; the bosses stay clear of it |
 | Back-side parts | Up to 4.95 mm tall | Floor clearance in the 744864 back cover |
 
 ## Fit and tolerances
@@ -243,9 +232,9 @@ Designed for a 0.4 nozzle at 0.2 mm:
 | Joint | Clearance |
 |---|---|
 | Panel through the back rim | 0.3 mm at the bottom, about 0.4 at the top and 0.45 at the sides |
-| Board pins in holes | 0.2 mm per side |
-| Mask holes over the ledges | 0.2 mm per side |
-| Board caps on pins | 0.15 mm grip per rib (3.0 mm hole, three ribs leaving 2.5 mm, on a 2.8 mm pin) |
+| M3 screws in the PCB holes | 0.1 mm per side |
+| Mask holes over the bosses | 0.2 mm per side |
+| M3 screws in the bosses | 2.5 mm pilot (2.6 for PETG), 6.8 mm deep |
 | Button pads in their slots | 0.6 mm per side |
 | Button stalks in the guide bore | 0.5 mm per side |
 | CYD stylus in the back panel | 0.3 mm on the shaft's diameter; the stylus's own spring bump grips |
@@ -257,7 +246,7 @@ Designed for a 0.4 nozzle at 0.2 mm:
 
 - **Bigger case:** the case grew from 78 × 142 × 70 to 103 × 145 × 116 to match the compact Mac's proportions. The screen is now landscape.
 - **USB-C mounting holes:** the board ledges now use the 78.4 mm hole spacing of the USB-C board.
-- **No screws:** four snap hooks hold the back panel, and the board sits on four pins with push-on caps. The flex clips broke in the first test print, so they're gone.
+- **Four screws, no more:** four snap hooks hold the back panel. The board is screwed to four bosses with M3 screws. The flex clips broke in the first test print, and the first push-on caps fell off, so both are gone.
 - **Screen mask:** it's a new separate part. It gives the screen its dark border and presses the glass tight.
 - **USB:** USB now leaves through a panel jack on the back, fed by the flat cable, instead of a cable straight out of the board.
 - **Print in place:** the RESET/BOOT buttons print as part of the back panel on living hinges, and the microSD board slides into rails with detents. The plungers, their clips and the two SD U-clips are gone.
@@ -268,7 +257,7 @@ Designed for a 0.4 nozzle at 0.2 mm:
 ## Check against the real board and cable
 
 - USB-C port position along the short edge, and whether the receptacle sticks out past the PCB edge. The flange has about 1.2 mm to spare before the wall.
-- That the board caps grip and come off cleanly. Print the cap fit test (`board-caps-sizes.3mf`) and try it on the housing's pins.
+- That an M3 screw bites and holds in the bosses. Print the screw boss test (`screw-boss-test.3mf`) and try one.
 - That the button stalks land on the RESET and BOOT actuators, and the switch height (`sw_h`). Print the quick test first, and check both pads print free.
 - The female overmould's real width, thickness, length and shoulder. Print the coupon first.
 - That the CYD's stylus stops on its fin and holds in the holder test (`bore_cl` at the top of `src/gen_build.py`).

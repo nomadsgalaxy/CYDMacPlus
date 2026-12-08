@@ -92,11 +92,18 @@ else:
 c("sketch.finish")
 c("solid.extrude", sketch="BadgeSketch", distance=1.1, operation="cut", targets=["Housing"], name="BadgePocket")
 
-# Board ledges (USB-C revision spacing) with locating pins into the PCB's 3.2 mm corner holes
-c("solid.cylinder", radius=3.0, height="pcb_y - t", base=[bc - hx, "t", f"zs - {hz}"], axis="Y", operation="join", name="BoardBoss")
-cap_t = 2.0                                  # board caps: push-on disks over the pins, behind the PCB
-c("solid.cylinder", diameter=2.8, height=round(1.6 + cap_t, 3), base=[bc - hx, "pcb_y - 0.1", f"zs - {hz}"], axis="Y", operation="join", name="BoardPin")
-c("solid.pattern.rectangular", features=["BoardBoss", "BoardPin"], dir1=[1, 0, 0], count1=2, spacing1=2 * hx, dir2=[0, 0, 1], count2=2, spacing2=2 * hz, name="BoardBosses")
+# Board bosses (USB-C revision spacing): M3 screws through the PCB's 3.2 mm corner holes thread into pilot holes.
+# The pilot runs along Y, which is Z in the housing's print (front face down), so it's a plain round hole.
+boss_d = 6.5                                 # boss OD: 2 mm wall round the pilot
+cap_pilot = 2.5                              # pilot for M3 thread-forming screws in PLA; 2.6 for PETG
+pilot_depth = 6.8                            # below the board's seat. M3x8 (the longest) goes 6.4 in past the 1.6 PCB; any deeper
+                                             # and the left pair's holes reach the well's 45-degree bevel (0.9 mm wall left at 6.8)
+def board_boss(prefix, body, x, z, y0="t"):
+    c("solid.cylinder", diameter=boss_d, height=f"pcb_y - {y0}", base=[x, y0, z], axis="Y", operation="join", targets=[body], name=prefix + "Boss")
+    c("solid.cylinder", diameter=cap_pilot, height=pilot_depth + 1, base=[x, f"pcb_y - {pilot_depth}", z], axis="Y", operation="cut", targets=[body], name=prefix + "Pilot")
+    c("solid.chamfer", edges=[[x + cap_pilot / 2, round(pcb_y, 3), z]], distance=0.3, name=prefix + "Mouth")
+for i, (sx, sz) in enumerate([(-1, -1), (1, -1), (-1, 1), (1, 1)]):
+    board_boss(f"Board{i + 1}", "Housing", round(bc + sx * hx, 3), round(zs + sz * hz, 3))
 
 c("solid.extrude", sketch="WellSketch", distance="wd + 1", direction="negative", taper="45 deg", operation="cut", targets=["Housing"], name="WellTrim")
 
@@ -314,7 +321,7 @@ buttons("", "BackPanel", 0, panel_back, pillar_end, pcb_y + 1.5 + sw_h + gap)
 mz0 = wd + t
 c("solid.box", length=88.5, width=0.8, height=59, center=[2.75, mz0 + 0.4, "zs"], operation="new", body_name="ScreenMask", name="MaskPlate")
 c("solid.box", length="aa_w + 2", width=2, height="aa_h + 2", center=[0, mz0 + 0.4, "zs"], operation="cut", targets=["ScreenMask"], name="MaskWindow")
-c("solid.cylinder", radius=3.2, height=2, base=[bc - hx, mz0 - 0.6, f"zs - {hz}"], axis="Y", operation="cut", targets=["ScreenMask"], name="MaskBossHole")
+c("solid.cylinder", radius=round(boss_d / 2 + 0.2, 3), height=2, base=[bc - hx, mz0 - 0.6, f"zs - {hz}"], axis="Y", operation="cut", targets=["ScreenMask"], name="MaskBossHole")
 c("solid.pattern.rectangular", features=["MaskBossHole"], dir1=[1, 0, 0], count1=2, spacing1=2 * hx, dir2=[0, 0, 1], count2=2, spacing2=2 * hz, name="MaskBossHoles")
 
 # Badge accent body: the same outline, filling the 0.6 mm pocket
@@ -360,34 +367,11 @@ c("solid.box", length=26, width=2.4, height=2.4, center=[DX + sd_x, round(t - 1.
 sd_mount("CouponSd", DX)
 c("solid.box", length=11, width=15, height=0.8, center=[DX + sd_x, -25, sd_card_z], operation="new", body_name="CouponSdCard", name="CouponSdCard")
 
-# Board caps: the board is held by its four corner pins, which stand 2 mm proud of the PCB back. Each cap is a
-# 6.6 mm disk (1.8 wall) with a 3.0 mm hole and three crush ribs, ~0.9 wide where they meet the hole. The ribs leave a
-# rib_bore circle: 2.5 mm grips the 2.8 mm pin by 0.15 mm a side (2.7 was too loose in PLA on PETG pins). Printed flat.
-# notches > 0 cuts that many 0.8 mm notches in the rim so the fit-test sizes can be told apart.
-cap_rib_bore = 2.5
-def board_cap(name, x, y0, z, rib_bore=cap_rib_bore, notches=0):
-    c("solid.cylinder", diameter=6.6, height=cap_t, base=[x, round(y0, 3), z], axis="Y", operation="new", body_name=name, name=name + "Disk")
-    c("solid.cylinder", diameter=3.0, height=cap_t + 1, base=[x, round(y0 - 0.5, 3), z], axis="Y", operation="cut", targets=[name], name=name + "Hole")
-    rr = rib_bore / 2 + 0.6                    # rib centre radius: r 0.6 ribs reaching in to rib_bore
-    for i in range(3):
-        a_ = math.radians(90 + 120 * i)
-        c("solid.cylinder", diameter=1.2, height=cap_t, base=[round(x + rr * math.cos(a_), 3), round(y0, 3), round(z + rr * math.sin(a_), 3)], axis="Y",
-          operation="join", targets=[name], name=f"{name}Rib{i}")
-    for i in range(notches):                   # on the rim at the bottom, between ribs, 0.8 wide x 0.6 deep
-        nx = round(x + (i - (notches - 1) / 2) * 1.4, 3)
-        c("solid.box", length=0.8, width=cap_t + 1, height=1.2, center=[nx, round(y0 + cap_t / 2, 3), round(z - 3.3, 3)], operation="cut", targets=[name], name=f"{name}Notch{i}")
-for i, (sx, sz) in enumerate([(-1, -1), (1, -1), (-1, 1), (1, 1)]):
-    board_cap(f"BoardCap{i + 1}", round(bc + sx * hx, 3), pcb_y + 1.5, round(zs + sz * hz, 3))
-# Cap fit test: rib bore 2.6 / 2.5 / 2.4 (1 / 2 / 3 notches), four of each, in a row per size
-for k, rb in enumerate((2.6, 2.5, 2.4)):
-    for j in range(4):
-        board_cap(f"CapFit{k + 1}x{j + 1}", 600 + j * 9, pcb_y + 1.5, round(zs + k * 10, 3), rib_bore=rb, notches=k + 1)
-# Board-retention test, in the housing's print orientation (front face down, so the pin stands upright like in the housing)
+# Screw boss test, in the housing's print orientation (front face down): a 30 x 14 scrap of front plate with two bosses
 RX = 520
-c("solid.box", length=12, width=2.0, height=12, center=[RX, 1.0, zs], operation="new", body_name="CouponBoss", name="CouponBossBase")
-c("solid.cylinder", radius=3.0, height="pcb_y - t", base=[RX, "t", "zs"], axis="Y", operation="join", targets=["CouponBoss"], name="CouponBossColumn")
-c("solid.cylinder", diameter=2.8, height=round(1.6 + cap_t, 3), base=[RX, "pcb_y - 0.1", "zs"], axis="Y", operation="join", targets=["CouponBoss"], name="CouponBossPin")
-board_cap("CouponCap", RX + 10, pcb_y + 1.5, zs)
+c("solid.box", length=30, width="t", height=14, center=[RX, "t/2", "zs"], operation="new", body_name="ScrewBossTest", name="ScrewBossTestPlate")
+for i in range(2):
+    board_boss(f"Test{i + 1}", "ScrewBossTest", RX - 7.5 + 15 * i, round(zs, 3))
 
 json.dump({"commands": C}, open(sys.argv[1], "w"), indent=1)
 print(f"phw={phw} JX={JX} JZ={JZ} rear_y={rear_y:.2f} zs={zs:.3f} pcb_y={pcb_y} panel y {panel_front:.2f}..{panel_back:.2f} top {ptop:.3f} btn_z={btn_z:.3f} steps={len(C)}")

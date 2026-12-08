@@ -83,15 +83,9 @@ plate("coupon.3mf", [("Coupon hook", [("Coupon hook", "coupon-hook.stl", 1)], BA
                      ("Stylus holder test", [("Stylus holder test", "holder-test.stl", 1)], BACK_DOWN, (155, 130)),
                      ("Coupon SD mount", [("Coupon SD mount", "coupon-sd.stl", 1)], FRONT_DOWN, (60, 170)),
                      ("Coupon SD dummy card", [("Coupon SD dummy card", "coupon-sd-card.stl", 1)], FLAT, (135, 170)),
-                     ("Coupon boss", [("Coupon boss", "coupon-boss.stl", 1)], FRONT_DOWN, (160, 170)),
-                     ("Coupon board cap", [("Coupon board cap", "coupon-cap.stl", 1)], FRONT_DOWN, (180, 170))])
-# Board-retention test on its own: one boss + pin standing up exactly as in the housing, and one cap printed flat
-plate("board-retention-test.3mf", [("Boss and pin", [("Boss and pin", "coupon-boss.stl", 1)], FRONT_DOWN, (115, 100)),
-                                   ("Board cap", [("Board cap", "coupon-cap.stl", 1)], FRONT_DOWN, (135, 100))])
-# Board caps, printed flat: they push onto the four housing pins
-plate("board-caps.3mf", [("Board caps", [("Board caps", "board-caps.stl", 1)], FRONT_DOWN, (125, 100))])
-# Cap fit test: four caps at each of three rib sizes, told apart by 1, 2 or 3 notches in the rim
-plate("board-caps-sizes.3mf", [("Board caps sizes", [("Board caps sizes", "board-caps-sizes.stl", 1)], FRONT_DOWN, (125, 100))])
+                     ("Coupon screw bosses", [("Coupon screw bosses", "screw-boss-test.stl", 1)], FRONT_DOWN, (165, 170))])
+# Screw boss test: a scrap of front plate with two board bosses, printed front face down like the housing. Try an M3 screw in it
+plate("screw-boss-test.3mf", [("Screw boss test", [("Screw boss test", "screw-boss-test.stl", 1)], FRONT_DOWN, (125, 100))])
 # Quick test: the button frame on its own (pads, hinge arms, the funnel behind them, stalk stubs) plus the stylus holder scrap.
 plate("button-holder-test.3mf", [("Button test", [("Button test", "button-test.stl", 1)], BACK_DOWN, (95, 100)),
                                  ("Stylus holder test", [("Stylus holder test", "holder-test.stl", 1)], BACK_DOWN, (135, 100))])
