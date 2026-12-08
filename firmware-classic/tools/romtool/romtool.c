@@ -8,6 +8,8 @@
 #include <stdint.h>
 #include "rom.h"
 
+uint32_t umac_ram_size = UMAC_MEMSIZE * 1024;  /* rom.c reads it (the board picks it at power-up) */
+
 int main(int argc, char **argv)
 {
         static uint8_t rom[ROM_SIZE];
