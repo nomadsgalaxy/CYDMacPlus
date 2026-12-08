@@ -20,6 +20,9 @@ extern "C" {
 #ifdef TINYMAC_TEST_CARD
 #include <LittleFS.h>
 static fs::LittleFSFS test_card;
+#else
+#include <esp32/rom/gpio.h>
+#include <soc/gpio_sig_map.h>
 #endif
 
 fs::FS *card = nullptr;
@@ -41,7 +44,9 @@ static bool test_mounted;
 
 // {"type":"_card","out":true} over USB: act as if the card were pulled (in
 // every build, so the normal firmware tests the eject with the real card in
-// the slot). The test build also keeps it in NVS for the next boot.
+// the slot). The card's data line is cut off inside the chip (it reads high,
+// like an empty slot), so the SD driver meets what a real pull gives it. The
+// test build keeps it in NVS for the next boot instead.
 static bool sim_out;
 bool card_test_out_now() { return sim_out; }
 void card_test_set_out(bool out)
@@ -52,8 +57,64 @@ void card_test_set_out(bool out)
     p.begin("tmclassic", false);
     p.putBool("cardout", out);
     p.end();
+#else
+    gpio_matrix_in(out ? 0x38 : 19, HSPIQ_IN_IDX, false);  // 0x38: a constant 1; GPIO 19 is the card's MISO
 #endif
     Serial.printf("[card] test: card %s\n", out ? "out" : "in");
+}
+
+// One command to the card, straight over SPI (CS low for just this command).
+// With a real CRC: the driver turned CRC checking on, and a card keeps it.
+static uint8_t raw_cmd(uint8_t cmd, uint32_t arg)
+{
+    digitalWrite(5, LOW);
+    sd_spi.transfer(0xFF);
+    uint8_t b[6] = {(uint8_t)(0x40 | cmd), (uint8_t)(arg >> 24), (uint8_t)(arg >> 16), (uint8_t)(arg >> 8), (uint8_t)arg, 0};
+    uint8_t crc = 0;
+    for (int i = 0; i < 5; i++)
+        for (int bit = 7; bit >= 0; bit--) {
+            crc = crc << 1 ^ ((b[i] >> bit & 1) ^ (crc >> 6 & 1) ? 0x09 : 0);
+            crc &= 0x7F;
+        }
+    b[5] = crc << 1 | 1;
+    for (auto x : b) sd_spi.transfer(x);
+    uint8_t r = 0xFF;
+    for (int i = 0; i < 16 && (r & 0x80); i++) r = sd_spi.transfer(0xFF);
+    for (int i = 0; i < 4; i++) sd_spi.transfer(0xFF);  // the rest of an R7/R3, ignored
+    digitalWrite(5, HIGH);
+    sd_spi.transfer(0xFF);
+    return r;
+}
+
+// Is a card in, with nothing mounted? The SD driver's way in needs ~9 KB of
+// heap in one piece, which after a pull the Mac's paging and Wi-Fi may not
+// leave, so this talks to the card itself, at 400 kHz. A card can answer and
+// still never finish powering up: after a hand reinsert one stayed like that
+// (ACMD41 busy for 8 s and more, across resets) until its power was cut.
+CardLook card_look()
+{
+#ifdef TINYMAC_TEST_CARD
+    return sim_out || test_card_out() ? LOOK_EMPTY : LOOK_READY;
+#else
+    sd_spi.begin(18, 19, 23, 5);
+    if (sim_out) gpio_matrix_in(0x38, HSPIQ_IN_IDX, false);  // keep the test pull on
+    pinMode(5, OUTPUT);
+    sd_spi.beginTransaction(SPISettings(400000, MSBFIRST, SPI_MODE0));
+    digitalWrite(5, HIGH);
+    for (int i = 0; i < 20; i++) sd_spi.transfer(0xFF);  // 160 clocks with CS high: wake it up
+    CardLook look = LOOK_EMPTY;
+    if (raw_cmd(0, 0) == 0x01) {  // GO_IDLE: a card is in
+        bool v2 = raw_cmd(8, 0x1AA) == 0x01;
+        uint8_t r = 1;
+        for (uint32_t t0 = millis(); r == 1 && millis() - t0 < 1000; delay(5)) {
+            raw_cmd(55, 0);
+            r = raw_cmd(41, v2 ? 0x40000000 : 0);
+        }
+        look = r == 0 ? LOOK_READY : LOOK_STUCK;
+    }
+    sd_spi.endTransaction();
+    return look;
+#endif
 }
 
 // Mounts the card if one is in. Safe to call again to look for a card (the
@@ -62,8 +123,8 @@ bool card_begin()
 {
     static bool said_none = false;
     if (card) return true;
-    if (sim_out) return false;
 #ifdef TINYMAC_TEST_CARD
+    if (sim_out) return false;
     if (!test_card_out() && (test_mounted || (test_mounted = test_card.begin(false, "/card", 5, "testcard"))))
         card = &test_card;
 #else
@@ -308,9 +369,8 @@ static int disk_write(void *, uint8_t *data, unsigned int offset, unsigned int l
 // Is the card still there? One sector read, straight from the card.
 static bool probe()
 {
-    if (sim_out) return false;
 #ifdef TINYMAC_TEST_CARD
-    return true;
+    return !sim_out;
 #else
     uint8_t *b = (uint8_t *)malloc(512);
     bool ok = b && SD.readRAW(b, 0);

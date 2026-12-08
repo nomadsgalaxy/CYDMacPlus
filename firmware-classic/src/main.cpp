@@ -198,21 +198,18 @@ void classic_card_back()
     else want_restart_mac = true;
 }
 
+static void card_wait_screen(bool service);
+
 // The card went while the Mac's memory was paged onto it: the Mac can't go
-// on. Say so, and start again when a card is back. Runs on the Mac's core.
+// on. It stops, the way a Mac with no startup disk does, and starts again
+// when a card is back. Runs on the Mac's core.
 void classic_ram_card_gone()
 {
     mac_stopped = true;  // core 0 stops drawing the Mac
     delay(50);
     Serial.println("[ram] the card is out and the Mac's memory was on it: restarting when it's back");
-    wizard_message(tft, "The Card Is Out", "The Mac's memory was on it.");
-    tft.setTextColor(TFT_BLACK, TFT_WHITE);
-    tft.drawCentreString("Put the card back to start again.", LCD_W / 2, 140, 2);
     card_unmount();
-    for (;;) {
-        delay(500);
-        if (card_begin()) ESP.restart();
-    }
+    card_wait_screen(false);
 }
 
 // ---- the second drive
@@ -1229,12 +1226,53 @@ static void floppy(int x, int y, int u, bool question)
 // desktop and a floppy whose question mark blinks. The card is checked every
 // second; once it has a usable ROM the boot carries on. Touch and hold for
 // the help. This runs before Wi-Fi, so installing the ROM has the heap.
+static void desktop()
+{
+    for (int y = 0; y < LCD_H; y++)
+        for (int x = 0; x < LCD_W; x += 2) tft.drawPixel(x + (y & 1), y, TFT_BLACK), tft.drawPixel(x + 1 - (y & 1), y, TFT_WHITE);
+}
+
+// No card to start the Mac from (pulled with the Mac's memory on it, or none
+// at power-up): the same grey desktop and blinking floppy. Once a card is in
+// and awake the board restarts, and the Mac boots from it; the settings,
+// Wi-Fi and pairings are in flash and stay. `service`: before the io task
+// exists, this loop keeps the USB link going itself.
+static void card_wait_screen(bool service)
+{
+    desktop();
+    const int u = 3, fx = LCD_W / 2 - 8 * u, fy = LCD_H / 2 - 8 * u;
+    bool q = true, hinted = false;
+    int ready = 0;
+    uint32_t stuck_since = 0;
+    for (;;) {
+        floppy(fx, fy, u, q = !q);
+        for (uint32_t t0 = millis(); millis() - t0 < 600; delay(20))
+            if (service) bridge_poll(), wizard_service();
+        CardLook look = card_look();
+        static CardLook said = LOOK_READY;
+        if (look != said) Serial.printf("[card] %s\n", (said = look) == LOOK_EMPTY ? "no card" : look == LOOK_STUCK ? "a card, waking up" : "a card, ready");
+        ready = look == LOOK_READY ? ready + 1 : 0;
+        if (ready == 2) {  // twice in a row: it's all the way in
+            Serial.println("[card] a card is in: restarting to start the Mac from it");
+            delay(20);
+            ESP.restart();
+        }
+        if (look != LOOK_STUCK) stuck_since = 0;
+        else if (!stuck_since) stuck_since = millis();
+        if (stuck_since && millis() - stuck_since > 6000 && !hinted) {
+            hinted = true;
+            Serial.println("[card] the card answers but won't wake up: it needs its power cut");
+            tft.fillRect(20, fy + 16 * u + 14, LCD_W - 40, 40, TFT_WHITE);
+            tft.drawRect(20, fy + 16 * u + 14, LCD_W - 40, 40, TFT_BLACK);
+            tft.setTextColor(TFT_BLACK, TFT_WHITE);
+            tft.drawCentreString("The card didn't wake up. Unplug", LCD_W / 2, fy + 16 * u + 18, 2);
+            tft.drawCentreString("Tiny Mac for a moment, then plug it in.", LCD_W / 2, fy + 16 * u + 34, 2);
+        }
+    }
+}
+
 static void insert_disk_screen()
 {
-    auto desktop = [] {
-        for (int y = 0; y < LCD_H; y++)
-            for (int x = 0; x < LCD_W; x += 2) tft.drawPixel(x + (y & 1), y, TFT_BLACK), tft.drawPixel(x + 1 - (y & 1), y, TFT_WHITE);
-    };
     desktop();
     const int u = 3, fx = LCD_W / 2 - 8 * u, fy = LCD_H / 2 - 8 * u;
     Serial.printf("[classic] no Mac ROM (%s): insert-disk screen\n", rom_problem ? rom_problem : "none on the card or in flash");
@@ -1396,9 +1434,11 @@ void setup()
 #ifdef TINYMAC_BT
     if (config_get("bt_keyboard") == "on") bt_begin();  // before guest RAM: the BLE stack takes what it needs first
 #endif
-    if (!alloc_guest_ram())
+    if (!alloc_guest_ram()) {
+        if (!card) card_wait_screen(true);  // no card (or one that won't wake): the Mac's memory goes on it
         halt(config_get("bt_keyboard") == "on" ? "Bluetooth keeps the Mac's memory on the card: it needs 1 MB free there"
                                                 : "not enough RAM for the guest (see serial log)");
+    }
     Serial.printf("[classic] guest RAM %u KB in %u chunks + %u B framebuffer; heap left: free %u largest %u\n",
                   (unsigned)(RAM_SIZE / 1024), (unsigned)ram_chunks, (unsigned)FB_SIZE,
                   (unsigned)heap_caps_get_free_size(CAPS), (unsigned)heap_caps_get_largest_free_block(CAPS));
