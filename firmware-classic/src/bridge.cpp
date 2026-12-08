@@ -476,8 +476,8 @@ static void handle_line(char *line, size_t len)
         utf8_to_pstr(n.artist, sizeof(n.artist), doc["artist"]);
         utf8_to_pstr(n.album, sizeof(n.album), doc["album"]);
         n.playing = doc["playing"] | false;
-        n.pos = doc["pos"] | 0;
-        n.dur = doc["dur"] | 0;
+        n.pos = doc["pos"] | 0.0f;  // a float default: the Linux companion sends 910.0, which `| 0` reads as 0
+        n.dur = doc["dur"] | 0.0f;
         n.pos_ms = millis();
         snprintf(n.art_id, sizeof(n.art_id), "%s", (const char *)(doc["art"] | ""));
         maybe_ask_for_art(n.art_id);

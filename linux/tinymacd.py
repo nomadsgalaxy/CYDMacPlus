@@ -378,6 +378,9 @@ class Mpris:
 
     def current(self):
         tracks = [t for t in (self.read(n) for n in self.players()) if t]
+        # A browser can show up twice: its own player (title only, " | YouTube Music" on it) and
+        # plasma-browser-integration's copy with the artist, album and art. The fuller one wins.
+        tracks.sort(key=lambda t: not (t["artist"] and t["album"]))
         playing = [t for t in tracks if t["playing"]]
         pick = (playing or [t for t in tracks if t["player"] == self.last] or tracks or [None])[0]
         if pick:
