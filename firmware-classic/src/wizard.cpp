@@ -635,12 +635,14 @@ void wizard_show_address()
     tft->drawString(WiFi.localIP().toString(), 120, 74, 4);
     tft->drawString("Name:", 30, 114, 2);
     tft->drawString("tinymac.local", 120, 114, 2);
+    tft->drawCentreString("Settings and the app for your computer:", W / 2, 136, 2);
+    tft->drawCentreString("http://tinymac.local in a browser", W / 2, 152, 2);
     Serial.printf("[wizard] connected to \"%s\" as %s (tinymac.local)\n", WiFi.SSID().c_str(),
                   WiFi.localIP().toString().c_str());
     for (int s = 10; s > 0; s--) {
         char buf[48];
         snprintf(buf, sizeof(buf), "  Starting the Mac in %d...  ", s);
-        tft->drawCentreString(buf, W / 2, 170, 2);
+        tft->drawCentreString(buf, W / 2, 184, 2);
         int x, y;
         if (tap(&x, &y, 1000)) break;
     }

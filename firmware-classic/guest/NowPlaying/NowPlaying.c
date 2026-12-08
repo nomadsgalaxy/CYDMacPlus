@@ -300,8 +300,12 @@ static void draw_clock(void)
     font(L->s_cond);
     SetRect(&r, 0, L->clock_y - L->s_cond, L->w, L->clock_y + 4);
     EraseRect(&r);
-    IUDateString(secs, abbrevDate, t);
     MoveTo(M, L->clock_y);
+    if (secs < 3029529600UL) {  /* before 2000: nobody has set the clock (no Wi-Fi, no computer yet) */
+        DrawString("\pNo clock yet");
+        return;
+    }
+    IUDateString(secs, abbrevDate, t);
     DrawString(t);
     IUTimeString(secs, false, t);
     MoveTo(L->w - M - StringWidth(t), L->clock_y);
@@ -318,8 +322,8 @@ static void draw_track(void)
     if (!host_up) {
         draw_fit("\pWaiting for your Mac", L->tx, L->title_y, tw);
         font(L->s_album);
-        draw_fit("\pOpen Tiny Mac on the Mac", L->tx, L->artist_y, tw);
-        draw_fit("\pit's plugged into.", L->tx, L->album_y, tw);
+        draw_fit("\pOpen the Tiny Mac app on your computer.", L->tx, L->artist_y, tw);
+        draw_fit("\pNo app yet? Visit tinymac.local", L->tx, L->album_y, tw);
     } else if (!now.title[0]) {
         draw_fit("\pNothing playing", L->tx, L->title_y, tw);
     } else {

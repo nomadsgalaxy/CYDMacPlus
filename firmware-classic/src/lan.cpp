@@ -13,6 +13,7 @@
 #include "config.h"
 #include "net.h"
 #include "tinymac_update.h"
+#include "index_html_gz.h"  // build/web, made by tools/embed_web.py
 
 static WiFiServer http(80);
 static bool started = false;
@@ -390,6 +391,17 @@ static void handle(WiFiClient &c)
         w.ok = false;
         w.heard_ms = millis();
         Serial.printf("[lan] WebSocket from %s\n", c.remoteIP().toString().c_str());
+        return;
+    }
+    if (!strcmp(r.path, "/") || !strcmp(r.path, "/index.html")) {  // the settings page, ../web/index.html
+        c.printf("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\n"
+                 "Content-Length: %u\r\nConnection: close\r\n\r\n", (unsigned)sizeof(index_html_gz));
+        uint32_t t0 = millis();  // a stuck client gets 5 s, not the board
+        for (size_t o = 0; o < sizeof(index_html_gz) && c.connected() && millis() - t0 < 5000;) {
+            size_t n = c.write(index_html_gz + o, std::min<size_t>(512, sizeof(index_html_gz) - o));
+            if (!n) delay(5);
+            o += n;
+        }
         return;
     }
     if (!strcmp(r.path, "/api/status")) return reply(c, 200, "OK", "application/json", status_json());

@@ -84,9 +84,13 @@ weather over Wi-Fi, and Now Playing waits for something to play.
 
 - Over USB: open the page in Chrome or Edge, click **Connect with USB** and
   pick the port. That's Web Serial, so Safari and Firefox can't do it.
-- Over Wi-Fi: open the page from your computer (double-click the file) or
-  from the Tiny Mac itself at `http://tinymac.local`, once the firmware
-  serves it. It asks for the pairing code the first time. A copy on GitHub
+- Over Wi-Fi: go to `http://tinymac.local` in any browser. The Tiny Mac
+  Classic serves the page itself (from the firmware, so it's always the one
+  that matches), along with where to get the app for your computer. You can
+  also open the file from a checkout. It asks for the pairing code the first
+  time. On the Bluetooth firmware the board has too little memory left for
+  its Wi-Fi to send a page reliably (December 2026: it stalls after 2 to 3
+  KB), so use USB with that one. A copy on GitHub
   Pages can only use USB, because browsers won't let an HTTPS page talk to a
   plain-HTTP device on your network.
 
