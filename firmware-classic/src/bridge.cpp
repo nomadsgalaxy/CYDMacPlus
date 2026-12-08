@@ -525,6 +525,14 @@ static void handle_line(char *line, size_t len)
     else if (!strcmp(type, "_stats")) classic_print_stats();
     else if (!strcmp(type, "_blsweep")) backlight_sweep();
     else if (!strcmp(type, "_touchdiag")) touch_diag();
+    else if (!strcmp(type, "_keys") && reply_link == LINK_USB) {  // type Plus keyboard bytes, as a keyboard would
+        void classic_type_keys(const uint8_t *, int);
+        JsonArray a = doc["b"];
+        uint8_t b[32];
+        int n = 0;
+        for (JsonVariant v : a) if (n < 32) b[n++] = v.as<uint8_t>();
+        classic_type_keys(b, n);
+    }
     else if (!strcmp(type, "_card") && reply_link == LINK_USB) card_test_set_out(doc["out"] | false);
     else if (!strcmp(type, "_ota") && reply_link == LINK_USB) tmu_request_update();  // check GitHub at the next boot
     else if (!strcmp(type, "_sdput") && reply_link == LINK_USB) sd_put(doc);

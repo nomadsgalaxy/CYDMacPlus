@@ -136,9 +136,20 @@ So 2 MB costs the Finder a few points and the boot about 14 s. The boot time is 
 
 Pulling the card with the Mac's memory on it (simulated with `{"type":"_card","out":true}`, which also fails the paging reads, while the Finder was paging): "The Card Is Out" came up, and when the card was back the board restarted into Now Playing. The same in Now Playing. NVS was read before and after: all 80 keys (settings, Wi-Fi, calibration, the pairing) had the same values. A real card pull still needs trying by hand.
 
-The first real pull (v0.1.13, 2 MB, Bluetooth) showed "The Card Is Out" but never restarted when the card went back. The card itself was stuck: it answered CMD0, CMD8 and the OCR read, then said busy to every ACMD41, for 8 s and more and across resets, so the SD driver (which waits 1 s) never mounted it. Cutting the board's power for 40 minutes didn't wake it either, so that card or the slot looks damaged; a working card still has to be tried. What changed after that:
+The first real pull (v0.1.13, 2 MB, Bluetooth) showed "The Card Is Out" but never restarted when the card went back. The card itself was stuck: it answered CMD0, CMD8 and the OCR read, then said busy to every ACMD41, for 8 s and more and across resets, so the SD driver (which waits 1 s) never mounted it. Cutting the board's power for 40 minutes didn't wake it either; taking the card out and pushing it back in firmly did, so it was the seating, not the card. What changed after that:
 
 - The pull shows the grey desktop and blinking floppy, like the insert-disk screen, and so does a power-up with no card on the Bluetooth build (it used to stop with "Bluetooth keeps the Mac's memory on the card").
 - While the card is out, the board looks for it with its own SPI commands at 400 kHz instead of `SD.begin()`, whose mount needs about 9 KB of heap in one piece that the Mac's paging and Wi-Fi may not leave. Two looks in a row that find the card awake, and the board restarts and boots the Mac from it.
 - A card that answers but stays busy for 6 s gets "The card didn't wake up. Unplug Tiny Mac for a moment, then plug it in."
 - `{"type":"_card","out":true}` now cuts the card's data line inside the ESP32 (it reads high, like an empty slot) instead of only setting a flag, so the SD driver meets what a real pull gives it.
+
+Then three real pulls by hand, card out 10 s each time, all fine: in Now Playing, in the Finder (the pull came in the middle of a page read), and with the Linux companion connected over Wi-Fi. Each time the floppy came up within a few seconds, the card was seen awake 7-19 s after the pull (as soon as it was back in), the board restarted, Bluetooth came back with the pairing, the companion reconnected 10 s after the restart, and Now Playing was back 36 s after the Mac powered on.
+
+Typing on the Bluetooth keyboard in the Finder lagged a second or more a key. The keys went to the Mac once per pass of the emulator loop, 100 ms of the Mac's time, which at the Finder's 10% is about 0.9 s, and a keystroke is two events (down and up). Now they go every 5 ms of the Mac's time. Measured with `{"type":"_keys","b":[...]}` (raw Plus keyboard bytes over USB), Finder idle at 10%:
+
+| | before | now |
+|---|---|---|
+| a key event reaching the Mac | ~920 ms | 30-115 ms |
+| five keystrokes typed quickly | 9.3 s | 0.9 s |
+
+What's left is the Finder itself running at 10% while it pages; the BLE link adds at most one connection interval (about 50 ms).

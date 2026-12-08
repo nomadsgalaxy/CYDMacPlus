@@ -1466,6 +1466,7 @@ void loop()
         mac_start_ms = millis();
     }
     for (int i = 0; i < 20; i++) {
+        feed_keys();  // every 5 ms of the Mac's time: in a paging Finder 20 of these take over a second
         umac_loop();
         emu_us += UMAC_EXECLOOP_QUANTUM;
         if (emu_us >= next_vsync) {
@@ -1475,7 +1476,6 @@ void loop()
             vsyncs++;
         }
     }
-    feed_keys();
     // The card has no card-detect pin: look for it going (and coming back)
     // while the disk is quiet, on this core, so it never meets a disk read.
     static uint32_t last_card_poll = 0;
