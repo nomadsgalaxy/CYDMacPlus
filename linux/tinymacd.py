@@ -39,6 +39,9 @@ APP = "tinymac-linux/1.0"
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "tinymac")
 TOKENS = os.path.join(CONF, "tokens.json")
 ART_MAX = 12288
+# What a board with Bluetooth can hold next to its JPEG decoder. The board
+# dithers the cover to 1 bit, so quality 40 looks the same as 80 there.
+ART_SMALL = 3072
 CHUNK = 1536
 VERBOSE = False
 
@@ -425,22 +428,27 @@ def to_jpeg(raw, size=120):
         s = min(im.size)
         im = im.crop(((im.width - s) // 2, (im.height - s) // 2, (im.width + s) // 2, (im.height + s) // 2))
         im = im.resize((size, size), Image.LANCZOS)
-        for q in (80, 70, 60, 50, 40):
+        best = None
+        for q in (70, 60, 50, 40, 30):  # the first that's small, else the smallest
             out = io.BytesIO()
             im.save(out, "JPEG", quality=q, progressive=False, optimize=True)
-            if out.tell() <= ART_MAX:
-                return out.getvalue()
-        return None
+            best = out.getvalue()
+            if len(best) <= ART_SMALL:
+                break
+        return best if best and len(best) <= ART_MAX else None
     magick = shutil.which("magick") or shutil.which("convert")
     if not magick:
         return None
-    for q in (80, 60, 40):
+    best = None
+    for q in (70, 50, 30):
         r = subprocess.run([magick, "-", "-resize", f"{size}x{size}^", "-gravity", "center", "-extent",
                             f"{size}x{size}", "-strip", "-interlace", "none", "-quality", str(q), "jpeg:-"],
                            input=raw, capture_output=True, timeout=10)
-        if r.returncode == 0 and 0 < len(r.stdout) <= ART_MAX:
-            return r.stdout
-    return None
+        if r.returncode == 0 and r.stdout:
+            best = r.stdout
+            if len(best) <= ART_SMALL:
+                break
+    return best if best and len(best) <= ART_MAX else None
 
 
 # ---------------------------------------------------------------- brightness

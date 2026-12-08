@@ -164,12 +164,16 @@ enum ArtEncoder {
         ctx.draw(cg, in: CGRect(x: (CGFloat(size) - dw) / 2, y: (CGFloat(size) - dh) / 2, width: dw, height: dh))
         guard let out = ctx.makeImage() else { return nil }
         let rep = NSBitmapImageRep(cgImage: out)
-        for q in stride(from: 0.8, through: 0.3, by: -0.1) {
-            if let d = rep.representation(using: .jpeg, properties: [.compressionFactor: q]), d.count <= 11_000 {
-                return d
-            }
+        // The first quality under 3 KB (what a board with Bluetooth can hold next
+        // to its JPEG decoder; dithered to 1 bit, 0.4 looks like 0.8), else the
+        // smallest, up to the 11 KB any board takes.
+        var best: Data?
+        for q in stride(from: 0.7, through: 0.3, by: -0.1) {
+            guard let d = rep.representation(using: .jpeg, properties: [.compressionFactor: q]) else { continue }
+            best = d
+            if d.count <= 3_072 { break }
         }
-        return nil
+        return (best?.count ?? .max) <= 11_000 ? best : nil
     }
 
     /// CRC-32 (the zlib one), for the `art` chunks' `crc`.
