@@ -118,7 +118,7 @@ sending, not more.
 | `art` | `id` (str), `size` (int, total JPEG bytes), `crc` (str, 8 hex digits, CRC-32 of the whole JPEG), `off` (int), `data` (str, base64 of bytes `off`…`off+n`) | only as an answer to `need_art`, one chunk per request |
 | `brightness` | `level` (num 0–1), `source` (`builtin`, `external` or `ambient`), `screen` (`on`, `dim`, `off` or `locked`) | on connect and on change, at most twice a second |
 | `time` | `epoch` (int, unix seconds), `offset` (int, seconds east of UTC) | optional. The device has NTP on Wi-Fi. If a host sends it, it overrides NTP for 10 minutes |
-| `weather` | `place` (str), `temp`, `hi`, `lo` (int, in the device's units), `code` (int, WMO), `day` (bool) | optional. The device fetches Open-Meteo itself. A host's weather overrides it for 30 minutes |
+| `weather` | `place` (str), `temp`, `hi`, `lo` (int, in the device's units), `code` (int, WMO), `day` (bool), `days` (optional list of up to 3 `{code, hi, lo}`, tomorrow first) | optional. The device fetches Open-Meteo itself. A host's weather overrides it for 30 minutes. Without `days`, the board keeps the 3-day forecast it got from Open-Meteo |
 | `config_get` | | asks for the config. Answer: `config` |
 | `config` | any keys from [Config](#config) | sets those keys. Answer: `config` with every key, after saving |
 | `log_level` | `on` (bool) | turns `log` messages on or off for this link |

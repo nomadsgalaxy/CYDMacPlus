@@ -14,7 +14,7 @@ enum {
     MB_PING = 0x00,        /* -> echo of request byte 0 */
     MB_INFO = 0x01,        /* -> 'T' 'M' version host_seen */
     MB_GET_NOW = 0x50,     /* -> seq playing pos.w dur.w title artist album (Pascal, MacRoman) art_seq */
-    MB_GET_WEATHER = 0x51, /* -> seq valid day code temp.w hi.w lo.w place */
+    MB_GET_WEATHER = 0x51, /* -> seq valid day code temp.w hi.w lo.w place ndays, then code hi.w lo.w per day */
     MB_GET_TIME = 0x52,    /* -> ok secs_since_1904.l (local time) */
     MB_GET_ART = 0x53,     /* <- chunk; -> seq size rowbytes chunks, then up to 240 bytes of a 1-bit BitMap */
     MB_HOST_CMD = 0x58,    /* <- 1 play/pause, 2 next, 3 previous */

@@ -225,8 +225,8 @@ static void fetch_weather()
     char url[320];
     snprintf(url, sizeof(url),
              "http://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-             "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min"
-             "&timezone=auto&forecast_days=1%s",
+             "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,weather_code"
+             "&timezone=auto&forecast_days=4%s",
              cfg.lat, cfg.lon, cfg.fahrenheit ? "&temperature_unit=fahrenheit" : "");
     HTTPClient http;
     http.setTimeout(8000);
@@ -245,6 +245,7 @@ static void fetch_weather()
     filter["current"]["is_day"] = true;
     filter["daily"]["temperature_2m_max"] = true;
     filter["daily"]["temperature_2m_min"] = true;
+    filter["daily"]["weather_code"] = true;
     JsonDocument doc;
     DeserializationError err = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
     http.end();
@@ -259,6 +260,11 @@ static void fetch_weather()
     w.day = (doc["current"]["is_day"] | 1) != 0;
     w.hi = lroundf(doc["daily"]["temperature_2m_max"][0] | 0.0f);
     w.lo = lroundf(doc["daily"]["temperature_2m_min"][0] | 0.0f);
+    for (int i = 1; i <= 3 && doc["daily"]["weather_code"][i].is<int>(); i++, w.ndays++) {
+        w.days[i - 1].code = doc["daily"]["weather_code"][i];
+        w.days[i - 1].hi = lroundf(doc["daily"]["temperature_2m_max"][i] | 0.0f);
+        w.days[i - 1].lo = lroundf(doc["daily"]["temperature_2m_min"][i] | 0.0f);
+    }
     int32_t off = doc["utc_offset_seconds"] | cfg.utc_offset;
     if (off != cfg.utc_offset) {
         cfg.utc_offset = off;

@@ -239,8 +239,17 @@ def shot_all(board, prefix, scale=2):
     board._emit(f"[ctl] saved {prefix}-{{fit,fill,nearest,native}}.png (gamma {g}, contrast {c})")
 
 
-def panel_shot(board, path, scale=2):
+def panel_shot(board, path, scale=2, tries=3):
     """What's really on the glass: the panel's memory read back over SPI."""
+    for i in range(tries):
+        try:
+            return _panel_shot(board, path, scale)
+        except (RuntimeError, ValueError) as e:  # a line another print cut into
+            board._emit(f"[ctl] panel dump failed ({e}), again")
+    raise RuntimeError("no clean panel dump")
+
+
+def _panel_shot(board, path, scale):
     board.send({"type": "_paneldump"})
     end, rows, started = time.time() + 60, {}, False
     while time.time() < end:
@@ -252,7 +261,8 @@ def panel_shot(board, path, scale=2):
         elif line == "PANELEND":
             break
         elif started and line.startswith("P") and line[1:5].isdigit():
-            rows[int(line[1:5])] = base64.b64decode(line[6:])
+            # a log line from another task can land on the end of a row: keep the row's own base64
+            rows[int(line[1:5])] = base64.b64decode(line[6:6 + (LCD_W * 2 + 2) // 3 * 4])
         else:
             board._emit(line)
     if sorted(rows) != list(range(LCD_H)):

@@ -27,6 +27,8 @@ struct Weather {
     int16_t temp, hi, lo;
     uint8_t code;  // WMO weather code
     uint8_t place[48];
+    uint8_t ndays;  // the next days' forecast, tomorrow first
+    struct { uint8_t code; int16_t hi, lo; } days[3];
 };
 
 // Album art as a 1-bit Mac BitMap (set bit = black), sized for the screen.

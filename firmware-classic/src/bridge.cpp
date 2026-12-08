@@ -96,7 +96,17 @@ void bridge_set_net_time(int64_t local_epoch)
 
 void bridge_set_net_weather(Weather w, const char *place)
 {
-    if (host_weather_ms && millis() - host_weather_ms < 30 * 60000) return;
+    portENTER_CRITICAL(&g_state_lock);
+    if (host_weather_ms && millis() - host_weather_ms < 30 * 60000) {  // the computer's weather wins
+        if (!g_weather.ndays && w.ndays) {  // but it may not send a forecast: lend it ours
+            g_weather.ndays = w.ndays;
+            memcpy(g_weather.days, w.days, sizeof(w.days));
+            g_weather.seq++;
+        }
+        portEXIT_CRITICAL(&g_state_lock);
+        return;
+    }
+    portEXIT_CRITICAL(&g_state_lock);
     utf8_to_pstr(w.place, sizeof(w.place), place);
     portENTER_CRITICAL(&g_state_lock);
     w.seq = g_weather.seq + 1;
@@ -497,7 +507,17 @@ static void handle_line(char *line, size_t len)
         w.lo = doc["lo"] | 0;
         w.code = doc["code"] | 0;
         utf8_to_pstr(w.place, sizeof(w.place), doc["place"]);
+        for (JsonObject d : doc["days"].as<JsonArray>()) {
+            if (w.ndays == 3) break;
+            w.days[w.ndays].code = d["code"] | 0;
+            w.days[w.ndays].hi = d["hi"] | 0;
+            w.days[w.ndays++].lo = d["lo"] | 0;
+        }
         portENTER_CRITICAL(&g_state_lock);
+        if (!doc["days"].is<JsonArray>()) {  // no forecast from the computer: keep the one from Open-Meteo
+            w.ndays = g_weather.ndays;
+            memcpy(w.days, g_weather.days, sizeof(w.days));
+        }
         w.seq = g_weather.seq + 1;
         g_weather = w;
         portEXIT_CRITICAL(&g_state_lock);
@@ -726,6 +746,12 @@ static void mailbox_run()
         put16(p, w.hi);
         put16(p, w.lo);
         put_pstr(p, w.place);
+        *p++ = w.ndays;  // then code hi.w lo.w for each day
+        for (int i = 0; i < w.ndays; i++) {
+            *p++ = w.days[i].code;
+            put16(p, w.days[i].hi);
+            put16(p, w.days[i].lo);
+        }
         break;
     }
     case MB_GET_TIME: {
