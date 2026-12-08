@@ -39,6 +39,8 @@ To dump your own ROM you need a Mac Plus (or its two ROM chips and an EPROM read
 
 `firmware-classic/tools/prepare_assets.py` makes the disk for you from a stock System disk: it adds the Now Playing app, makes it the startup application, and writes `build/assets-classic512/tinymac.dsk`, which you copy to the card as `/tinymac/system.dsk`.
 
+![The Happy Mac on a grey desktop while the Mac starts from the card.](screens/classic/boot-happy-mac.png)
+
 ### Pulling the card
 
 The card works like the Mac's floppy, so you can pull it while the Mac runs. The Tiny Mac notices within half a second and presses Command-Shift-1 for you, the Mac's own eject key: the Mac puts the disk away and keeps running from memory. When it needs the disk again, it asks the way a Plus would, "Please insert the disk: System Tools". Put the same card back and it carries on.

@@ -2,6 +2,8 @@
 
 This is the Tiny Mac running real classic Mac OS: a Mac Plus emulator (umac with the Musashi 68000 core) on the ESP32-2432S028R, booting System 3.2 from a microSD card, with touch as the mouse. It starts in Now Playing, a real Mac application that shows what's playing on your Mac, the album art, the weather and the time, and the Finder is one tap away. It's a separate firmware from `../firmware`, which is still the shipping Tiny Mac app, and you can flash either one onto the board.
 
+![Now Playing on the board: a dithered sunset cover, the track with a progress bar and three buttons, a Philadelphia weather window with today and a three-day forecast, the time in the menu bar and a Trash on the desktop.](../docs/screens/classic/now-playing.png)
+
 It's a prototype. What works and what doesn't is in [Status](#status).
 
 ## What you need
@@ -103,7 +105,7 @@ The board speaks the same JSON lines as the Tiny Mac app (`../docs/protocol.md`)
 | `0x00` ping | the request byte |
 | `0x01` info | `'T' 'M'`, version 1, host seen (0/1) |
 | `0x50` now playing | seq, playing, position (word, seconds), duration (word), title, artist, album, art seq (0 = no art for this track) |
-| `0x51` weather | seq, valid, day, WMO code, temp, high, low (signed words), place |
+| `0x51` weather | seq, valid, day, WMO code, temp, high, low (signed words), place, then the number of forecast days (0 to 3, missing before 0.1.15) and for each: WMO code, high, low |
 | `0x52` time | ok, seconds since 1904 (long, local time) |
 | `0x53` album art | request: chunk number. Reply: art seq, size, row bytes, chunk count, then up to 240 bytes of a 1-bit BitMap |
 | `0x60` calibrate touch | the touch check, whose Try Again runs the 5-point calibration |
@@ -113,7 +115,7 @@ The board speaks the same JSON lines as the Tiny Mac app (`../docs/protocol.md`)
 
 The board decodes album art itself: the host's JPEG goes through the ESP32 ROM's TJpgDec, is box-filtered to 128×128 (80×80 on the 320×240 build) and dithered to 1 bit with Atkinson's error diffusion, the way classic Mac art looked. That takes 32 ms, and only the 2 KB result is kept. `{"type":"_dither","mode":"floyd"}` switches to Floyd-Steinberg for comparison.
 
-`guest/NowPlaying` is a Retro68 app that uses all this: art, title, artist and album, a progress bar, the three buttons, the weather and a clock, and it sets the Mac's clock from the real Mac. It only redraws what changed, so nothing flickers. `guest/NowPlaying/mailbox.h` is the guest side of the mailbox.
+`guest/NowPlaying` is a Retro68 app that uses all this, laid out like the first Tiny Mac's screen: the art, title, artist and album, a progress bar with the time left, and three buttons in a Now Playing window; the weather in a window named after your town, with drawn icons, the temperature, high and low, and the next three days; the time in the menu bar and a Trash on the desktop. It sets the Mac's clock from the real Mac. On the 512×342 build everything is drawn 1.6 times wider and 1.425 times taller than on the panel, because the panel squeezes the Mac by those amounts, so the art and icons come out square. It only redraws what changed, so nothing flickers. `guest/NowPlaying/mailbox.h` is the guest side of the mailbox.
 
 ## Debugging over serial
 
@@ -123,7 +125,9 @@ The board decodes album art itself: the host's JPEG goes through the ESP32 ROM's
 tools/classic_ctl.py --port /dev/ttyUSB0 --log run.log script steps.txt
 ```
 
-A script can `tap`, `doubletap`, `drag`, `wait`, take a `shot` (the guest framebuffer as a PNG, rendered the way the panel shows it), `shotall` (one frame in every view), print `stats`, `feed` fake now-playing, art and weather data, set `playing on|off`, or `send` any JSON line. The board also prints `[mac] app "Finder"` whenever the running application changes, and a `[stats]` line every 10 seconds with guest speed, panel frame rate and free heap.
+A script can `tap`, `doubletap`, `drag`, `wait`, take a `shot` (the guest framebuffer as a PNG, rendered the way the panel shows it), `shotall` (one frame in every view), take a `panelshot` (the panel's own memory, for the board's screens like the Wi-Fi wizard or the touch check), print `stats`, `feed` fake now-playing, art and weather data, set `playing on|off`, or `send` any JSON line. The board also prints `[mac] app "Finder"` whenever the running application changes, and a `[stats]` line every 10 seconds with guest speed, panel frame rate and free heap.
+
+The screenshots in the top-level README were taken this way. A `shot` pauses the Mac for about 3 seconds, so taking them back to back slows the boot right down. Don't ask for a `panelshot` while the pulled-card screen is up: in 0.1.15 that crashes the board, because the panel read-back and the card check share the SPI bus.
 
 With Wi-Fi up, the Mac running and album art loaded, about 25 KB of heap stays free (largest block 14 KB). An update stops the Mac and gives its 150 KB back first.
 
@@ -134,6 +138,10 @@ With Wi-Fi up, the Mac running and album art loaded, about 25 KB of heap stays f
 3. With a network saved, "Joining" until it connects (a tap skips to the Mac). If it can't join for 60 s, the wizard comes back.
 4. The network, the address and `tinymac.local` for 10 seconds (a tap skips it), and a pointer to `http://tinymac.local`: the board serves the settings page (`../web/index.html`, embedded at build time by `tools/embed_web.py`) and says where to get the app for your computer.
 5. The Mac boots from the card, timed like a Plus booting from its 800K drive (`disk=fast` skips the waiting), into Now Playing.
+
+| Touch check | Wi-Fi keyboard | Bluetooth |
+|---|---|---|
+| ![The Touch Screen window: tap three circles, then Try Again or Looks Good.](../docs/screens/classic/touch-check.png) | ![The full-screen keyboard typing a network name, with Cancel and Next.](../docs/screens/classic/wifi-keyboard.png) | ![The Bluetooth window with a paired keyboard checked, and Scan Again and Done.](../docs/screens/classic/bluetooth.png) |
 
 Press the B button briefly while the Mac runs for the second drive's disk list (`../docs/sd-card.md`, "A second disk"). Hold it for 3 seconds while it powers up to get back to the wizard, or use Network... in Now Playing's Touch menu.
 

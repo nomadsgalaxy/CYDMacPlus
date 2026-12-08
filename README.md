@@ -2,13 +2,15 @@
 
 A gift for my brother: an ESP32-2432S028R "Cheap Yellow Display" in a mini compact-Macintosh case. It boots like a classic Mac, then shows what's playing on his Mac in a black-and-white System 7 window, with the time and date in the menu bar and the weather in a small window underneath. When nothing's playing for a couple of minutes, the little computer falls asleep and a clock drifts around the screen.
 
-| Boot | Welcome | Now Playing |
+| Now Playing | Waiting for a computer | Starting up |
 |---|---|---|
-| ![Boot](docs/screens/01_boot.png) | ![Welcome](docs/screens/02_welcome.png) | ![Now Playing](docs/screens/04_main_bw.png) |
-| **Colour art (hold the art)** | **About (tap the logo)** | **Screensaver** |
-| ![Colour art](docs/screens/05_main_color.png) | ![About](docs/screens/06_about.png) | ![Screensaver](docs/screens/07_screensaver.png) |
+| ![The Now Playing window: a black-and-white sunset cover on the left, "Harbor Lights at Dusk" by The Small Hours with a progress bar at 1:34 and -2:26, and previous, pause and next buttons. Below it a Philadelphia weather window with a sun-behind-cloud icon, 41°, partly cloudy, and a Wed, Thu, Fri forecast. The time is in the menu bar and a Trash sits on the desktop.](docs/screens/classic/now-playing.png) | ![The same window with no computer connected: a music note where the art goes, "Waiting for your Mac" with a line pointing to tinymac.local, and a sunny 48° in Philadelphia with three days of forecast.](docs/screens/classic/waiting.png) | ![A grey desktop with the smiling Happy Mac icon in the middle, while the Mac Plus starts from the System disk on the card.](docs/screens/classic/boot-happy-mac.png) |
+| **The Finder** | **Wi-Fi setup** | **Touch check** |
+| ![The Finder's desktop with File, Edit, View and Special menus, the System Tools disk at top right and the Trash at bottom right.](docs/screens/classic/finder.png) | ![The full-screen keyboard for typing a network name: a text box with Cancel, letter keys, shift, del, 123, space and Next.](docs/screens/classic/wifi-keyboard.png) | ![The Touch Screen window asking you to tap three circles, with Try Again and Looks Good buttons.](docs/screens/classic/touch-check.png) |
+| **Bluetooth** | **Settings at tinymac.local** | |
+| ![The Bluetooth window listing a paired keyboard with a check mark, and Scan Again and Done buttons.](docs/screens/classic/bluetooth.png) | ![The tinymac.local settings page, styled like a classic Mac desktop: a Tiny Mac Setup window to connect over USB or Wi-Fi, and a Now Playing from Your Computer window with the install commands for a Mac and Linux.](docs/screens/classic/settings-page.png) | |
 
-These are real renders from the simulator, which runs the same UI code as the board.
+These come off a real board running the Classic firmware (0.1.15): the Mac's screen read out of the emulator, the board's own screens read back from the panel, both doubled with no smoothing. The album art is the project's own test cover and the song is made up. I blanked the keyboard's Bluetooth address.
 
 ## What's in here
 
@@ -96,6 +98,14 @@ The simulator builds the same `app.cpp` against LVGL on your computer and render
 ```
 
 Screenshots and `chime.wav` end up in `build/shots/`.
+
+Here's what the simulator renders for the first firmware (`firmware/`):
+
+| Boot | Welcome | Now Playing |
+|---|---|---|
+| ![The simulator's startup screen: a smiling computer icon on a grey desktop.](docs/screens/01_boot.png) | ![The simulator's welcome box, shown while it waits for a computer.](docs/screens/02_welcome.png) | ![The simulator's Now Playing window with black-and-white art, the track, a progress bar and three buttons, and a Philadelphia weather window under it.](docs/screens/04_main_bw.png) |
+| **Colour art (hold the art)** | **About (tap the logo)** | **Screensaver** |
+| ![The same window with the album art in colour.](docs/screens/05_main_color.png) | ![The simulator's About box with the version, the connection and free memory.](docs/screens/06_about.png) | ![The screensaver: a sleeping computer and a clock on a black screen.](docs/screens/07_screensaver.png) |
 
 Once a board is plugged in, the same script can stand in for the Mac app so you can check the screen and buttons before the Mac side is involved:
 

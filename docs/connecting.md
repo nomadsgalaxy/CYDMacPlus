@@ -104,6 +104,8 @@ weather over Wi-Fi, and Now Playing waits for something to play.
   Pages can only use USB, because browsers won't let an HTTPS page talk to a
   plain-HTTP device on your network.
 
+![The tinymac.local settings page before it's connected: a Tiny Mac Setup window with Connect with USB and Connect over Wi-Fi, and a Now Playing from Your Computer window with the install commands for a Mac and Linux.](screens/classic/settings-page.png)
+
 **A one-liner.** The protocol is just lines of JSON, so you can push a song
 from a shell:
 
