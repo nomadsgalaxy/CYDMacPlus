@@ -658,17 +658,21 @@ void logo_load()
     const char *path = card->exists("/tinymac/logo.png") ? "/tinymac/logo.png"
                        : card->exists("/tinymac/logo.bmp") ? "/tinymac/logo.bmp" : nullptr;
     if (!path) return;
-    uint32_t sum_s[LOGO_SMALL * LOGO_SMALL] = {}, cnt_s[LOGO_SMALL * LOGO_SMALL] = {};
+    // On the heap: the loop task's stack had 124 bytes left after a PNG with
+    // these 2 KB on it.
+    uint32_t *sum_s = (uint32_t *)calloc(LOGO_SMALL * LOGO_SMALL, 4), *cnt_s = (uint32_t *)calloc(LOGO_SMALL * LOGO_SMALL, 4);
     uint32_t *sum_b = (uint32_t *)calloc(LOGO_BIG * LOGO_BIG, 4), *cnt_b = (uint32_t *)calloc(LOGO_BIG * LOGO_BIG, 4);
     sc = {0, 0, {{LOGO_SMALL, sum_s, cnt_s}, {LOGO_BIG, sum_b, cnt_b}}};
     File f = card->open(path);
-    bool ok = sum_b && cnt_b && f && (strstr(path, ".png") ? decode_png(f) : decode_bmp(f));
+    bool ok = sum_s && cnt_s && sum_b && cnt_b && f && (strstr(path, ".png") ? decode_png(f) : decode_bmp(f));
     if (ok) {
         finish(sc.out[0], logo_small);
         finish(sc.out[1], logo_big);
         logo_from_card = true;
     }
     Serial.printf("[logo] %s: %s\n", path, ok ? "loaded" : "couldn't read it, using the built-in one");
+    free(sum_s);
+    free(cnt_s);
     free(sum_b);
     free(cnt_b);
 }
