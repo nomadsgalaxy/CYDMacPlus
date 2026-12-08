@@ -91,3 +91,32 @@ jobs:
         with:
           name: dry-run-dist
           path: dist/
+
+  # The menu bar app for the Mac, so nobody needs Xcode: built for Apple
+  # silicon and Intel and signed ad hoc. There's no Developer ID yet, so the
+  # first open is right-click > Open (docs/connecting.md).
+  mac-app:
+    needs: release
+    runs-on: macos-14
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: mac/build.sh
+
+      - name: Zip
+        run: ditto -c -k --keepParent "mac/build/Tiny Mac.app" TinyMac-macOS.zip
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" TinyMac-macOS.zip --clobber
+
+      - name: Keep the dry-run app
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-app
+          path: TinyMac-macOS.zip

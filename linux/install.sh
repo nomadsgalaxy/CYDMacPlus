@@ -3,8 +3,18 @@
 # systemd --user service, and (with sudo) a udev rule for the USB port.
 #   ./linux/install.sh            install and start
 #   ./linux/install.sh --remove   undo all of it
+# Without a checkout, straight from GitHub:
+#   curl -fsSL https://raw.githubusercontent.com/nomadsgalaxy/CYDMacPlus/main/linux/install.sh | sh
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+if [ "${1:-}" != "--remove" ] && [ ! -f "$here/tinymacd.py" ]; then  # piped from curl: fetch the rest
+    command -v curl >/dev/null || { echo "Needs curl." >&2; exit 1; }
+    here=$(mktemp -d)
+    trap 'rm -rf "$here"' EXIT
+    for f in tinymacd.py tinymac.service 60-tinymac.rules; do
+        curl -fsSL "https://raw.githubusercontent.com/nomadsgalaxy/CYDMacPlus/main/linux/$f" -o "$here/$f"
+    done
+fi
 bin="$HOME/.local/bin/tinymacd"
 unit="$HOME/.config/systemd/user/tinymac.service"
 rule=/etc/udev/rules.d/60-tinymac.rules

@@ -9,9 +9,14 @@ There are three ways to hook one up. Pick whichever is least work for you.
 
 ## On a Mac
 
-1. Build the app once: `cd mac && ./build.sh` (needs the Xcode command line
-   tools, `xcode-select --install`). Drag `mac/build/Tiny Mac.app` into
-   Applications.
+1. Download `TinyMac-macOS.zip` from the newest
+   [release](https://github.com/nomadsgalaxy/CYDMacPlus/releases), unzip it
+   and drag **Tiny Mac** into Applications. The first time, right-click it and
+   choose **Open**, then **Open** again: it isn't notarized by Apple yet, so a
+   double-click only says it can't be checked. (On macOS 15, if there's no
+   Open button, go to System Settings > Privacy & Security and click **Open
+   Anyway**.) To build it yourself instead: `cd mac && ./build.sh` (needs the
+   Xcode command line tools, `xcode-select --install`).
 2. Plug the Tiny Mac in with a USB cable that carries data, and open
    **Tiny Mac**. A little computer shows up in the menu bar.
 3. Play something in Music or Spotify. macOS asks once whether Tiny Mac can
@@ -36,11 +41,13 @@ only follows sleep and lock.
 
 ## On Linux
 
-From a checkout of this repo:
+One line in a terminal:
 
 ```sh
-./linux/install.sh
+curl -fsSL https://raw.githubusercontent.com/nomadsgalaxy/CYDMacPlus/main/linux/install.sh | sh
 ```
+
+(or `./linux/install.sh` from a checkout of this repo).
 
 That puts `tinymacd` in `~/.local/bin`, starts it as a systemd user service,
 and asks for your password once to add a udev rule so you can open the USB
@@ -64,7 +71,8 @@ What it needs: Python 3, `busctl` (comes with systemd) and, for Wi-Fi,
 `avahi-browse`. Album art needs Pillow or ImageMagick, and it just skips the
 art if neither is there. No pip installs.
 
-To take it all back out: `./linux/install.sh --remove`.
+To take it all back out: `./linux/install.sh --remove` from a checkout, or the
+same curl line with `sh -s -- --remove` at the end.
 
 ## Without installing anything
 
