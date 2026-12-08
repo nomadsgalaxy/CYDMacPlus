@@ -3,7 +3,7 @@
 // cache. Pages are 1 KB, two card sectors each.
 //
 // Replacement is a clock with second chances done by unmapping: the hand
-// clears a page's table entries, and if the Mac touches it before the hand
+// clears a page's mapped bits (it keeps its frame), and if the Mac touches it before the hand
 // comes round again it faults back in from SRAM for free. Only pages the hand
 // finds still unmapped are evicted, and only dirty ones are written. A page
 // never written yet is zero-filled instead of read.
@@ -24,7 +24,7 @@ static uint8_t **frame;    // PAGE-byte frames
 static int16_t *frame_page;  // the page a frame holds, -1 for none
 static uint8_t *frame_pinned;
 static int nframes, hand;
-static int16_t *page_frame;  // the frame holding a page, -1 for none
+static uint16_t frame0;      // umac_ram_frames index of frame[0]; the rest follow
 static uint8_t *on_card;     // bit per page: the card has it (it was evicted dirty once)
 static uint8_t *dirty_bits;  // bit per page: written since it came in
 static bool active;
@@ -46,7 +46,9 @@ static void set_bit(uint8_t *b, int p, bool v)
     else b[p >> 3] &= ~(1 << (p & 7));
 }
 
-static void unmap(int p) { umac_ram_pages[p] = umac_ram_wpages[p] = nullptr; }
+uint16_t classic_add_frame(uint8_t *p);  // main.cpp: the next umac_ram_frames entry
+
+static void unmap(int p) { umac_ram_map[p] &= RAM_MAP_FRAME; }  // still in SRAM, but the next touch faults
 
 // No scratch partition: /tinymac/scratch.bin on the FAT side, so a card fresh
 // from a computer works too. Seeking past the end allocates the clusters
@@ -55,7 +57,7 @@ static void unmap(int p) { umac_ram_pages[p] = umac_ram_wpages[p] = nullptr; }
 // Its contents are never trusted, the same as the partition's.
 static uint32_t find_swap_file()
 {
-    static const UINT MAX_RAM = 1024 * 1024;  // the biggest `ram`, so changing it never re-makes the file
+    static const UINT MAX_RAM = RAM_SIZE_MAX;  // the biggest `ram`, so changing it never re-makes the file
     char path[32];
     snprintf(path, sizeof(path), "%u:/tinymac/scratch.bin", pdrv);
     FIL *f = (FIL *)malloc(sizeof(FIL));
@@ -113,6 +115,7 @@ static void card_io(bool write, uint8_t *buf, int p)
             ok = write ? SD.writeRAW(buf + s * 512, swap_lba + p * SECTORS + s)
                        : SD.readRAW(buf + s * 512, swap_lba + p * SECTORS + s);
     st.io_us += micros() - t0;
+    if (card_test_out_now()) ok = false;  // {"type":"_card","out":true}: as if it had gone mid-transfer
     if (!ok) {  // the Mac's memory went with the card: say so and start again when it's back
         active = false;
         classic_ram_card_gone();
@@ -127,7 +130,7 @@ static int victim()
         if (frame_pinned[f]) continue;
         int p = frame_page[f];
         if (p < 0) return f;
-        if (umac_ram_pages[p]) {  // touched since the hand last came by: a second chance
+        if (umac_ram_map[p] & RAM_MAP_R) {  // touched since the hand last came by: a second chance
             unmap(p);
             continue;
         }
@@ -137,7 +140,7 @@ static int victim()
             set_bit(on_card, p, true);
             set_bit(dirty_bits, p, false);
         }
-        page_frame[p] = -1;
+        umac_ram_map[p] = 0;
         frame_page[f] = -1;
         return f;
     }
@@ -145,12 +148,13 @@ static int victim()
 
 extern "C" uint8_t *umac_ram_fault(uint32_t p)
 {
-    int f = page_frame[p];
-    if (f >= 0) {  // still in SRAM, only unmapped by the clock
+    unsigned e = umac_ram_map[p];
+    if (e & RAM_MAP_FRAME) {  // still in SRAM, only unmapped by the clock
         st.soft++;
-        return umac_ram_pages[p] = frame[f];
+        umac_ram_map[p] = e | RAM_MAP_R;
+        return umac_ram_frames[e & RAM_MAP_FRAME];
     }
-    f = victim();
+    int f = victim();
     if (has_bit(on_card, p)) {
         card_io(false, frame[f], p);
         st.reads++;
@@ -158,9 +162,9 @@ extern "C" uint8_t *umac_ram_fault(uint32_t p)
         memset(frame[f], 0, PAGE);  // never written: zeros, no card read
     }
     st.faults++;
-    page_frame[p] = f;
     frame_page[f] = p;
-    return umac_ram_pages[p] = frame[f];
+    umac_ram_map[p] = (frame0 + f) | RAM_MAP_R;
+    return frame[f];
 }
 
 // The first write to a page since it came in (or was written back): mark it
@@ -169,7 +173,8 @@ extern "C" uint8_t *umac_ram_wfault(uint32_t p)
 {
     uint8_t *m = ram_page(p);  // make sure it's in, and mapped for reading
     set_bit(dirty_bits, p, true);
-    return umac_ram_wpages[p] = m;
+    umac_ram_map[p] |= RAM_MAP_W;
+    return m;
 }
 
 bool paging_possible() { return card && card == &SD && (swap_lba || find_swap()); }
@@ -185,10 +190,9 @@ bool paging_begin(int cache_kb, int pinned_kb, uint32_t fb_first_page, uint32_t 
     frame = (uint8_t **)calloc(nframes, sizeof(uint8_t *));
     frame_page = (int16_t *)malloc(nframes * sizeof(int16_t));
     frame_pinned = (uint8_t *)calloc(nframes, 1);
-    page_frame = (int16_t *)malloc(pages * sizeof(int16_t));
     on_card = (uint8_t *)calloc(pages / 8 + 1, 1);
     dirty_bits = (uint8_t *)calloc(pages / 8 + 1, 1);
-    if (!frame || !frame_page || !frame_pinned || !page_frame || !on_card || !dirty_bits) return false;
+    if (!frame || !frame_page || !frame_pinned || !on_card || !dirty_bits) return false;
     int got = 0;
     while (got < nframes) {  // frames come out of the heap in as few blocks as it allows
         size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
@@ -207,18 +211,20 @@ bool paging_begin(int cache_kb, int pinned_kb, uint32_t fb_first_page, uint32_t 
     }
     if (got < nframes) Serial.printf("[ram] only %d of %d KB of cache fits\n", got * PAGE / 1024, cache_kb);
     nframes = got;
-    for (int f = 0; f < nframes; f++) frame_page[f] = -1;
+    for (int f = 0; f < nframes; f++) {
+        frame_page[f] = -1;
+        uint16_t i = classic_add_frame(frame[f]);
+        if (!f) frame0 = i;
+    }
     // Below the framebuffer every page is paged, except low memory (vectors,
     // system globals, the start of the system heap), which stays in SRAM.
-    for (int p = 0; p < pages; p++) page_frame[p] = -1;
     for (uint32_t p = 0; p < fb_first_page; p++) {
-        unmap(p);
+        umac_ram_map[p] = 0;
         if ((int)p < pinned) {
             memset(frame[p], 0, PAGE);
             frame_pinned[p] = 1;
-            page_frame[p] = p;
             frame_page[p] = p;
-            umac_ram_pages[p] = umac_ram_wpages[p] = frame[p];  // never written back, so never dirty
+            umac_ram_map[p] = (frame0 + p) | RAM_MAP_R | RAM_MAP_W;  // never written back, so never dirty
         }
     }
     hand = 0;

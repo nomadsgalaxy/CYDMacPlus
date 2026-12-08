@@ -100,9 +100,7 @@ weather over Wi-Fi, and Now Playing waits for something to play.
   Classic serves the page itself (from the firmware, so it's always the one
   that matches), along with where to get the app for your computer. You can
   also open the file from a checkout. It asks for the pairing code the first
-  time. On the Bluetooth firmware the board has too little memory left for
-  its Wi-Fi to send a page reliably (December 2026: it stalls after 2 to 3
-  KB), so use USB with that one. A copy on GitHub
+  time. A copy on GitHub
   Pages can only use USB, because browsers won't let an HTTPS page talk to a
   plain-HTTP device on your network.
 

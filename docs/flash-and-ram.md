@@ -111,3 +111,27 @@ What didn't help, so it isn't in:
 - **-O2 for `main.cpp` and `paging.cpp`** (everything at -O2 doesn't fit the slot: 1.98 MB). Now Playing went to 73 to 76%, the Finder stayed at 13%. The bigger code probably misses the flash cache more. Whatever holds the BT build at 80% isn't -Os, and it isn't paging either, since Now Playing has no faults. Bluetooth's interrupts and the flash bus it shares are the suspects. Not measured.
 
 **The low heap mark is Wi-Fi, not the weather.** A failed-allocation hook showed the lowest points are the Wi-Fi driver's receive buffers (2,308 bytes each, up to 32 of them) taking whatever is free and dropping frames when there's nothing left, about 15 a second here. Every allocation in our code checks for failure, so it means dropped packets, not a crash. Arduino hard-codes the 32 dynamic buffers in `WiFiGeneric.cpp`, so capping them means initialising Wi-Fi ourselves.
+
+## A 2 MB Mac on the Bluetooth build (December 2026)
+
+Anthony's call: give the Mac 2 MB, treat everything on the card as expendable, and make sure the Wi-Fi companion and `http://tinymac.local` work on the Bluetooth build.
+
+The page tables were the problem. Each 1 KB page had two pointers (reads and writes) and a 2-byte frame number: 10 KB for 1 MB, 20 KB for 2 MB. Now each page has one 16-bit entry, a frame number plus a "mapped for reads" and a "mapped for writes" bit, and the frames are one small table of pointers (`umac_ram_map` and `umac_ram_frames` in `lib/umac/include/machw.h`). 2 MB costs 4 KB of tables. The extra lookup didn't cost speed: with the 128K Mac all in SRAM (ordinary build), Now Playing measured 82-83% against 72% before, the same day on the same board.
+
+The memory that saved, and 8 KB more, now stays free for Wi-Fi: the Bluetooth build leaves the paging cache everything above 30 KB of free heap (it was 22). Wi-Fi needs it: with ~9 KB free, the driver had no buffers for incoming ACKs and every send stalled.
+
+Measured on the board, Bluetooth build, Wi-Fi joined:
+
+| | 1 MB, before | 2 MB, now |
+|---|---|---|
+| Cache in SRAM | 26 KB | 23 KB |
+| Free heap, running | ~9 KB (lowest ~1 KB) | ~17.5 KB (lowest 2.7-3.2 KB) |
+| `http://tinymac.local` (5.7 KB) | stalls after 1-3 KB | whole page in 0.6-1.5 s |
+| Wi-Fi companion | 35 s to connect, then dropped; no art | connects in 1 s; art (2.9 KB) and brightness work |
+| Now Playing | 80-90% | 90-91% |
+| Finder, idle | 13% | 10-11% |
+| Mac power-on to Now Playing | ~21.5 s | ~36 s |
+
+So 2 MB costs the Finder a few points and the boot about 14 s. The boot time is the ROM testing all 2 MB, which here means a trip to the card for every page; writing back only the pages that aren't all zeros didn't help, because the test writes patterns, not zeros.
+
+Pulling the card with the Mac's memory on it (simulated with `{"type":"_card","out":true}`, which also fails the paging reads, while the Finder was paging): "The Card Is Out" came up, and when the card was back the board restarted into Now Playing. The same in Now Playing. NVS was read before and after: all 80 keys (settings, Wi-Fi, calibration, the pairing) had the same values. A real card pull still needs trying by hand.

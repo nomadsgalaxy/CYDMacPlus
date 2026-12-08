@@ -25,6 +25,7 @@ extern const char *rom_problem;  // why the card's ROM wasn't used, or nullptr
 
 bool card_begin();  // mounts the card if one is in; call again to poll
 void card_test_set_out(bool out);  // USB test hook: act as if the card were out (or back)
+bool card_test_out_now();  // the test pull is on: the paging reads and writes fail too
 void rom_install_from_card();                  // copies a good /tinymac/macplus.rom into flash
 const char *card_open_disk(disc_descr_t *d);   // nullptr when the disk is ready, else the hint to show
 void card_disk_suspend();  // close the disk file (Mac paused) so another file can be opened

@@ -146,7 +146,7 @@ One table of keys (`src/config.cpp`) shared by `tinymac.cfg`, NVS and the `confi
 | `name` | text | `Tiny Mac` |
 | `wifi` | `on` or `off` (no Wi-Fi and no setup screen) | `on` |
 | `wifi_ssid`, `wifi_pass` | text; the password is never shown or logged. Empty in `tinymac.cfg` means not set | |
-| `ram` | the Mac's memory: `128K`, `256K`, `512K`, `1M`; over 128K is paged to the card (scratch partition or `/tinymac/scratch.bin`) | `128K` |
+| `ram` | the Mac's memory: `128K`, `256K`, `512K`, `1M`, `2M`; over 128K is paged to the card (scratch partition or `/tinymac/scratch.bin`) | `128K` |
 | `ram_cache` | KB of the Mac's RAM kept on the board, the rest paged to the card (`../docs/sd-card.md`, "Paged guest RAM"); 32 frees about 75 KB | `0` (all on the board) |
 | `wifi2_ssid` ... `wifi5_ssid`, `wifi2_pass` ... `wifi5_pass` | up to four more networks; the strongest in range is joined | |
 | `place`, `lat`, `lon` | the weather location | |

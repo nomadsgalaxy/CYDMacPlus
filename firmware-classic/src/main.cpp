@@ -295,13 +295,13 @@ extern "C" void umac_disc_ejected(int drive)
 static size_t ram_chunks = 0;
 static uint8_t *ram_chunk_ptr[16];  // so an update can hand the memory back
 
-// ram=128K, 256K, 512K or 1M. More than 128K only fits paged, so without
+// ram=128K, 256K, 512K, 1M or 2M. More than 128K only fits paged, so without
 // room for it on the card (the scratch partition or file) it's 128K. Before the ROM is installed: a 256K
 // Mac needs its own ROM patch.
 static void choose_ram_size()
 {
     String r = config_get("ram");
-    uint32_t kb = r == "1M" ? 1024 : r == "512K" ? 512 : r == "256K" ? 256 : 128;
+    uint32_t kb = r == "2M" ? 2048 : r == "1M" ? 1024 : r == "512K" ? 512 : r == "256K" ? 256 : 128;
     umac_ram_size = kb * 1024;
     if (kb > 128 && !paging_possible()) {
         Serial.printf("[ram] ram=%s needs the card's scratch partition or file: 128K\n", r.c_str());
@@ -309,20 +309,17 @@ static void choose_ram_size()
     }
 }
 
+// The next entry in umac_ram_frames (machw.h) for a 1 KB block of SRAM.
+static uint16_t frames_used = 0;
+uint16_t classic_add_frame(uint8_t *p)
+{
+    umac_ram_frames[++frames_used] = p;
+    return frames_used;
+}
+
 static bool alloc_guest_ram()
 {
-    // The page tables, sized for this Mac (1 KB pages).
-    umac_ram_pages = (uint8_t **)calloc(RAM_PAGES, sizeof(uint8_t *));
-    umac_ram_wpages = (uint8_t **)calloc(RAM_PAGES, sizeof(uint8_t *));
-    if (!umac_ram_pages || !umac_ram_wpages) return false;
-    // The framebuffer isn't page-aligned: its pages, up to the top of RAM, are one block the display reads.
     const uint32_t fb_first = FB_START >> RAM_PAGE_SHIFT, fb_pages = RAM_PAGES - fb_first;
-    fb_region = (uint8_t *)heap_caps_malloc(fb_pages << RAM_PAGE_SHIFT, CAPS);
-    if (!fb_region) return false;
-    memset(fb_region, 0, fb_pages << RAM_PAGE_SHIFT);
-    for (uint32_t i = 0; i < fb_pages; i++) umac_ram_pages[fb_first + i] = fb_region + (i << RAM_PAGE_SHIFT);
-    memcpy(umac_ram_wpages + fb_first, umac_ram_pages + fb_first, fb_pages * sizeof(uint8_t *));
-    fb = fb_region + (FB_START - (fb_first << RAM_PAGE_SHIFT));
     // ram_cache=N (KB): the Mac's RAM on the card's scratch partition, N KB of it in SRAM.
     // With Bluetooth on, 32 KB unless set: the BLE stack needs the RAM (docs/flash-and-ram.md).
     bool bt = config_get("bt_keyboard") == "on";
@@ -335,8 +332,22 @@ static bool alloc_guest_ram()
         Serial.printf("[ram] ram_cache %d doesn't fit with Bluetooth on: using 32\n", cache_kb);
         cache_kb = 32;
     }
-    // Bluetooth's connections take heap after the Mac starts: leave it 10 KB more (the cache gets what's left).
-    uint32_t reserve = HEAP_RESERVE + (bt ? 10 * 1024 : 0);
+    // The page map (2 bytes a page) and the frame table: the framebuffer's
+    // pages, then the cache's frames or, unpaged, every page of a 128K Mac.
+    umac_ram_map = (uint16_t *)calloc(RAM_PAGES, sizeof(uint16_t));
+    umac_ram_frames = (uint8_t **)calloc(1 + fb_pages + std::max<uint32_t>(cache_kb, 128), sizeof(uint8_t *));
+    if (!umac_ram_map || !umac_ram_frames) return false;
+    frames_used = 0;
+    // The framebuffer isn't page-aligned: its pages, up to the top of RAM, are one block the display reads.
+    fb_region = (uint8_t *)heap_caps_malloc(fb_pages << RAM_PAGE_SHIFT, CAPS);
+    if (!fb_region) return false;
+    memset(fb_region, 0, fb_pages << RAM_PAGE_SHIFT);
+    for (uint32_t i = 0; i < fb_pages; i++)
+        umac_ram_map[fb_first + i] = classic_add_frame(fb_region + (i << RAM_PAGE_SHIFT)) | RAM_MAP_R | RAM_MAP_W;
+    fb = fb_region + (FB_START - (fb_first << RAM_PAGE_SHIFT));
+    // Bluetooth needs heap after the Mac starts, and Wi-Fi needs ~17 KB free or its sends stall (no buffers
+    // for the ACKs): with Bluetooth, the cache gets what is left above 30 KB (docs/flash-and-ram.md).
+    uint32_t reserve = HEAP_RESERVE + (bt ? 18 * 1024 : 0);
     if (cache_kb > 0 && (uint32_t)cache_kb < RAM_SIZE / 1024 && paging_begin(cache_kb, 8, fb_first, reserve))
         return true;
     if (RAM_SIZE > 128 * 1024) return false;  // only a 128K Mac fits in SRAM
@@ -360,7 +371,7 @@ static bool alloc_guest_ram()
                       (unsigned)take, blk, (unsigned)page, (unsigned)(page + (take >> RAM_PAGE_SHIFT) - 1));
         if (ram_chunks < 16) ram_chunk_ptr[ram_chunks] = blk;
         ram_chunks++;
-        for (size_t off = 0; off < take; off += PG) umac_ram_pages[page++] = blk + off;
+        for (size_t off = 0; off < take; off += PG) umac_ram_map[page++] = classic_add_frame(blk + off) | RAM_MAP_R | RAM_MAP_W;
     }
     if (page < fb_first) {
         Serial.printf("[classic] FAIL: only %u of %u KB guest RAM fits (free %u, largest %u, reserve %u)\n",
@@ -368,7 +379,6 @@ static bool alloc_guest_ram()
                       (unsigned)heap_caps_get_largest_free_block(CAPS), (unsigned)HEAP_RESERVE);
         return false;
     }
-    memcpy(umac_ram_wpages, umac_ram_pages, RAM_PAGES * sizeof(uint8_t *));  // all in SRAM: writes never fault
     return true;
 }
 
@@ -1393,7 +1403,7 @@ void setup()
                   (unsigned)(RAM_SIZE / 1024), (unsigned)ram_chunks, (unsigned)FB_SIZE,
                   (unsigned)heap_caps_get_free_size(CAPS), (unsigned)heap_caps_get_largest_free_block(CAPS));
 
-    umac_init(umac_ram_pages[0], (void *)rom, fb, discs);
+    umac_init(umac_ram_frames[umac_ram_map[0] & RAM_MAP_FRAME], (void *)rom, fb, discs);
     xTaskCreatePinnedToCore(io_task, "io", 5120, nullptr, 2, nullptr, 0);
     mac_start_ms = millis();
     Serial.printf("[boot] Mac powered on at %u ms (disk timing: %s)\n", (unsigned)(mac_start_ms - boot_ms),
@@ -1412,7 +1422,7 @@ void loop()
     }
     if (want_restart_mac) {  // like inserting a floppy at the "?": the Mac starts from it
         want_restart_mac = false;
-        umac_init(umac_ram_pages[0], (void *)load_rom(), fb, discs);
+        umac_init(umac_ram_frames[umac_ram_map[0] & RAM_MAP_FRAME], (void *)load_rom(), fb, discs);
         mac_start_ms = millis();
     }
     for (int i = 0; i < 20; i++) {

@@ -41,8 +41,8 @@ The mouse moves the pointer; any button is the Mac's one button.
 |---|---|---|
 | `bt_keyboard` | `on` or `off` | `on` (the Bluetooth firmware only) |
 | `ram_cache` | KB of the Mac's memory kept on the board | 32 with Bluetooth; more doesn't fit |
-| `ram` | the Mac's memory: `128K`, `256K`, `512K` or `1M` | `128K`; `1M` works with Bluetooth too (83% speed, about 8 KB of the board's RAM to spare) |
+| `ram` | the Mac's memory: `128K`, `256K`, `512K`, `1M` or `2M` | `2M` with Bluetooth (it's on the card anyway), `128K` without |
 
 ## How fast
 
-With Bluetooth on, the Mac runs at about 78% of a Mac Plus in Now Playing (99% with the ordinary firmware). The Bluetooth stack needed 6 KB of the fast internal memory the 68000's busiest instructions run from, so 83 of them (2.5% of what the Mac runs) run from flash instead, and the radio shares the flash cache with the Mac.
+With Bluetooth on and the 2 MB Mac, Now Playing runs at about 90% of a Mac Plus and the Finder at about 10% (it keeps going to the card for memory; docs/flash-and-ram.md has the numbers). The Bluetooth stack needed 6 KB of the fast internal memory the 68000's busiest instructions run from, so 83 of them (2.5% of what the Mac runs) run from flash instead, and the radio shares the flash cache with the Mac.

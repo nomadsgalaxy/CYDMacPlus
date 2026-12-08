@@ -77,8 +77,8 @@ static unsigned int g_int_controller_highest_int = 0;  /* Highest pending interr
 
 uint8_t *_ram_base;
 uint32_t umac_ram_size = 128 * 1024;  /* set by the platform before umac_init() */
-uint8_t **umac_ram_pages;   /* allocated and filled by the platform before umac_init() */
-uint8_t **umac_ram_wpages;  /* the same pages, for writes (machw.h) */
+uint16_t *umac_ram_map;     /* allocated and filled by the platform before umac_init() (machw.h) */
+uint8_t **umac_ram_frames;
 /* Without paged RAM every page is mapped in both tables and these are never called. */
 __attribute__((weak)) uint8_t *umac_ram_fault(uint32_t page) { (void)page; abort(); }
 __attribute__((weak)) uint8_t *umac_ram_wfault(uint32_t page) { (void)page; abort(); }

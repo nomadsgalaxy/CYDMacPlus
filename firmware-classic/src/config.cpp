@@ -38,8 +38,13 @@ static const Key KEYS[] = {
     {"bt_keyboard", "tmclassic", "bt", CHOICE, "on|off",
      "the Bluetooth keyboard and mouse (the -bt firmware only; also makes ram_cache 32 unless it's set)", "on"},
 #endif
-    {"ram", "tmclassic", "ram", CHOICE, "128K|256K|512K|1M",
-     "the Mac's memory; more than 128K is paged to the card's scratch partition", "128K"},
+    {"ram", "tmclassic", "ram", CHOICE, "128K|256K|512K|1M|2M",
+     "the Mac's memory; more than 128K lives on the card (scratch partition or /tinymac/scratch.bin)",
+#ifdef TINYMAC_BT
+     "2M"},  // paged anyway with Bluetooth on, so the Mac may as well have room
+#else
+     "128K"},
+#endif
     {"ram_cache", "tmclassic", "rcache", NUMBER, "0|1024",
      "KB of the Mac's RAM kept in SRAM, the rest paged to the card's scratch partition (0: all in SRAM; "
      "unset: 0, or 32 with bt_keyboard=on)", ""},

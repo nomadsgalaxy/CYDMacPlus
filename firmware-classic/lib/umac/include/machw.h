@@ -33,11 +33,11 @@
 #include "rom.h"
 
 #define ROM_ADDR        0x400000        /* Regular base (and 0, when overlay=0 */
-/* Tiny Mac: the Mac's RAM size is chosen at power-up (ram=128K, 256K, 512K or
- * 1M), always a power of two, so wrapping an address is a mask. */
+/* Tiny Mac: the Mac's RAM size is chosen at power-up (ram=128K, 256K, 512K,
+ * 1M or 2M), always a power of two, so wrapping an address is a mask. */
 extern uint32_t umac_ram_size;
 #define RAM_SIZE        umac_ram_size
-#define RAM_SIZE_MAX    (1024 * 1024)
+#define RAM_SIZE_MAX    (2048 * 1024)
 #define RAM_HIGH_ADDR   0x600000
 
 #define PV_SONY_ADDR    0xc00069        /* Magic address for replacement driver PV ops */
@@ -138,28 +138,33 @@ extern int overlay;
  * 68000 word/long accesses are even-aligned, so only a long at offset 0x3fe
  * (or an odd word, which a real 68000 would trap) can straddle pages.
  */
-#define RAM_PAGE_SHIFT  10  /* 1 KB pages: a 1 MB Mac's tables stay at 4 KB each */
+#define RAM_PAGE_SHIFT  10  /* 1 KB pages */
 #define RAM_PAGE_MASK   ((1 << RAM_PAGE_SHIFT) - 1)
 #define RAM_PAGES       (RAM_SIZE >> RAM_PAGE_SHIFT)
-extern uint8_t **umac_ram_pages;  /* RAM_PAGES entries, allocated by the platform */
-/* Tiny Mac: paged guest RAM. A page that isn't in SRAM has a NULL entry and
- * the platform's umac_ram_fault() brings it in. Writes go through their own
- * table: a page not yet written since it came in has no write entry, so the
- * first write faults once (umac_ram_wfault() marks it dirty), and after that
- * a write costs what a read does. Without paging both tables are full and
- * nothing ever faults. */
-extern uint8_t **umac_ram_wpages;
+/* Tiny Mac: one 16-bit entry per page (4 KB for a 2 MB Mac, where two pointer
+ * tables took 16 KB). The low 14 bits index umac_ram_frames, the 1 KB blocks
+ * of SRAM the pages live in (0: the page isn't in SRAM). RAM_MAP_R maps it
+ * for reads, RAM_MAP_W for writes. Without paging every page is mapped both
+ * ways and nothing faults. With paging (the Mac's RAM on the card) a page
+ * without RAM_MAP_R makes the platform's umac_ram_fault() bring it in, or
+ * just map it again if the clock had only unmapped it, and the first write
+ * since it came in goes through umac_ram_wfault(), which marks it dirty. */
+#define RAM_MAP_R       0x4000
+#define RAM_MAP_W       0x8000
+#define RAM_MAP_FRAME   0x3fff
+extern uint16_t *umac_ram_map;     /* RAM_PAGES entries, allocated by the platform */
+extern uint8_t **umac_ram_frames;  /* [0] is unused */
 uint8_t *umac_ram_fault(uint32_t page);
 uint8_t *umac_ram_wfault(uint32_t page);
 static inline uint8_t *ram_page(uint32_t page)
 {
-        uint8_t *p = umac_ram_pages[page];
-        return __builtin_expect(p != 0, 1) ? p : umac_ram_fault(page);
+        unsigned e = umac_ram_map[page];
+        return __builtin_expect((e & RAM_MAP_R) != 0, 1) ? umac_ram_frames[e & RAM_MAP_FRAME] : umac_ram_fault(page);
 }
 static inline uint8_t *ram_wpage(uint32_t page)
 {
-        uint8_t *p = umac_ram_wpages[page];
-        return __builtin_expect(p != 0, 1) ? p : umac_ram_wfault(page);
+        unsigned e = umac_ram_map[page];
+        return __builtin_expect((e & RAM_MAP_W) != 0, 1) ? umac_ram_frames[e & RAM_MAP_FRAME] : umac_ram_wfault(page);
 }
 #define RAM_PTR(addr)   (ram_page((addr) >> RAM_PAGE_SHIFT) + ((addr) & RAM_PAGE_MASK))
 #define RAM_WPTR(addr)  (ram_wpage((addr) >> RAM_PAGE_SHIFT) + ((addr) & RAM_PAGE_MASK))

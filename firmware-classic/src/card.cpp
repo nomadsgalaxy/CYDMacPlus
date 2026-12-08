@@ -43,6 +43,7 @@ static bool test_mounted;
 // every build, so the normal firmware tests the eject with the real card in
 // the slot). The test build also keeps it in NVS for the next boot.
 static bool sim_out;
+bool card_test_out_now() { return sim_out; }
 void card_test_set_out(bool out)
 {
     sim_out = out;

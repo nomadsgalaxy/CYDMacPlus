@@ -540,6 +540,23 @@ static void handle_line(char *line, size_t len)
         }
         bridge_send_line(ok ? "{\"type\":\"_sdrm\",\"ok\":true}" : "{\"type\":\"_sdrm\",\"ok\":false}");
     }
+    else if (!strcmp(type, "_sdcat") && reply_link == LINK_USB) {  // USB only: a small file on the card, as text
+        const char *path = doc["path"] | "";
+        JsonDocument out;
+        out["type"] = "_sdcat";
+        if (card && *path == '/' && !strstr(path, "..")) {
+            classic_pause(true);
+            card_disk_suspend();
+            File f = card->open(path);
+            if (f && f.size() <= 2048) out["data"] = f.readString();
+            f.close();
+            card_disk_resume();
+            classic_pause(false);
+        }
+        String line;
+        serializeJson(out, line);
+        bridge_send_line(line.c_str());
+    }
     else if (!strcmp(type, "_keys") && reply_link == LINK_USB) {  // test hook: raw keyboard bytes
         uint8_t k[8];
         int n = 0;

@@ -323,7 +323,7 @@ static void draw_track(void)
         draw_fit("\pWaiting for your Mac", L->tx, L->title_y, tw);
         font(L->s_album);
         draw_fit("\pOpen the Tiny Mac app on your computer.", L->tx, L->artist_y, tw);
-        draw_fit("\pNo app yet? Visit tinymac.local", L->tx, L->album_y, tw);
+        draw_fit("\pInstall the Mac app: see tinymac.local", L->tx, L->album_y, tw);
     } else if (!now.title[0]) {
         draw_fit("\pNothing playing", L->tx, L->title_y, tw);
     } else {
