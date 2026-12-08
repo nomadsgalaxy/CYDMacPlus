@@ -9,21 +9,33 @@ There are three ways to hook one up. Pick whichever is least work for you.
 
 ## On a Mac
 
-1. Download `TinyMac-macOS.zip` from the newest
-   [release](https://github.com/nomadsgalaxy/CYDMacPlus/releases), unzip it
-   and drag **Tiny Mac** into Applications. The first time, right-click it and
-   choose **Open**, then **Open** again: it isn't notarized by Apple yet, so a
-   double-click only says it can't be checked. (On macOS 15, if there's no
-   Open button, go to System Settings > Privacy & Security and click **Open
-   Anyway**.) To build it yourself instead: `cd mac && ./build.sh` (needs the
-   Xcode command line tools, `xcode-select --install`).
-2. Plug the Tiny Mac in with a USB cable that carries data, and open
-   **Tiny Mac**. A little computer shows up in the menu bar.
+1. Open Terminal and paste this:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/nomadsgalaxy/CYDMacPlus/main/mac/install.sh | sh
+   ```
+
+   It downloads the app from the newest
+   [release](https://github.com/nomadsgalaxy/CYDMacPlus/releases), puts it in
+   `~/Applications`, starts it and opens it again whenever you log in. A
+   little computer shows up in the menu bar. The app isn't signed with an
+   Apple Developer ID, but files curl downloads aren't quarantined, so macOS
+   doesn't ask about it. Run the same line again to update.
+2. Plug the Tiny Mac in with a USB cable that carries data.
 3. Play something in Music or Spotify. macOS asks once whether Tiny Mac can
    control them. Say OK, since that's how it reads the song and how the
    buttons work.
 
 That's it over USB. The app finds the board by itself.
+
+To take it back out, run the same line with `sh -s -- --remove` in place of
+the final `sh`. `--dry-run` shows what it would do without changing anything.
+
+Rather download it yourself? `TinyMac-macOS.zip` is on every release. Because
+a browser download is quarantined, the first open is right-click > **Open**,
+then **Open** again (on macOS 15, System Settings > Privacy & Security >
+**Open Anyway**). To build it yourself instead: `cd mac && ./build.sh` (needs
+the Xcode command line tools, `xcode-select --install`).
 
 **Without the cable:** open Settings from the menu bar icon, expand "Use
 Wi-Fi instead of the cable", type your network and password and click Send

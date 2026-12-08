@@ -28,8 +28,9 @@ lipo -create -output "$APP/Contents/MacOS/TinyMac" "${SLICES[@]}"
 rm "${SLICES[@]}"
 cp Resources/Info.plist "$APP/Contents/"
 
-# Ad-hoc signature: fine on the Mac that built it. Copied to another Mac it
-# needs a right-click > Open the first time (see the README).
+# Ad-hoc signature: fine on the Mac that built it. Copied to another Mac through
+# a browser download it needs a right-click > Open the first time; mac/install.sh
+# uses curl, which doesn't quarantine it, so it just runs.
 codesign --force --deep --sign "${SIGN_ID:--}" "$APP"
 codesign --verify --verbose "$APP"
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"

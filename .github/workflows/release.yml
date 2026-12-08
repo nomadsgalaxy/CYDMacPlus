@@ -68,10 +68,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")
+          notes="${notes:-Tiny Mac ${GITHUB_REF_NAME#v}}
+
+          ## Now Playing from your computer
+
+          Mac, in Terminal:
+          \`\`\`sh
+          curl -fsSL https://raw.githubusercontent.com/nomadsgalaxy/CYDMacPlus/main/mac/install.sh | sh
+          \`\`\`
+          Linux:
+          \`\`\`sh
+          curl -fsSL https://raw.githubusercontent.com/nomadsgalaxy/CYDMacPlus/main/linux/install.sh | sh
+          \`\`\`
+          Add \`sh -s -- --remove\` instead of \`sh\` to uninstall. More in [docs/connecting.md](https://github.com/nomadsgalaxy/CYDMacPlus/blob/main/docs/connecting.md)."
           pre=""
           case "$GITHUB_REF_NAME" in v0.*|*-*) pre="--prerelease";; esac  # 0.x and -rc/-beta tags are pre-releases
           gh release create "$GITHUB_REF_NAME" --verify-tag $pre --title "Tiny Mac ${GITHUB_REF_NAME#v}" \
-            --notes "${notes:-Tiny Mac ${GITHUB_REF_NAME#v}}" \
+            --notes "$notes" \
             dist/tinymac-*.bin dist/tinymac-*.sig dist/manifest.json dist/SHA256SUMS dist/tinymac-web-flasher.zip
 
       - name: Point the update channel at this release
@@ -93,8 +106,8 @@ jobs:
           path: dist/
 
   # The menu bar app for the Mac, so nobody needs Xcode: built for Apple
-  # silicon and Intel and signed ad hoc. There's no Developer ID yet, so the
-  # first open is right-click > Open (docs/connecting.md).
+  # silicon and Intel and signed ad hoc. No Developer ID on purpose: mac/install.sh
+  # fetches it with curl, which doesn't quarantine it (docs/connecting.md).
   mac-app:
     needs: release
     runs-on: macos-latest

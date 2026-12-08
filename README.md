@@ -44,6 +44,16 @@ A few settings in `firmware/platformio.ini` depend on the board and the case:
 - `TINYMAC_INVERT` is `0` or `1`. Flip it if black and white come out swapped.
 - `CHIME_VOLUME` (percent, default 45) if the startup chime is too loud or too quiet. Add it as `-D CHIME_VOLUME=30`.
 
+## Installing the Mac app
+
+Paste this into Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nomadsgalaxy/CYDMacPlus/main/mac/install.sh | sh
+```
+
+That gets the app from the newest release, puts it in `~/Applications`, starts it and has it open when you log in. It isn't signed with an Apple Developer ID, and it doesn't need to be: curl downloads don't get quarantined, so Gatekeeper never asks. Run it again to update, or end it with `sh -s -- --remove` to take it all back out. More in [docs/connecting.md](docs/connecting.md).
+
 ## Building the Mac app
 
 On a Mac with the Xcode command line tools (`xcode-select --install`):
@@ -62,7 +72,7 @@ If you build it on one Mac and copy it to another, macOS will say it can't check
 This is the part for my brother.
 
 1. Plug the Tiny Mac into your Mac with the USB cable.
-2. Open **Tiny Mac** from Applications. A small computer icon shows up in the menu bar and the setup window opens.
+2. Install the app with the line under "Installing the Mac app" above. A small computer icon shows up in the menu bar and the setup window opens.
 3. Type your town for the weather, pick °F or °C, and choose when the screen should dim at night. Leave "Open Tiny Mac when I log in" on.
 4. Click **Done**.
 5. Play something in Music or Spotify. The first time, macOS asks whether Tiny Mac can control Music (and Spotify). Click OK, since that's how it reads the song and how the buttons on the Tiny Mac work.
