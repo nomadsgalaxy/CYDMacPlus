@@ -14,6 +14,7 @@ Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original c
 | `3mf/housing.3mf` | Body: bezel, CRT well, chin, drafted sides, handle groove, plinth. Single colour |
 | `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount, the RESET/BOOT buttons printed in place, and the hole and sleeve the stylus rests in |
 | `3mf/board-caps.3mf` | The four board caps, printed flat |
+| `3mf/board-caps-sizes.3mf` | Cap fit test: four caps at each of three grip sizes, marked by notches in the rim (see Board retention) |
 | `3mf/board-retention-test.3mf` | Five-minute test: one ledge with its pin standing up as in the housing, and one board cap |
 | `3mf/button-holder-test.3mf` | Quick test, about 13 minutes: the button frame on its own (both pads, hinge arms, the funnel behind them and stalk stubs), and the stylus holder scrap |
 | `3mf/holder-test.3mf` | Quick test, about 7 minutes: a 16 mm square of back panel with the stylus hole, lead-in and sleeve, printed like the panel. Push the CYD's stylus in and check it stops on its fin, holds, and pulls out easily |
@@ -92,7 +93,7 @@ The badge is the exact shape of its pocket, so in PrusaSlicer set XY size compen
 ### Board
 
 - **Ledges and pins:** the board sits face-down on four ledges behind the screen. Ø2.8 mm pins go through its 3.2 mm corner holes, so it can't slide.
-- **Caps:** the four corner pins stand 2 mm proud of the PCB's back. A small printed cap (6.6 mm across, 2 mm thick) pushes onto each one. Its hole is 3.0 mm with three crush ribs that stand 0.15 mm into it and are 0.8 mm wide, so it grips the 2.8 mm pin by about 0.1 mm. Pressing on the screen pushes the board into the ledges, so the caps only have to stop it lifting. They print flat, so the only thing that flexes is the crush ribs, in the layer plane.
+- **Caps:** the four corner pins stand 2 mm proud of the PCB's back. A small printed cap (6.6 mm across, 2 mm thick) pushes onto each one. Its hole is 3.0 mm with three crush ribs that stand 0.25 mm into it and are about 0.9 mm wide, leaving a 2.5 mm circle, so each rib grips the 2.8 mm pin by 0.15 mm. The first caps left a 2.7 mm circle (0.05 mm a rib) and fell off: PLA caps, 0.15 mm layers, on PETG pins. Pressing on the screen pushes the board into the ledges, so the caps only have to stop it lifting. They print flat, so the only thing that flexes is the crush ribs, in the layer plane.
 - **Screen fit:** the LCD presses the 0.8 mm screen mask against the back of the well, so the glass sits tight behind the window.
 - **Removing it:** pry the four caps off with a fingernail or a small flat screwdriver and lift the board off its pins. The caps are reusable.
 
@@ -100,7 +101,17 @@ The badge is the exact shape of its pocket, so in PrusaSlicer set XY size compen
 
 This replaces the three flex clips from the first test print. They broke: they were thin cantilevers along the board edge, and the housing prints front face down, so their arms were built across layer lines and snapped there. The pins now stand upright in print, short and thick, and nothing in the housing has to bend.
 
-**Testing it:** print `3mf/board-retention-test.3mf` (5 minutes). It has one ledge with its pin standing up exactly as it prints in the housing, plus one cap printed flat. Push the cap on and check it grips and pries off. If it's too tight, open the cap hole in `board_cap()` in `src/gen_build.py`. If it's too loose, make the ribs bigger.
+**Testing it:** print `3mf/board-retention-test.3mf` (5 minutes). It has one ledge with its pin standing up exactly as it prints in the housing, plus one cap printed flat. Push the cap on and check it grips and pries off. If it's too tight or too loose, change `cap_rib_bore` at the top of the board caps in `src/gen_build.py`.
+
+**Fit test:** `3mf/board-caps-sizes.3mf` has four caps at each of three sizes. Count the notches in the rim:
+
+| Notches | Circle the ribs leave | Grip per rib on the 2.8 mm pin |
+|---|---|---|
+| 1 | 2.6 mm (0.1 tighter than the first caps) | 0.10 mm |
+| 2 | 2.5 mm (0.2 tighter), the default in `board-caps.3mf` | 0.15 mm |
+| 3 | 2.4 mm (0.3 tighter) | 0.20 mm |
+
+Push one of each onto the housing's pins. Pick the tightest that still goes on by thumb and pries off without bending a pin. If that's not 2 notches, set `cap_rib_bore` to its size and rebuild.
 
 ### USB-C cable
 
@@ -234,7 +245,7 @@ Designed for a 0.4 nozzle at 0.2 mm:
 | Panel through the back rim | 0.3 mm at the bottom, about 0.4 at the top and 0.45 at the sides |
 | Board pins in holes | 0.2 mm per side |
 | Mask holes over the ledges | 0.2 mm per side |
-| Board caps on pins | 0.1 mm grip (3.0 mm hole, three 0.15 mm ribs on a 2.8 mm pin) |
+| Board caps on pins | 0.15 mm grip per rib (3.0 mm hole, three ribs leaving 2.5 mm, on a 2.8 mm pin) |
 | Button pads in their slots | 0.6 mm per side |
 | Button stalks in the guide bore | 0.5 mm per side |
 | CYD stylus in the back panel | 0.3 mm on the shaft's diameter; the stylus's own spring bump grips |
@@ -257,7 +268,7 @@ Designed for a 0.4 nozzle at 0.2 mm:
 ## Check against the real board and cable
 
 - USB-C port position along the short edge, and whether the receptacle sticks out past the PCB edge. The flange has about 1.2 mm to spare before the wall.
-- That the board caps grip and come off cleanly. Print the board-retention test first.
+- That the board caps grip and come off cleanly. Print the cap fit test (`board-caps-sizes.3mf`) and try it on the housing's pins.
 - That the button stalks land on the RESET and BOOT actuators, and the switch height (`sw_h`). Print the quick test first, and check both pads print free.
 - The female overmould's real width, thickness, length and shoulder. Print the coupon first.
 - That the CYD's stylus stops on its fin and holds in the holder test (`bore_cl` at the top of `src/gen_build.py`).

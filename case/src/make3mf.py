@@ -90,6 +90,8 @@ plate("board-retention-test.3mf", [("Boss and pin", [("Boss and pin", "coupon-bo
                                    ("Board cap", [("Board cap", "coupon-cap.stl", 1)], FRONT_DOWN, (135, 100))])
 # Board caps, printed flat: they push onto the four housing pins
 plate("board-caps.3mf", [("Board caps", [("Board caps", "board-caps.stl", 1)], FRONT_DOWN, (125, 100))])
+# Cap fit test: four caps at each of three rib sizes, told apart by 1, 2 or 3 notches in the rim
+plate("board-caps-sizes.3mf", [("Board caps sizes", [("Board caps sizes", "board-caps-sizes.stl", 1)], FRONT_DOWN, (125, 100))])
 # Quick test: the button frame on its own (pads, hinge arms, the funnel behind them, stalk stubs) plus the stylus holder scrap.
 plate("button-holder-test.3mf", [("Button test", [("Button test", "button-test.stl", 1)], BACK_DOWN, (95, 100)),
                                  ("Stylus holder test", [("Stylus holder test", "holder-test.stl", 1)], BACK_DOWN, (135, 100))])

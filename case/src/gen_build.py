@@ -361,16 +361,27 @@ sd_mount("CouponSd", DX)
 c("solid.box", length=11, width=15, height=0.8, center=[DX + sd_x, -25, sd_card_z], operation="new", body_name="CouponSdCard", name="CouponSdCard")
 
 # Board caps: the board is held by its four corner pins, which stand 2 mm proud of the PCB back. Each cap is a
-# 6.6 mm disk (1.8 wall) with a 3.0 mm hole and three 0.15 mm crush ribs, 0.8 wide (0.1 mm grip on the 2.8 mm pin). Printed flat.
-def board_cap(name, x, y0, z):
+# 6.6 mm disk (1.8 wall) with a 3.0 mm hole and three crush ribs, ~0.9 wide where they meet the hole. The ribs leave a
+# rib_bore circle: 2.5 mm grips the 2.8 mm pin by 0.15 mm a side (2.7 was too loose in PLA on PETG pins). Printed flat.
+# notches > 0 cuts that many 0.8 mm notches in the rim so the fit-test sizes can be told apart.
+cap_rib_bore = 2.5
+def board_cap(name, x, y0, z, rib_bore=cap_rib_bore, notches=0):
     c("solid.cylinder", diameter=6.6, height=cap_t, base=[x, round(y0, 3), z], axis="Y", operation="new", body_name=name, name=name + "Disk")
     c("solid.cylinder", diameter=3.0, height=cap_t + 1, base=[x, round(y0 - 0.5, 3), z], axis="Y", operation="cut", targets=[name], name=name + "Hole")
+    rr = rib_bore / 2 + 0.6                    # rib centre radius: r 0.6 ribs reaching in to rib_bore
     for i in range(3):
         a_ = math.radians(90 + 120 * i)
-        c("solid.cylinder", diameter=1.2, height=cap_t, base=[round(x + 1.95 * math.cos(a_), 3), round(y0, 3), round(z + 1.95 * math.sin(a_), 3)], axis="Y",
+        c("solid.cylinder", diameter=1.2, height=cap_t, base=[round(x + rr * math.cos(a_), 3), round(y0, 3), round(z + rr * math.sin(a_), 3)], axis="Y",
           operation="join", targets=[name], name=f"{name}Rib{i}")
+    for i in range(notches):                   # on the rim at the bottom, between ribs, 0.8 wide x 0.6 deep
+        nx = round(x + (i - (notches - 1) / 2) * 1.4, 3)
+        c("solid.box", length=0.8, width=cap_t + 1, height=1.2, center=[nx, round(y0 + cap_t / 2, 3), round(z - 3.3, 3)], operation="cut", targets=[name], name=f"{name}Notch{i}")
 for i, (sx, sz) in enumerate([(-1, -1), (1, -1), (-1, 1), (1, 1)]):
     board_cap(f"BoardCap{i + 1}", round(bc + sx * hx, 3), pcb_y + 1.5, round(zs + sz * hz, 3))
+# Cap fit test: rib bore 2.6 / 2.5 / 2.4 (1 / 2 / 3 notches), four of each, in a row per size
+for k, rb in enumerate((2.6, 2.5, 2.4)):
+    for j in range(4):
+        board_cap(f"CapFit{k + 1}x{j + 1}", 600 + j * 9, pcb_y + 1.5, round(zs + k * 10, 3), rib_bore=rb, notches=k + 1)
 # Board-retention test, in the housing's print orientation (front face down, so the pin stands upright like in the housing)
 RX = 520
 c("solid.box", length=12, width=2.0, height=12, center=[RX, 1.0, zs], operation="new", body_name="CouponBoss", name="CouponBossBase")
