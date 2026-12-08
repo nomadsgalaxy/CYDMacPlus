@@ -30,8 +30,8 @@
 #include <inttypes.h>
 
 int      rom_patch(uint8_t *rom_base);
-#define ROM_PIECE  0x4000
+#define ROM_PIECE  0x1000
 #define ROM_PIECES (ROM_SIZE / ROM_PIECE)
-int      rom_patch_split(uint8_t *part[ROM_PIECES]);  /* the ROM in 16 KB pieces */
+int      rom_patch_split(uint8_t *part[ROM_PIECES]);  /* the ROM in 4 KB pieces */
 
 #endif

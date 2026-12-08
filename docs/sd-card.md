@@ -75,7 +75,7 @@ The board remembers up to five networks (`wifi_ssid` to `wifi5_ssid`, each with 
 
 ## Partitions
 
-A plain card with one FAT32 partition works. For paged guest RAM (`ram_cache`, below), the card also wants a raw scratch partition at the end:
+A plain card with one FAT32 partition works, paged guest RAM included: without a scratch partition the board makes `/tinymac/scratch.bin` (1 MB) and pages the Mac's memory there. It needs the file's clusters in one run, which a card fresh from a computer gives; on a crowded card that's been written and erased a lot, copy everything off and back. A scratch partition at the end does the same job and doesn't depend on that:
 
 | | Type | Size | What |
 |---|---|---|---|
@@ -98,9 +98,9 @@ then set the second partition's type with `sudo fdisk -e /dev/diskN`, `setpid 2`
 
 ### Paged guest RAM
 
-With `ram_cache=32` (KB) in `tinymac.cfg`, the Mac's memory lives on the scratch partition and only 32 KB of it stays in the board's own RAM, plus the screen and the first 8 KB of the Mac's memory, which never leave. That frees about 75 KB of the board's RAM for other things (Bluetooth needs it). The Mac doesn't notice: once an app is running it hardly touches pages that aren't in RAM, so Now Playing runs at full speed. Launching an app is slower, about 20 seconds for the Finder instead of 10, while the pages it needs come off the card.
+With `ram_cache=32` (KB) in `tinymac.cfg`, the Mac's memory lives on the scratch partition (or file) and only 32 KB of it stays in the board's own RAM, plus the screen and the first 8 KB of the Mac's memory, which never leave. That frees about 75 KB of the board's RAM for other things (Bluetooth needs it). The Mac doesn't notice: once an app is running it hardly touches pages that aren't in RAM, so Now Playing runs at full speed. Launching an app is slower, about 20 seconds for the Finder instead of 10, while the pages it needs come off the card.
 
 The catch: the Mac's memory is on the card, so pulling the card can't work like ejecting a floppy. The screen says the card is out, and the Tiny Mac starts again when it's back. `ram_cache=0` (the default) keeps everything in the board's RAM, and a pulled card ejects the disk instead.
 
-`ram=1M` (or `512K`, `256K`) gives the Mac more memory: a 1 MB Mac Plus, like the real one shipped with. Anything over 128K lives on the scratch partition (64 KB of it in the board's RAM unless `ram_cache` says otherwise), so it needs the partition; without one the Mac stays at 128K. Booting takes longer while the System spreads out (26 s to Now Playing instead of 17), and then it runs as fast as ever.
+`ram=1M` (or `512K`, `256K`) gives the Mac more memory: a 1 MB Mac Plus, like the real one shipped with. Anything over 128K lives on the scratch partition or file (64 KB of it in the board's RAM unless `ram_cache` says otherwise), so it needs one of those; without either the Mac stays at 128K. Booting takes longer while the System spreads out (26 s to Now Playing instead of 17), and then it runs as fast as ever.
 

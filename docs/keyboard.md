@@ -5,7 +5,7 @@ The Tiny Mac Classic can use a Bluetooth keyboard and mouse, one of each at a ti
 ## What you need
 
 - A **Bluetooth LE** (Bluetooth Smart, "BLE") keyboard or mouse. Most made in the last few years are; ones that only do classic Bluetooth won't show up.
-- A card with the **scratch partition** (docs/sd-card.md, "Partitions"). The Bluetooth firmware keeps most of the Mac's memory there (`ram_cache` 32), because the Bluetooth stack takes about 60 KB of the board's RAM. Without the partition there isn't enough RAM for the Mac.
+- About 1 MB free on the card. The Bluetooth stack takes about 60 KB of the board's RAM, so the Bluetooth firmware keeps most of the Mac's memory on the card (`ram_cache` 32): in `/tinymac/scratch.bin`, which it makes itself, or in the scratch partition if the card has one (docs/sd-card.md, "Partitions").
 
 Tested so far (December 2026): Anthony's BLE keyboard pairs, types and reconnects by itself after a restart. The keypad and the Shift-prefixed keypad keys were checked key by key in the Calculator desk accessory. A Bluetooth mouse hasn't been tried with real hardware yet: the mouse path was proven with an emulated one, `firmware-classic/tools/bt_test_mouse.py` running on a Linux laptop's Bluetooth (BlueZ), which paired, moved the pointer and opened the Apple menu with a click.
 

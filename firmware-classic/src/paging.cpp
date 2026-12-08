@@ -48,7 +48,40 @@ static void set_bit(uint8_t *b, int p, bool v)
 
 static void unmap(int p) { umac_ram_pages[p] = umac_ram_wpages[p] = nullptr; }
 
-// The card's 0xDA partition, if it's big enough for the Mac's RAM.
+// No scratch partition: /tinymac/scratch.bin on the FAT side, so a card fresh
+// from a computer works too. Seeking past the end allocates the clusters
+// without writing them (FatFs), and a card that isn't fragmented gives one
+// run; the pages are then read and written as raw sectors, like the partition.
+// Its contents are never trusted, the same as the partition's.
+static uint32_t find_swap_file()
+{
+    static const UINT MAX_RAM = 1024 * 1024;  // the biggest `ram`, so changing it never re-makes the file
+    char path[32];
+    snprintf(path, sizeof(path), "%u:/tinymac/scratch.bin", pdrv);
+    FIL *f = (FIL *)malloc(sizeof(FIL));
+    if (!f) return 0;
+    uint32_t lba = 0;
+    FRESULT r = f_open(f, path, FA_READ | FA_WRITE | FA_OPEN_ALWAYS);
+    if (r == FR_OK) {
+        bool made = f_size(f) < MAX_RAM;
+        if (made && (r = f_lseek(f, MAX_RAM)) == FR_OK && f_tell(f) != MAX_RAM) r = FR_DENIED;  // card full
+        FATFS *fs = f->obj.fs;
+        DWORD first = f->obj.sclust, csize = fs->csize * 512u;
+        bool run = r == FR_OK && first >= 2;
+        for (UINT off = 0; run && off < MAX_RAM; off += csize)  // one run of clusters, or no good
+            run = f_lseek(f, off + 1) == FR_OK && f->clust == first + off / csize;
+        if (run) lba = fs->database + (first - 2) * fs->csize;
+        f_close(f);
+        Serial.printf("[ram] %s %s: %s\n", made ? "made" : "found", path + 2,
+                      lba ? "ok" : r != FR_OK ? "no room on the card" : "in pieces (copy the card's files off and back)");
+        if (!lba && made) f_unlink(path);
+    }
+    free(f);
+    return lba;
+}
+
+// The card's 0xDA partition if it's big enough for the Mac's RAM, or else the
+// scratch file.
 static bool find_swap()
 {
     uint8_t *mbr = (uint8_t *)malloc(512);
@@ -65,6 +98,7 @@ static bool find_swap()
     if (!check || ff_sd_read(pdrv, check, 0, 2) != RES_OK || memcmp(check, mbr, 512)) pdrv = 0xFF;
     free(check);
     free(mbr);
+    if (!swap_lba && pdrv != 0xFF) swap_lba = find_swap_file();
     return swap_lba != 0;
 }
 
@@ -143,7 +177,7 @@ bool paging_possible() { return card && card == &SD && (swap_lba || find_swap())
 bool paging_begin(int cache_kb, int pinned_kb, uint32_t fb_first_page, uint32_t heap_reserve)
 {
     if (!paging_possible()) {
-        Serial.println("[ram] no scratch partition (type 0xDA) big enough on the card");
+        Serial.println("[ram] no scratch partition (type 0xDA) or scratch file on the card");
         return false;
     }
     int pages = RAM_PAGES;

@@ -296,7 +296,7 @@ static size_t ram_chunks = 0;
 static uint8_t *ram_chunk_ptr[16];  // so an update can hand the memory back
 
 // ram=128K, 256K, 512K or 1M. More than 128K only fits paged, so without
-// the card's scratch partition it's 128K. Before the ROM is installed: a 256K
+// room for it on the card (the scratch partition or file) it's 128K. Before the ROM is installed: a 256K
 // Mac needs its own ROM patch.
 static void choose_ram_size()
 {
@@ -304,7 +304,7 @@ static void choose_ram_size()
     uint32_t kb = r == "1M" ? 1024 : r == "512K" ? 512 : r == "256K" ? 256 : 128;
     umac_ram_size = kb * 1024;
     if (kb > 128 && !paging_possible()) {
-        Serial.printf("[ram] ram=%s needs the card's scratch partition: 128K\n", r.c_str());
+        Serial.printf("[ram] ram=%s needs the card's scratch partition or file: 128K\n", r.c_str());
         umac_ram_size = 128 * 1024;
     }
 }
@@ -1387,7 +1387,7 @@ void setup()
     if (config_get("bt_keyboard") == "on") bt_begin();  // before guest RAM: the BLE stack takes what it needs first
 #endif
     if (!alloc_guest_ram())
-        halt(config_get("bt_keyboard") == "on" ? "Bluetooth needs the card's scratch partition (docs/keyboard.md)"
+        halt(config_get("bt_keyboard") == "on" ? "Bluetooth keeps the Mac's memory on the card: it needs 1 MB free there"
                                                 : "not enough RAM for the guest (see serial log)");
     Serial.printf("[classic] guest RAM %u KB in %u chunks + %u B framebuffer; heap left: free %u largest %u\n",
                   (unsigned)(RAM_SIZE / 1024), (unsigned)ram_chunks, (unsigned)FB_SIZE,

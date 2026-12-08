@@ -111,7 +111,8 @@ const char *rom_problem = nullptr;
 
 // Reads /tinymac/macplus.rom, checks it, patches it for this build and keeps
 // it in the macrom flash partition, rewriting that only when it changed. Needs
-// 128 KB of heap in 16 KB blocks, so it runs before Wi-Fi and the Mac.
+// 128 KB of heap in 4 KB blocks (the Bluetooth build has no 16 KB ones left
+// by then), so it runs before Wi-Fi and the Mac.
 void rom_install_from_card()
 {
     if (!card) return;
