@@ -4,11 +4,11 @@ There are four ways firmware gets onto a Tiny Mac. The first install goes over U
 
 Every update is signed. The board checks the signature against a public key built into the firmware before it writes a single byte, then checks the SHA-256 of everything it wrote before it switches over. If the new version doesn't come up healthy within two minutes, the board goes back to the version it was running before. The Mac ROM, the System disk, your Wi-Fi settings and the touch calibration are never part of an update, so they survive all of this.
 
-Status, December 2026: the update library, the release pipeline and the flasher are done and tested on a computer. The Classic firmware still has to switch to the new flash layout and call into the library before any of this works on a board.
+All of this is for the Classic firmware, which has used this flash layout and the update library since the System disk moved to the card. On my board I've proven an update pushed over the LAN (1.75 MB in 22 s) and a forced rollback. An update from the card hasn't been tried on a board yet. The first firmware (`firmware/`) doesn't update itself: flash it over USB.
 
 ## First install, from the browser
 
-1. Open the Tiny Mac flasher page in Chrome or Edge on a computer. (It's in `web/flash/` and gets built with every release; see [Hosting the flasher](#hosting-the-flasher).)
+1. Open the Tiny Mac flasher page in Chrome or Edge on a computer. (It's in `web/flash/` and gets built with every release. See [Hosting the flasher](#hosting-the-flasher).)
 2. Plug the board in with a USB cable that carries data.
 3. Pick the firmware, click **Connect**, and choose the serial port. If nothing shows up, hold BOOT on the back while you click Connect. Windows may need the CH340 driver first.
 4. Say yes to erasing the device the first time. That clears out whatever was on the board, so the new partition table goes in clean.
@@ -66,8 +66,8 @@ That works the same on a Mac and on Linux. You get `installed, restarting` when 
 This part is for me.
 
 1. Bump nothing by hand. The version comes from the tag.
-2. `git tag -a v1.4.0 -m "One line of release notes"` and `git push origin v1.4.0`.
-3. The Release workflow runs the updater's tests, builds every firmware, signs them with the key in the `FIRMWARE_SIGNING_KEY` secret and publishes the release with the `.bin`, `.sig` and factory images, `manifest.json`, `SHA256SUMS` and the flasher as a zip.
+2. `git tag -a v1.4.0` with the release notes as the tag message, then `git push origin v1.4.0`. The tag message becomes the release notes. Leave it empty and the release gets a title and the install lines for the computer apps.
+3. The Release workflow runs the updater's tests, builds every firmware, signs them with the key in the `FIRMWARE_SIGNING_KEY` secret and publishes the release with the `.bin`, `.sig` and factory images, `manifest.json`, `SHA256SUMS` and the flasher as a zip. It copies `manifest.json` to the `update-channel` release, which is where boards look, and builds the Mac app on GitHub's macOS runner and attaches it as `TinyMac-macOS.zip`. Tags starting with `v0.`, or with a `-` in them, are marked as pre-releases.
 
 To try the pipeline without releasing anything, run it from the Actions tab (it signs with a throwaway key and keeps the files as an artifact), or locally:
 

@@ -27,9 +27,9 @@ A Mac Plus ROM, exactly 131,072 bytes. Its first four bytes are a checksum of th
 | v2 | `4D1EEAE1` |
 | v1 | `4D1EEEE1` |
 
-Before patching it for the Tiny Mac's screen and memory, the board also checks that every byte it changes holds what a Mac Plus ROM has there, so a ROM it can't handle is refused instead of turned into garbage. v3 and v2 pass that check; v1 hasn't been tried.
+Before patching it for the Tiny Mac's screen and memory, the board also checks that every byte it changes holds what a Mac Plus ROM has there, so a ROM it can't handle is refused instead of turned into garbage. v3 and v2 pass that check. v1 hasn't been tried.
 
-The first time the board boots with a good ROM it keeps a patched copy in its own flash (the `macrom` partition, which updates never touch). After that the card only needs the disk. If the card's ROM changes, the copy is replaced at the next power-up. With no ROM on the card and none in flash, the screen shows a floppy with a blinking question mark; touch and hold it for a reminder of what the card needs.
+The first time the board boots with a good ROM it keeps a patched copy in its own flash (the `macrom` partition, which updates never touch). After that the card only needs the disk. If the card's ROM changes, the copy is replaced at the next power-up. With no ROM on the card and none in flash, the screen shows a floppy with a blinking question mark. Touch and hold it for a reminder of what the card needs.
 
 ![A grey desktop with a floppy disk and a question mark: nothing on the card to start the Mac from.](screens/classic/no-disk.png)
 
@@ -37,7 +37,7 @@ To dump your own ROM you need a Mac Plus (or its two ROM chips and an EPROM read
 
 ### The disk
 
-`/tinymac/system.dsk` is a raw floppy image (no DiskCopy header). The project was tested with the System 3.2 / Finder 5.3 "System Tools" 800K disk. The disk is writable, so the Finder can save its desktop and you can save files; every write goes straight to the card.
+`/tinymac/system.dsk` is a raw floppy image (no DiskCopy header). I tested it with the System 3.2 / Finder 5.3 "System Tools" 800K disk. The disk is writable, so the Finder can save its desktop and you can save files. Every write goes straight to the card.
 
 `firmware-classic/tools/prepare_assets.py` makes the disk for you from a stock System disk: it adds the Now Playing app, makes it the startup application, and writes `build/assets-classic512/tinymac.dsk`, which you copy to the card as `/tinymac/system.dsk`.
 
@@ -47,7 +47,7 @@ To dump your own ROM you need a Mac Plus (or its two ROM chips and an EPROM read
 
 The card works like the Mac's floppy, so you can pull it while the Mac runs. The Tiny Mac notices within half a second and presses Command-Shift-1 for you, the Mac's own eject key: the Mac puts the disk away and keeps running from memory. When it needs the disk again, it asks the way a Plus would, "Please insert the disk: System Tools". Put the same card back and it carries on.
 
-Anything the Mac writes while the card is out (it tidies the disk as it ejects it) waits in memory, up to 4 KB, and goes onto the card when it comes back. It's only written if it's the same disk, unchanged: same size, and its volume header exactly as the Mac left it. A different card, or the same one edited on a computer in the meantime, is never written; the Mac keeps asking for its disk until you put the right one back or restart. The ROM copy in the board's flash isn't touched by any of this.
+Anything the Mac writes while the card is out (it tidies the disk as it ejects it) waits in memory, up to 4 KB, and goes onto the card when it comes back. It's only written if it's the same disk, unchanged: same size, and its volume header exactly as the Mac left it. A different card, or the same one edited on a computer in the meantime, is never written, and the Mac keeps asking for its disk until you put the right one back or restart. The ROM copy in the board's flash isn't touched by any of this.
 
 ### A second disk
 
@@ -63,7 +63,7 @@ This is for the Tiny Mac's own screens (start-up, Wi-Fi setup, the insert-disk s
 
 ### Settings
 
-`/tinymac.cfg` holds `key=value` lines; `#` starts a comment. The keys and their defaults are in `firmware-classic/README.md` ("Settings"). A key in the card's file wins over what the board has saved, and a key left empty (`wifi_ssid=`) counts as not set, so the board's saved value or the setup screen decides. `wifi=off` turns Wi-Fi off. It's the zero-typing way to set up Wi-Fi:
+`/tinymac.cfg` holds `key=value` lines, and `#` starts a comment. The keys and their defaults are in `firmware-classic/README.md` ("Settings"). A key in the card's file wins over what the board has saved, and a key left empty (`wifi_ssid=`) counts as not set, so the board's saved value or the setup screen decides. `wifi=off` turns Wi-Fi off. It's the zero-typing way to set up Wi-Fi:
 
 ```
 wifi_ssid=Home
@@ -75,24 +75,24 @@ lat=39.95
 lon=-75.17
 ```
 
-The board remembers up to five networks (`wifi_ssid` to `wifi5_ssid`, each with its `_pass`). At start-up it joins the strongest one in range, and if the network drops for two minutes it looks again, so it follows you between home and work. Networks joined from the setup screen are added to the list (the newest first; the oldest drops off past five). There, saved networks have a check mark: tap one to join it without typing, or to forget it.
+The board remembers up to five networks (`wifi_ssid` to `wifi5_ssid`, each with its `_pass`). At start-up it joins the strongest one in range, and if the network drops for two minutes it looks again, so it follows you between home and work. Networks joined from the setup screen are added to the list (newest first, and the oldest drops off past five). There, saved networks have a check mark: tap one to join it without typing, or to forget it.
 
 ## Partitions
 
-A plain card with one FAT32 partition works, paged guest RAM included: without a scratch partition the board makes `/tinymac/scratch.bin` (1 MB) and pages the Mac's memory there. It needs the file's clusters in one run, which a card fresh from a computer gives; on a crowded card that's been written and erased a lot, copy everything off and back. A scratch partition at the end does the same job and doesn't depend on that:
+A plain card with one FAT32 partition works, paged guest RAM included: without a scratch partition the board makes `/tinymac/scratch.bin` (1 MB) and pages the Mac's memory there. It needs the file's clusters in one run, which a card fresh from a computer gives. On a crowded card that's been written and erased a lot, copy everything off and back. A scratch partition at the end does the same job and doesn't depend on that:
 
 | | Type | Size | What |
 |---|---|---|---|
 | p1 | FAT32 (`0x0C`), label `TINYMAC` | the rest of the card | the files above |
-| p2 | `0xDA` (non-FS data) | 64 MiB, at the end | scratch for guest RAM; never trusted, never needs formatting |
+| p2 | `0xDA` (non-FS data) | 64 MiB, at the end | scratch for guest RAM, never trusted, never needs formatting |
 
-Linux (the card at `/dev/sdX`; this wipes it):
+On Linux, with the card at `/dev/sdX` (this wipes it):
 
 ```sh
 printf 'label: dos\n,-64MiB,c\n,,da\n' | sudo sfdisk /dev/sdX && sudo mkfs.vfat -F 32 -n TINYMAC /dev/sdX1
 ```
 
-macOS (the card at `/dev/diskN`, from `diskutil list`; this wipes it):
+On macOS, with the card at `/dev/diskN` from `diskutil list` (this wipes it):
 
 ```sh
 diskutil partitionDisk /dev/diskN MBR FAT32 TINYMAC R "Free Space" SCRATCH 64M
@@ -106,5 +106,5 @@ With `ram_cache=32` (KB) in `tinymac.cfg`, the Mac's memory lives on the scratch
 
 The catch: the Mac's memory is on the card, so pulling the card can't work like ejecting a floppy. Everything on the card is expendable: the Mac stops (like a real one losing its RAM) and the screen goes to the grey desktop with the blinking floppy, the same one a Mac with no startup disk shows. When the card goes back in and wakes up, the Tiny Mac restarts and boots the Mac from it. If the card answers but never finishes waking up (one did after a hand reinsert, and stayed that way), the screen says to unplug the Tiny Mac for a moment: the board can't switch the card's power itself. Nothing the board keeps is touched: the settings, the Wi-Fi networks, the touch calibration and the Bluetooth pairings are in the board's own flash, and a pull doesn't write to it. `ram_cache=0` (the default without Bluetooth) keeps everything in the board's RAM, and a pulled card ejects the disk instead.
 
-`ram=2M` (or `1M`, `512K`, `256K`) gives the Mac more memory: a 1 MB Mac Plus is what the real one shipped with, and 2 MB is what people upgraded to. The Bluetooth firmware uses 2M unless `ram` says otherwise. Anything over 128K lives on the scratch partition or file (64 KB of it in the board's RAM unless `ram_cache` says otherwise), so it needs one of those; without either the Mac stays at 128K. Booting takes longer, because the Mac's ROM tests all of its memory and that memory is on the card: 36 s from the Mac's power-on to Now Playing at 2 MB, 21 s at 1 MB, 15 s at 128K. Then Now Playing runs as fast as ever.
+`ram=2M` (or `1M`, `512K`, `256K`) gives the Mac more memory: a 1 MB Mac Plus is what the real one shipped with, and 2 MB is what people upgraded to. The Bluetooth firmware uses 2M unless `ram` says otherwise. Anything over 128K lives on the scratch partition or file (64 KB of it in the board's RAM unless `ram_cache` says otherwise), so it needs one of those. Without either, the Mac stays at 128K. Booting takes longer, because the Mac's ROM tests all of its memory and that memory is on the card: 36 s from the Mac's power-on to Now Playing at 2 MB, 21 s at 1 MB, 15 s at 128K. Then Now Playing runs as fast as ever.
 

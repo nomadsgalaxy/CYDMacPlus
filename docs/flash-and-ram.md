@@ -1,6 +1,6 @@
 # Flash and RAM on the Tiny Mac Classic
 
-The 2USB CYD is an ESP32-D0WD-V3 with 4 MB of flash, 320 KB of RAM and no PSRAM. Here's where both go with the `classic512` build (December 2026), and what that leaves for new things like Bluetooth.
+The 2USB CYD is an ESP32-D0WD-V3 with 4 MB of flash, 320 KB of RAM and no PSRAM. Here's where both go with the `classic512` build (December 2026), how I made room for Bluetooth, and what that cost. The sections are in the order I did the work, so the later ones have the newer numbers.
 
 ## What already lives on the card
 
@@ -22,14 +22,14 @@ Inside a 1.70 MB image:
 | | Size |
 |---|---|
 | Code | about 1.20 MB: Wi-Fi 110 KB, mbedTLS 83 KB, lwIP 59 KB, the 68000's instruction handlers 150 KB, then Arduino, the IDF and the Tiny Mac's own code |
-| 68000 opcode table | 136 KB (was 256 KB before December 2026; see below) |
+| 68000 opcode table | 136 KB (256 KB before December 2026, see below) |
 | Other read-only data | about 240 KB |
 | IRAM code | 101 KB |
 | Built-in fonts, icons, the portal page | about 10 KB |
 
 The fonts and icons stay built in: the screens that show up without a card (insert a disk, the Wi-Fi setup, the touch check) need them, and at under 1% of the image they're not worth a card round trip.
 
-The ROM can't move to the card either. The 68000 runs it in place from memory-mapped flash; there's no RAM for a 128 KB copy, and the card is far too slow to fetch instructions from. The macrom partition is only written when the card's ROM (or the firmware's patches to it) change, never when a card is pulled.
+The ROM can't move to the card either. The 68000 runs it in place from memory-mapped flash. There's no RAM for a 128 KB copy, and the card is far too slow to fetch instructions from. The macrom partition is only written when the card's ROM (or the firmware's patches to it) change, never when a card is pulled.
 
 **The opcode table.** Musashi, the 68000 core, decodes every instruction through a table with one entry per opcode: 65,536 function pointers, 256 KB. There are only 1,967 different handlers, so `tools/compact_jump_table.py` rewrites the table as the handlers once each plus a 16-bit index per opcode. That's 136 KB, and 123 KB back in each app slot.
 
@@ -47,11 +47,13 @@ The ROM can't move to the card either. The 68000 runs it in place from memory-ma
 
 Static RAM (code data and buffers) is about 74 KB of the 320 KB.
 
-## What Bluetooth has to work with
+## What Bluetooth had to work with
 
-Flash is fine now: a BLE HID host (NimBLE plus the controller) is roughly 250 to 300 KB of code, and the image has about 265 KB of room after the table shrink. The loader layout would give a lot more.
+This is the plan from before Bluetooth went in. The Bluetooth build (`classic512-bt`) ended up using paged guest RAM, and the sections after this one have what it measured.
 
-RAM is the wall. The BLE controller and the NimBLE host need roughly 50 to 70 KB. With BT off, the IDF hands the controller's reserved RAM back to the heap, which is part of why the Mac fits at all. With Wi-Fi joined and the 128K Mac running there's about 10 KB left, so Bluetooth needs RAM freed first:
+Flash was fine: a BLE HID host (NimBLE plus the controller) is roughly 250 to 300 KB of code, and the image had about 265 KB of room after the table shrink. The loader layout would give a lot more.
+
+RAM was the wall. The BLE controller and the NimBLE host need roughly 50 to 70 KB. With BT off, the IDF hands the controller's reserved RAM back to the heap, which is part of why the Mac fits at all. With Wi-Fi joined and the 128K Mac running there was about 10 KB left, so Bluetooth needed RAM freed first:
 
 - **Paged guest RAM** (`ram_cache`, December 2026) puts the Mac's memory on the card's scratch partition with a smaller cache in SRAM. Measured with Wi-Fi joined, in Now Playing:
 
@@ -62,16 +64,16 @@ RAM is the wall. The BLE controller and the NimBLE host need roughly 50 to 70 KB
   | 48 KB | 67 KB (63 KB) | 0/s | not re-measured* |
   | 32 KB | 81 KB (78 KB) | 0/s | 101% |
 
-  \* 64 and 48 KB were measured before the write-table change below, at 86 to 88% like everything else then; with no faults once running they should match the 32 KB row.
+  \* 64 and 48 KB were measured before the write-table change below, at 86 to 88% like everything else then. With no faults once running, they should match the 32 KB row.
 
   Launching the Finder takes about 20 s with 32 KB instead of 10 s, while 30-ish pages a second come off the card. The cache counts against the 106 KB of the Mac's RAM outside the screen, so 96 KB saves only about 10 KB.
 
-  The checks paging needs cost every memory access a little: about 7% of the Mac's speed (101% of a Plus, was about 110%), paged or not. Writes go through their own page table, so marking pages dirty costs nothing after a page's first write; a dirty bitmap updated on every write cost 20%.
-- **Wi-Fi off while Bluetooth is on** frees about 51 KB. The fallback if paging isn't on.
+  The checks paging needs cost every memory access a little: about 7% of the Mac's speed (101% of a Plus, was about 110%), paged or not. Writes go through their own page table, so marking pages dirty costs nothing after a page's first write. A dirty bitmap updated on every write cost 20%.
+- **Wi-Fi off while Bluetooth is on** would free about 51 KB. That was the fallback if paging didn't work out.
 
 ## Moving more to the card (December 2026)
 
-Anthony asked whether more could live on the card. I measured the Bluetooth build (`classic512-bt`, the card's `ram=1M`) first:
+The question was whether more could live on the card. I measured the Bluetooth build (`classic512-bt`, the card's `ram=1M`) first:
 
 | | Bluetooth build |
 |---|---|
@@ -114,7 +116,7 @@ What didn't help, so it isn't in:
 
 ## A 2 MB Mac on the Bluetooth build (December 2026)
 
-Anthony's call: give the Mac 2 MB, treat everything on the card as expendable, and make sure the Wi-Fi companion and `http://tinymac.local` work on the Bluetooth build.
+The plan: give the Mac 2 MB, treat everything on the card as expendable, and make sure the Wi-Fi companion and `http://tinymac.local` work on the Bluetooth build.
 
 The page tables were the problem. Each 1 KB page had two pointers (reads and writes) and a 2-byte frame number: 10 KB for 1 MB, 20 KB for 2 MB. Now each page has one 16-bit entry, a frame number plus a "mapped for reads" and a "mapped for writes" bit, and the frames are one small table of pointers (`umac_ram_map` and `umac_ram_frames` in `lib/umac/include/machw.h`). 2 MB costs 4 KB of tables. The extra lookup didn't cost speed: with the 128K Mac all in SRAM (ordinary build), Now Playing measured 82-83% against 72% before, the same day on the same board.
 
@@ -127,16 +129,16 @@ Measured on the board, Bluetooth build, Wi-Fi joined:
 | Cache in SRAM | 26 KB | 23 KB |
 | Free heap, running | ~9 KB (lowest ~1 KB) | ~17.5 KB (lowest 2.7-3.2 KB) |
 | `http://tinymac.local` (5.7 KB) | stalls after 1-3 KB | whole page in 0.6-1.5 s |
-| Wi-Fi companion | 35 s to connect, then dropped; no art | connects in 1 s; art (2.9 KB) and brightness work |
+| Wi-Fi companion | 35 s to connect, then dropped, no art | connects in 1 s, art (2.9 KB) and brightness work |
 | Now Playing | 80-90% | 90-91% |
 | Finder, idle | 13% | 10-11% |
 | Mac power-on to Now Playing | ~21.5 s | ~36 s |
 
-So 2 MB costs the Finder a few points and the boot about 14 s. The boot time is the ROM testing all 2 MB, which here means a trip to the card for every page; writing back only the pages that aren't all zeros didn't help, because the test writes patterns, not zeros.
+So 2 MB costs the Finder a few points and the boot about 14 s. The boot time is the ROM testing all 2 MB, which here means a trip to the card for every page. Writing back only the pages that aren't all zeros didn't help, because the test writes patterns, not zeros.
 
 Pulling the card with the Mac's memory on it (simulated with `{"type":"_card","out":true}`, which also fails the paging reads, while the Finder was paging): "The Card Is Out" came up, and when the card was back the board restarted into Now Playing. The same in Now Playing. NVS was read before and after: all 80 keys (settings, Wi-Fi, calibration, the pairing) had the same values. A real card pull still needs trying by hand.
 
-The first real pull (v0.1.13, 2 MB, Bluetooth) showed "The Card Is Out" but never restarted when the card went back. The card itself was stuck: it answered CMD0, CMD8 and the OCR read, then said busy to every ACMD41, for 8 s and more and across resets, so the SD driver (which waits 1 s) never mounted it. Cutting the board's power for 40 minutes didn't wake it either; taking the card out and pushing it back in firmly did, so it was the seating, not the card. What changed after that:
+The first real pull (v0.1.13, 2 MB, Bluetooth) showed "The Card Is Out" but never restarted when the card went back. The card itself was stuck: it answered CMD0, CMD8 and the OCR read, then said busy to every ACMD41, for 8 s and more and across resets, so the SD driver (which waits 1 s) never mounted it. Cutting the board's power for 40 minutes didn't wake it either. Taking the card out and pushing it back in firmly did, so it was the seating, not the card. What changed after that:
 
 - The pull shows the grey desktop and blinking floppy, like the insert-disk screen, and so does a power-up with no card on the Bluetooth build (it used to stop with "Bluetooth keeps the Mac's memory on the card").
 - While the card is out, the board looks for it with its own SPI commands at 400 kHz instead of `SD.begin()`, whose mount needs about 9 KB of heap in one piece that the Mac's paging and Wi-Fi may not leave. Two looks in a row that find the card awake, and the board restarts and boots the Mac from it.
@@ -152,4 +154,4 @@ Typing on the Bluetooth keyboard in the Finder lagged a second or more a key. Th
 | a key event reaching the Mac | ~920 ms | 30-115 ms |
 | five keystrokes typed quickly | 9.3 s | 0.9 s |
 
-What's left is the Finder itself running at 10% while it pages; the BLE link adds at most one connection interval (about 50 ms).
+What's left is the Finder itself running at 10% while it pages. The BLE link adds at most one connection interval (about 50 ms).

@@ -4,10 +4,10 @@ The Tiny Mac Classic can use a Bluetooth keyboard and mouse, one of each at a ti
 
 ## What you need
 
-- A **Bluetooth LE** (Bluetooth Smart, "BLE") keyboard or mouse. Most made in the last few years are; ones that only do classic Bluetooth won't show up.
-- About 1 MB free on the card. The Bluetooth stack takes about 60 KB of the board's RAM, so the Bluetooth firmware keeps most of the Mac's memory on the card (`ram_cache` 32): in `/tinymac/scratch.bin`, which it makes itself, or in the scratch partition if the card has one (docs/sd-card.md, "Partitions").
+- A **Bluetooth LE** (Bluetooth Smart, "BLE") keyboard or mouse. Most made in the last few years are. Ones that only do classic Bluetooth won't show up.
+- About 1 MB free on the card. The Bluetooth stack takes about 60 KB of the board's RAM, so the Bluetooth firmware keeps most of the Mac's memory on the card (`ram_cache` 32): in `/tinymac/scratch.bin`, which it makes itself, or in the scratch partition if the card has one ([sd-card.md](sd-card.md#partitions)).
 
-Tested so far (December 2026): Anthony's BLE keyboard pairs, types and reconnects by itself after a restart. The keypad and the Shift-prefixed keypad keys were checked key by key in the Calculator desk accessory. A Bluetooth mouse hasn't been tried with real hardware yet: the mouse path was proven with an emulated one, `firmware-classic/tools/bt_test_mouse.py` running on a Linux laptop's Bluetooth (BlueZ), which paired, moved the pointer and opened the Apple menu with a click.
+Tested so far (December 2026): My BLE keyboard pairs, types and reconnects by itself after a restart. The keypad and the Shift-prefixed keypad keys were checked key by key in the Calculator desk accessory. A Bluetooth mouse hasn't been tried with real hardware yet: the mouse path was proven with an emulated one, `firmware-classic/tools/bt_test_mouse.py` running on a Linux laptop's Bluetooth (BlueZ), which paired, moved the pointer and opened the Apple menu with a click.
 
 ## Pairing
 
@@ -29,20 +29,20 @@ The Mac Plus keyboard has fewer keys than today's, so:
 | ⌘ (Command), the Windows key, or Ctrl on a PC keyboard | Command |
 | Option / Alt | Option |
 | Shift, Caps Lock, letters, numbers, punctuation, Return, Tab, Space, Delete, the arrow keys | the same |
-| The numeric keypad (digits, `.`, Enter, `+ - * / =`) | the Plus keypad's keys; Num Lock is its Clear key |
+| The numeric keypad (digits, `.`, Enter, `+ - * / =`) | the Plus keypad's keys, and Num Lock is its Clear key |
 | Escape | Command-period, the Mac's "stop" (Cancel in most dialogs) |
 | Function keys | nothing |
 
-The mouse moves the pointer; any button is the Mac's one button.
+The mouse moves the pointer, and any button is the Mac's one button.
 
 ## Settings
 
 | Key | Values | Default |
 |---|---|---|
 | `bt_keyboard` | `on` or `off` | `on` (the Bluetooth firmware only) |
-| `ram_cache` | KB of the Mac's memory kept on the board | 32 with Bluetooth; more doesn't fit |
+| `ram_cache` | KB of the Mac's memory kept on the board | 32 with Bluetooth. More doesn't fit |
 | `ram` | the Mac's memory: `128K`, `256K`, `512K`, `1M` or `2M` | `2M` with Bluetooth (it's on the card anyway), `128K` without |
 
 ## How fast
 
-With Bluetooth on and the 2 MB Mac, Now Playing runs at about 90% of a Mac Plus and the Finder at about 10% (it keeps going to the card for memory; docs/flash-and-ram.md has the numbers). The Bluetooth stack needed 6 KB of the fast internal memory the 68000's busiest instructions run from, so 83 of them (2.5% of what the Mac runs) run from flash instead, and the radio shares the flash cache with the Mac.
+With Bluetooth on and the 2 MB Mac, Now Playing runs at about 90% of a Mac Plus and the Finder at about 10% (it keeps going to the card for memory, and [flash-and-ram.md](flash-and-ram.md) has the numbers). The Bluetooth stack needed 6 KB of the fast internal memory the 68000's busiest instructions run from, so 83 of them (2.5% of what the Mac runs) run from flash instead, and the radio shares the flash cache with the Mac.

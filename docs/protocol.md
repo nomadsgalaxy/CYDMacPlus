@@ -6,7 +6,7 @@ Mac and Linux sidecars, the web config page and `tools/fake_device.py` all
 follow this file. When they disagree, this file wins and the others get fixed.
 
 **Protocol version: 1.** The device puts it in its `hello` (`"proto":1`). A
-device that sends no `proto` is version 0 (the firmware as of December 2026),
+device that sends no `proto` is version 0 (the first firmware, `firmware/`),
 and the differences are listed in [Version 0](#version-0).
 
 The short version: newline-terminated JSON objects, one per line, the same
@@ -113,7 +113,7 @@ sending, not more.
 
 | type | fields | when |
 |---|---|---|
-| `hello` | `proto` (int, 1), `host` (str, a name for the host, e.g. `anthony-mbp`), `app` (str, e.g. `tinymac-linux/1.0`), `token` (str, LAN only), `logs` (bool, optional: send `log` messages over this link) | on connect, then every 30 s as a keepalive. The device answers every `hello` |
+| `hello` | `proto` (int, 1), `host` (str, a name for the host, e.g. `my-macbook`), `app` (str, e.g. `tinymac-linux/1.0`), `token` (str, LAN only), `logs` (bool, optional: send `log` messages over this link) | on connect, then every 30 s as a keepalive. The device answers every `hello` |
 | `now` | `title`, `artist`, `album` (str), `pos`, `dur` (num, seconds), `playing` (bool), `art` (str, id, `""` = none), `player` (str, optional, e.g. `Spotify`), `vol` (num 0–1, optional) | on change and every 5 s while playing (every 1 s is fine too, the device doesn't care). `title:""` means nothing is playing. The device counts `pos` forward on its own |
 | `art` | `id` (str), `size` (int, total JPEG bytes), `crc` (str, 8 hex digits, CRC-32 of the whole JPEG), `off` (int), `data` (str, base64 of bytes `off`…`off+n`) | only as an answer to `need_art`, one chunk per request |
 | `brightness` | `level` (num 0–1), `source` (`builtin`, `external` or `ambient`), `screen` (`on`, `dim`, `off` or `locked`) | on connect and on change, at most twice a second |
@@ -202,11 +202,11 @@ USB is trusted. The LAN isn't, so on the LAN:
   sends `cmd`, `config` and `log` only to authenticated links, so an
   unpaired client can't make the host skip tracks either.
 - **Pairing:**
-  1. Host: `POST /api/pair {"host":"anthony-laptop"}`. Device: `202
+  1. Host: `POST /api/pair {"host":"my-laptop"}`. Device: `202
      {"pending":true,"ttl":120}`, and it shows a 6-digit code on its screen
-     for 120 s ("Pair with anthony-laptop? 482 913").
+     for 120 s ("Pair with my-laptop? 482 913").
   2. The user reads the code off the Tiny Mac and types it into the host.
-  3. Host: `POST /api/pair {"host":"anthony-laptop","code":"482913"}`.
+  3. Host: `POST /api/pair {"host":"my-laptop","code":"482913"}`.
      Device: `200 {"token":"<32 hex>","id":"a1b2c3"}`, or `403` if the code
      is wrong. Five wrong codes end that pairing attempt.
   4. Host stores the token with the device `id` (Keychain on macOS,
@@ -279,8 +279,8 @@ printf '{"type":"now","title":"Hello","artist":"from a shell","playing":true}\n'
 
 ## Version 0
 
-What the firmware spoke before this file (and what the classic firmware
-still speaks until it's updated). Hosts detect it by `hello` without `proto`.
+What the firmware spoke before this file, and what the first firmware
+(`firmware/`) still speaks. Hosts detect it by `hello` without `proto`.
 
 - LAN: a raw TCP socket on port **4242**, newline JSON, no HTTP, no pairing.
   mDNS `_tinymac._tcp` on 4242 with no TXT record.
@@ -293,30 +293,19 @@ still speaks until it's updated). Hosts detect it by `hello` without `proto`.
   `color_art`.
 - No `caps`, `id`, `brightness`, `config_get`, `error`, `ota` or `log`.
 
-Sidecars still speak version 0 when the device does, so nothing breaks while
-the firmware catches up.
+Sidecars still speak version 0 when the device does, so the first firmware keeps
+working.
 
 ## Firmware status
 
-What the classic firmware (`firmware-classic/`) needs to get from version 0
-to version 1, in order of value:
+The Classic firmware (`firmware-classic/`) speaks version 1: `hello` with
+`proto`, `id`, `caps` and `auth`, chunked art, `brightness`, `config_get` and
+`config`, and the HTTP and WebSocket server on port 80 with pairing. It still
+answers `wifi` for old hosts, and the raw socket on 4242 still works until the
+computer apps in the field are all on version 1. It doesn't send `log` messages
+yet.
 
-1. `hello` gets `proto`, `id`, `caps`, `auth`. Five lines.
-2. Chunked art (`need_art` with `off`, `art` with `off`/`data`/`size`/`crc`),
-   and the line buffer drops from 18 KB to 2.3 KB. The art buffer (≤12 KB) is
-   only allocated during a transfer. This is a heap win of about 16 KB most
-   of the time. It's the most urgent one: on the board on December 6, with Wi-Fi
-   up, the heap was down to 7 KB free (largest block 4.6 KB) and every cover
-   failed with "couldn't decode", even `fake_mac.py`'s 1.9 KB test JPEG. `Serial.setRxBufferSize(2560)` before `Serial.begin`, so one
-   chunk fits while core 0 is drawing.
-3. `brightness` and the `brightness_*` config keys.
-4. `config_get` / `config` with the `tinymac.cfg` keys, replacing `wifi`
-   (keep answering `wifi` for old hosts).
-5. LAN: replace the raw socket on 4242 with the HTTP + WebSocket server on 80
-   (handshake via mbedTLS SHA-1 and base64, both already in ROM), pairing with
-   the code drawn over the emulator's screen, tokens in NVS, mDNS TXT record.
-   Keep 4242 until the sidecars in the field are on version 1.
-6. `log` over the WebSocket, and `ota: none` in status.
+The first firmware (`firmware/`) speaks version 0.
 
 `tools/fake_device.py` implements all of version 1 and is the reference for
 how each case should behave.
