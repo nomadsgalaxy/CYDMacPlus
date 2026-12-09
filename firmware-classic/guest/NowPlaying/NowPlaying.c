@@ -138,6 +138,7 @@ typedef struct {
     short fc_x, fc_w, fc_day_y, fc_icon_top, fc_icon_w, fc_icon_h, fc_temp_y;
     Rect trash;
     short trash_label_y;
+    short dot_w, dot_h;        /* one placeholder pixel, in 20ths: 2x2 on the glass */
 } Layout;
 
 static const Layout BIG = {
@@ -154,6 +155,7 @@ static const Layout BIG = {
     218, 57, 14, 18, 30, 25, 57,
     {266, 438, 300, 470},
     316,
+    64, 57,
 };
 static const Layout SMALL = {
     {44, 7, 180, 313}, {205, 7, 236, 247},
@@ -169,6 +171,7 @@ static const Layout SMALL = {
     132, 36, 9, 10, 18, 14, 29,
     {190, 274, 214, 294},
     224,
+    40, 40,
 };
 static const Layout *L;
 
@@ -449,30 +452,60 @@ static void art_rect(Rect *r)
     InsetRect(r, 1, 1);
 }
 
-/* A drawn music note for when there's no art. */
+/* For when there's no art: a record, one char per pixel, drawn at 2x2 panel
+ * pixels and centred in the frame. */
+static const char *const RECORD[] = {
+    "............#######............",
+    ".........#############.........",
+    ".......#################.......",
+    "......######.############......",
+    ".....#####..##############.....",
+    "....####..#################....",
+    "...####.####################...",
+    "..####.####..################..",
+    "..###.###..##################..",
+    ".####.##.#####################.",
+    ".###.###.####.....############.",
+    ".###.##.####.......###########.",
+    "###.###.###.........###########",
+    "##########...........##########",
+    "##########.....#.....##########",
+    "##########....###....##########",
+    "##########.....#.....##########",
+    "##########...........##########",
+    "###########.........###.###.###",
+    ".###########.......####.##.###.",
+    ".############.....####.###.###.",
+    ".#####################.##.####.",
+    "..##################..###.###..",
+    "..################..####.####..",
+    "...####################.####...",
+    "....#################..####....",
+    ".....##############..#####.....",
+    "......############.######......",
+    ".......#################.......",
+    ".........#############.........",
+    "............#######............",
+};
+#define RECORD_W 31
+#define RECORD_H 31
+
 static void draw_placeholder(void)
 {
-    Rect r, h;
-    PolyHandle p;
+    Rect r, d;
+    short x, y, w = RECORD_W * L->dot_w / 20, h = RECORD_H * L->dot_h / 20, x0, y0;
     art_rect(&r);
+    InsetRect(&r, L->pen - 1, L->pen - 1); /* keep the whole frame, as draw_art does */
     EraseRect(&r);
-    sub_rect(&r, 4, 10, 7, 12, &h);
-    PaintOval(&h);
-    OffsetRect(&h, h.right - h.left + (r.right - r.left) / 8, -(r.bottom - r.top) / 16);
-    PaintOval(&h);
-    sub_rect(&r, 6, 4, 7, 11, &h);
-    PaintRect(&h);
-    sub_rect(&r, 11, 3, 12, 10, &h);
-    OffsetRect(&h, (r.right - r.left) / 8 - (h.right - h.left) + 1, 0);
-    PaintRect(&h);
-    p = OpenPoly(); /* the beam */
-    MoveTo(lerp(r.left, r.right, 6, 16), lerp(r.top, r.bottom, 4, 16));
-    LineTo(h.right, h.top);
-    LineTo(h.right, h.top + (r.bottom - r.top) / 10);
-    LineTo(lerp(r.left, r.right, 6, 16), lerp(r.top, r.bottom, 4, 16) + (r.bottom - r.top) / 10);
-    ClosePoly();
-    PaintPoly(p);
-    KillPoly(p);
+    x0 = (r.left + r.right - w) / 2;
+    y0 = (r.top + r.bottom - h) / 2;
+    for (y = 0; y < RECORD_H; y++)
+        for (x = 0; x < RECORD_W; x++)
+            if (RECORD[y][x] == '#') {
+                SetRect(&d, x0 + lerp(0, w, x, RECORD_W), y0 + lerp(0, h, y, RECORD_H), x0 + lerp(0, w, x + 1, RECORD_W),
+                        y0 + lerp(0, h, y + 1, RECORD_H));
+                PaintRect(&d);
+            }
 }
 
 static void fetch_art(void)
