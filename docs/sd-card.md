@@ -31,6 +31,8 @@ Before patching it for the Tiny Mac's screen and memory, the board also checks t
 
 The first time the board boots with a good ROM it keeps a patched copy in its own flash (the `macrom` partition, which updates never touch). After that the card only needs the disk. If the card's ROM changes, the copy is replaced at the next power-up. With no ROM on the card and none in flash, the screen shows a floppy with a blinking question mark; touch and hold it for a reminder of what the card needs.
 
+![A grey desktop with a floppy disk and a question mark: nothing on the card to start the Mac from.](screens/classic/no-disk.png)
+
 To dump your own ROM you need a Mac Plus (or its two ROM chips and an EPROM reader). The chips are byte-interleaved: one holds the even bytes, the other the odd ones.
 
 ### The disk
@@ -39,7 +41,7 @@ To dump your own ROM you need a Mac Plus (or its two ROM chips and an EPROM read
 
 `firmware-classic/tools/prepare_assets.py` makes the disk for you from a stock System disk: it adds the Now Playing app, makes it the startup application, and writes `build/assets-classic512/tinymac.dsk`, which you copy to the card as `/tinymac/system.dsk`.
 
-![The Happy Mac on a grey desktop while the Mac starts from the card.](screens/classic/boot-happy-mac.png)
+![The Mac starting from the card: "Welcome to Macintosh." on the grey desktop.](screens/classic/boot-welcome.png)
 
 ### Pulling the card
 
