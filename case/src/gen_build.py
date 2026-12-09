@@ -42,10 +42,15 @@ sd_card_u, sd_card_w = 12.8, 11.0            # card centre along u, card width
 sd_sock_w, sd_sock_out = 14.8, 4.0           # socket body width, its face ahead of the board's front corners
 sd_pcb_t, sd_card_h = 1.6, 1.0               # NOT measured: PCB thickness, card centre above the board top
 sd_x, sd_card_z = 17.0, 39.0                 # floppy slot centre X, card plane height
+# The floppy slot: one opening through the front plate, bevelled, with a thumb dip at the middle of its bottom edge.
+# It's narrower than the socket (sd_sock_w), so the socket's face stops on the plate either side of it.
+sd_slot_w, sd_slot_h = 13.2, 2.2             # through opening; the card is 11 x 0.7
+sd_slot_bevel, sd_slot_dip = 0.8, 1.2        # 45-degree bevel round the front; thumb dip radius
 # Rail fit. The very first mount, for a 28 mm board, was loose. Then sd-mount-test v1 (0.1 a side) jammed halfway on
 # the side walls; v2 (0.25) went in but slid out; v3 (0.18, 0.5 mm domes on tongues) held, but pushing a card in
 # shoved the board back along the rails. So v4 got a catch behind the board and wider lips; the friction was right,
-# but the catch sat under the board (its face was only 0.2 behind a back edge guessed from a photo). v5 moves it back.
+# but the catch sat under the board (its face was only 0.2 behind a back edge guessed from a photo). v5 moved it back
+# and worked; v6 widens it across most of the back edge.
 sd_side_cl = 0.15                            # rail wall to board edge, each side
 sd_lip_cl = 0.3                              # board top to the underside of the lips
 sd_lip_w, sd_lip_w_front = 2.2, 1.2          # lip over the board edge; narrower by the front holes, clear of their rings
@@ -53,8 +58,8 @@ sd_ring_v = 5.6                              # back from the front corners where
 # Back catch: a hook on a spring tongue cut out of the shelf, just behind the seated board's back edge. The board
 # rides over its ramp going in (the tongue springs down), the hook pops up behind it, and a card push can't shove it
 # back. The tongue is rooted toward the front, so that push pulls it in tension. Press its tail down to take the board out.
-sd_catch_w, sd_catch_t, sd_catch_gap = 6.0, 0.9, 0.6   # tongue width, thickness (2 lines), slot round it
-sd_catch_root = 10.0                         # tongue root, ahead of the board's back edge
+sd_catch_w, sd_catch_t, sd_catch_gap = 24.0, 0.9, 0.6  # tongue width (leaves 1.2 of shelf inside each wall), thickness (2 lines), slot round it
+sd_catch_root = 16.0                         # tongue root, ahead of the board's back edge: 4x v5's width at 1.6x its length is about as stiff
 sd_catch_h = 1.1                             # hook height above the shelf: most of the 1.6 PCB, even with it lifted 0.3 to the lips
 sd_catch_cl = 1.0                            # hook face behind the board's back edge as modelled (27.2 deep; the listing says 28)
 sd_catch_tail = 2.0                          # tongue past the foot of the ramp: the bit you press
@@ -103,7 +108,6 @@ c("solid.shell", faces=[[0, D, 80]], thickness="t", name="Hollow")
 c("solid.box", length="aa_w + 2*margin", width=3, height="aa_h + 2*margin", center=[0, wd + t / 2, "zs"], operation="cut", name="ScreenOpening")
 
 # Front details
-c("solid.box", length=26, width=2.4, height=2.4, center=[17, round(t - 1.8, 3), 39], operation="cut", name="FloppySlot")   # leaves 0.6 (3 layers) of plate
 # Badge: Anthony's own logo from case/badge/logo.svg (never committed), else a blank plate. 9 mm tall, 0.6 mm inset.
 logo = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "badge" / "logo.svg"   # optional 2nd arg: logo path
 c("sketch.create", plane={"origin": [0, 0.6, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, name="BadgeSketch")   # normal -Y, out of the face
@@ -181,8 +185,16 @@ sd_x0 = sd_x - sd_card_u                     # board's -X edge: the card lines u
 sd_y0 = t + sd_sock_out                      # board's front corners
 def sd_mount(body, dx):
     x0, y1 = sd_x0 + dx, sd_y0 + sd_board_d + 2.2
-    # card mouth through what the floppy recess leaves of the plate; narrower than the socket, so its face stops here
-    c("solid.box", length=sd_card_w + 1, width=t + 2, height=2.2, center=[sd_x + dx, t / 2, sd_card_z], operation="cut", targets=[body], name=f"SdMouth{dx}")
+    # floppy slot: straight through the plate, then the bevel; the sketch's v is -Z
+    xs, zt, zb = sd_x + dx, sd_card_z + sd_slot_h / 2, sd_card_z - sd_slot_h / 2
+    dip = [[xs + sd_slot_dip * math.cos(a), zb + sd_slot_dip * math.sin(a)] for a in (-math.pi * k / 8 for k in range(9))]
+    slot = [[xs - sd_slot_w / 2, zt], [xs + sd_slot_w / 2, zt], [xs + sd_slot_w / 2, zb]] + dip + [[xs - sd_slot_w / 2, zb]]
+    slot = [[round(x, 3), round(-z, 3)] for x, z in slot]
+    for nm, off, dist, extra in (("Slot", -0.5, t + 1, {}), ("SlotBevel", sd_slot_bevel, sd_slot_bevel + 0.3, {"direction": "negative", "taper": "45 deg"})):
+        c("sketch.create", plane="XZ", offset=off, name=f"Sd{nm}Sketch{dx}")
+        c("sketch.line", points=slot, closed=True)
+        c("sketch.finish")
+        c("solid.extrude", sketch=f"Sd{nm}Sketch{dx}", distance=round(dist, 3), operation="cut", targets=[body], name=f"Sd{nm}{dx}", **extra)
     c("solid.box", length=sd_board_w + 1.6, width=round(y1 - t, 3), height=1.8, center=[round(x0 + sd_board_w / 2, 3), round((t + y1) / 2, 3), round(sd_pcb_bot - 0.9, 3)],
       operation="join", targets=[body], name=f"SdShelf{dx}")
     lip_z0, lip_z1 = sd_pcb_top + sd_lip_cl, sd_pcb_top + sd_lip_cl + 1.35   # lip 1.35 (3 lines)
@@ -211,7 +223,7 @@ def sd_mount(body, dx):
     c("solid.chamfer", body=body, edges=walls, distance=sd_lead, tangent_chain=False, name=f"SdWallLeadIn{dx}")
     lips = [[round(xe - sx * 0.5, 3), round(y1, 3), round(sd_pcb_top + sd_lip_cl, 3)] for sx, xe in ((-1, x0), (1, x0 + sd_board_w))]
     c("solid.chamfer", body=body, edges=lips, distance=round(sd_lead * 0.6, 3), tangent_chain=False, name=f"SdLipLeadIn{dx}")
-    c("solid.chamfer", body=body, edges=[[round(x0 + 6, 3), round(y1, 3), round(sd_pcb_bot, 3)], [round(x0 + sd_board_w - 6, 3), round(y1, 3), round(sd_pcb_bot, 3)]], distance=round(sd_lead * 0.6, 3), tangent_chain=False, name=f"SdShelfLeadIn{dx}")
+    c("solid.chamfer", body=body, edges=[[round(x0 + 0.6, 3), round(y1, 3), round(sd_pcb_bot, 3)], [round(x0 + sd_board_w - 0.6, 3), round(y1, 3), round(sd_pcb_bot, 3)]], distance=round(sd_lead * 0.6, 3), tangent_chain=False, name=f"SdShelfLeadIn{dx}")
 sd_mount("Housing", 0)
 # FFC guide: a channel on the inside of the front plate below the TF-slot plug, so the ribbon hangs straight
 tf_x = bc + 3.65                             # TF socket centre (board x about +3.6 mm, from the photo)
@@ -402,9 +414,8 @@ stylus_holder("Ht", "HolderTest", SX + sty_x, sty_z, panel_back, panel_front)
 
 # microSD test: a scrap of front plate with the floppy recess, card mouth, shelf, rails and domes, plus a dummy card
 DX = 420
-sd_cz0, sd_cz1 = sd_pcb_bot - 2.3, sd_card_z + 2.0   # plate scrap: just under the shelf to just over the floppy recess
+sd_cz0, sd_cz1 = sd_pcb_bot - 2.3, sd_card_z + 2.6   # plate scrap: just under the shelf to just over the slot's bevel
 c("solid.box", length=sd_board_w + 6, width=t, height=round(sd_cz1 - sd_cz0, 3), center=[round(DX + sd_x0 + sd_board_w / 2, 3), t / 2, round((sd_cz0 + sd_cz1) / 2, 3)], operation="new", body_name="CouponSd", name="CouponSdPlate")
-c("solid.box", length=26, width=2.4, height=2.4, center=[DX + sd_x, round(t - 1.8, 3), sd_card_z], operation="cut", targets=["CouponSd"], name="CpSdFloppy")
 sd_mount("CouponSd", DX)
 c("solid.box", length=11, width=15, height=0.8, center=[DX + sd_x, -25, sd_card_z], operation="new", body_name="CouponSdCard", name="CouponSdCard")
 
