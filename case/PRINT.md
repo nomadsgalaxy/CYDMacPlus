@@ -14,11 +14,12 @@ Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original c
 | `3mf/housing.3mf` | Body: bezel, CRT well, chin, drafted sides, handle groove, plinth. Single colour |
 | `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount, the RESET/BOOT buttons printed in place, and the hole and sleeve the stylus rests in |
 | `3mf/screw-boss-test.3mf` | Quick test, about 9 minutes: a scrap of front plate with two board bosses, printed front face down like the housing. Drive an M3 screw into one before you print the whole housing |
+| `3mf/sd-mount-test.3mf` | Quick test, about 25 minutes: a scrap of front plate with the floppy recess and card mouth, plus the whole microSD rail mount, printed front face down like the housing. Slide the real board in with a card before you print the whole housing |
 | `3mf/button-holder-test.3mf` | Quick test, about 13 minutes: the button frame on its own (both pads, hinge arms, the funnel behind them and stalk stubs), and the stylus holder scrap |
 | `3mf/holder-test.3mf` | Quick test, about 7 minutes: a 16 mm square of back panel with the stylus hole, lead-in and sleeve, printed like the panel. Push the CYD's stylus in and check it stops on its fin, holds, and pulls out easily |
 | `3mf/accents-dark.3mf` | Screen mask and badge, for a dark accent colour |
 | `3mf/housing-2color.3mf` | Two-colour version: body on tool 1, badge and screen mask on tool 2 |
-| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons printed in place on short stalks, the stylus holder scrap, the microSD mount (front-plate scrap with the slide-in rails and detents, plus a dummy card), and the two screw bosses |
+| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons printed in place on short stalks, the stylus holder scrap, the microSD mount (the same scrap as `sd-mount-test.3mf`, plus a dummy card), and the two screw bosses |
 | `stl/*.stl` | The same parts in assembled orientation (Z up = top of the Mac) |
 | `tiny-mac-cyd.sc`, `tiny-mac-cyd.step` | SolidCraft design, and STEP for other CAD tools |
 | `src/gen_build.py` | Writes the SolidCraft build script. Every dimension lives at the top of this file |
@@ -32,11 +33,12 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 
 | Plate | Orientation | Time | Filament |
 |---|---|---|---|
-| Housing | Front face down | 3h 20m | 151.9 g |
+| Housing | Front face down | 3h 20m | 152.4 g |
 | Back panel | Outside face down, buttons, stalks and stylus sleeve included | 1h 51m | 37.1 g |
 | Screw boss test | Front face down, like the housing | 9m | 1.7 g |
+| microSD mount test | Front face down, like the housing | 25m | 3.3 g |
 | Accents (mask + badge) | Flat | 6m | 2.5 g |
-| Test coupon | Hook, jack, button and holder plates flat; catch, SD mount and screw bosses upright | 43m | 13.5 g |
+| Test coupon | Hook, jack, button and holder plates flat; catch, SD mount and screw bosses upright | 47m | 14.5 g |
 | Button and holder quick test | Both outside face down | 13m | 3.3 g |
 | Stylus holder test | Outside face down, like the panel | 7m | 1.2 g |
 
@@ -159,8 +161,9 @@ If a button won't reach the switch, lower `gap` or raise `sw_h`. If it's held pr
 
 A UCTRONICS-style microSD extension puts the card where the floppy went. The config file (`tinymac.cfg`) and the disk images live on that card.
 
-- **Where it sits:** the 28 x 28 mm remote board lies flat behind the floppy slot, socket facing forward. The socket mouth sits in a pocket in the front plate, so a latched card ends about 1 mm behind the front face, inside the slot. Push it with a fingernail to latch or release it, then pull it out by its end. The slot keeps the floppy-slot look: a 26 mm recess with the card opening in its middle.
-- **Mount:** the board slides into a pocket from behind. A shelf grows from the inside of the front plate, with a C-shaped rail down each side: the board's edges run under 1.2 mm-deep, 1.35 mm-thick lips with 0.2 mm side play and 0.35 mm of headroom. It goes in until its front edge stops in the front plate's pocket. Two 0.45 mm domes on the shelf then click into the board's two corner holes and hold it there. No clips, no glue, no screws.
+- **Where it sits:** the remote board lies flat behind the floppy slot, components up, socket facing forward. The socket's face rests on the inside of the front plate, and the card lines up with the middle of the slot. A latched card ends about 0.3 mm behind the front face, inside the floppy recess. Push it with a fingernail to latch or release it, then pull it out by its end. The slot keeps the floppy-slot look: a 26 mm recess with a 12 mm card mouth in its middle.
+- **The board:** it's about 27.6 x 27.2 mm, a little under the listing's 28 x 28. Both holes are on the socket edge, one in each front corner, and the socket's face stands about 4 mm ahead of those corners. These numbers come off a photo against a steel rule, checked on the card's 11 mm width, so they're good to about 0.3 mm.
+- **Mount:** the board slides in from behind. A shelf grows from the inside of the front plate, with a C-shaped rail down each side: the board's edges run under 1.2 mm-deep, 1.35 mm-thick lips with 0.1 mm side play and 0.2 mm of headroom. It goes in until the socket's face stops on the plate either side of the card mouth. Two 0.55 mm domes on the shelf then click into the board's two holes and hold it there. No clips, no glue, no screws.
 - **Printing it:** the housing prints front face down, so the rails stand upright in print and need no supports.
 
 ![SD rails](renders/render-floppy-sd.png)
@@ -169,10 +172,15 @@ A UCTRONICS-style microSD extension puts the card where the floppy went. The con
   - From the plug, the ribbon drops through a guide channel on the inside of the front plate, folds gently over toward the back of the remote board, and plugs into its connector from behind.
   - There's about 50 mm of spare ribbon. Let it form a loose loop behind the remote board, and don't crease it.
   - It stays well clear of the USB-C ribbon, the button stalks, the stylus and the snap hooks.
-- **Measure these when it arrives:** the board's hole diameter (`sd_hole`, 2.7 mm estimated) and hole positions (`sd_holes`, estimated at two opposite corners 3.5 mm in), plus the socket position along the edge (`sd_sock_u`). They're all at the top of `src/gen_build.py`. Print the coupon's SD section with the real board and a card to check the slide-in fit, the detent click and the latch travel before printing the housing.
+- **First fit, and what changed:** the first mount was built for a 28 mm board with the socket nearly flush with its front edge and the holes in opposite corners. On the real board that left it loose and put the card off the slot. The mount now follows the real board, and the rails are tighter: 0.1 mm a side instead of 0.2, 0.2 mm under the lips instead of 0.35, and 0.55 mm domes instead of 0.45.
+- **Testing it:** print `3mf/sd-mount-test.3mf` (about 25 minutes) and slide the real board in with a card. It should go in with light pressure, click once at the end, and not rattle. The card should come out the middle of the slot and latch and release with a fingernail. Everything is at the top of `src/gen_build.py`:
+  - Too tight or too loose side to side: `sd_side_cl` (each side). Up and down: `sd_lip_cl`. A weak or hard click: `sd_detent`.
+  - Card off the middle of the slot left or right: `sd_card_u` (raise it to move the card left as you face the Mac).
+  - Card too high or low in the slot: `sd_card_h` (card centre above the board top) and `sd_pcb_t`. Neither was measured: they're 1.0 and 1.6.
+  - Board sitting too far back or forward: `sd_sock_out`, the socket's face ahead of the board's front corners.
 
 **Assembly order**
-1. Slide the remote board into its rails from behind, socket first and components up, until both detents click into its holes.
+1. Slide the remote board into its rails from behind, socket first and components up, until the socket stops on the front plate and both detents click into its holes.
 2. Plug the ribbon into the remote board, then the plug into the CYD's TF slot.
 3. Lay the CYD face-down on its four bosses and screw it down with the four M3 screws.
 4. Route the ribbon down the guide channel, then fit the USB-C cable and the back panel.
@@ -198,7 +206,7 @@ A 28 mm round speaker press-fits into the ring behind the lower-left grille, as 
 - ESP32-2432S028R, 2USB revision (USB-C plus micro-USB)
 - Flat USB-C extension, 100 mm: 90° male to female, 5.6 × 0.6 mm ribbon
 - Optional: a 28 mm round speaker with a 1.25 mm JST plug
-- microSD extension, UCTRONICS-style: microSD plug, about 100 mm FFC, 28 x 28 mm push-push socket board
+- microSD extension, UCTRONICS-style: microSD plug, about 100 mm FFC, push-push socket board (listed as 28 x 28 mm; the real one is about 27.6 x 27.2)
 - 4 x M3x6 thread-forming screws for plastic, pan or button head (plain M3 machine screws work too; M3x8 is the longest that fits)
 
 ## Badge
@@ -261,6 +269,6 @@ Designed for a 0.4 nozzle at 0.2 mm:
 - That the button stalks land on the RESET and BOOT actuators, and the switch height (`sw_h`). Print the quick test first, and check both pads print free.
 - The female overmould's real width, thickness, length and shoulder. Print the coupon first.
 - That the CYD's stylus stops on its fin and holds in the holder test (`bore_cl` at the top of `src/gen_build.py`).
-- The microSD remote board's hole size and positions and socket position (`sd_hole`, `sd_holes`, `sd_sock_u`), and that a card latches and ejects through the slot.
+- The microSD mount's fit and alignment, which come from a photo: print `sd-mount-test.3mf` with the real board and a card. The PCB thickness and the card's height above the board (`sd_pcb_t`, `sd_card_h`) weren't measured at all.
 - That the 100 mm ribbon reaches the jack with a little slack.
 - That the screen window frames the picture with an even dark border. If it's off, change `margin` in `src/gen_build.py`.

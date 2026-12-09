@@ -91,3 +91,5 @@ plate("button-holder-test.3mf", [("Button test", [("Button test", "button-test.s
                                  ("Stylus holder test", [("Stylus holder test", "holder-test.stl", 1)], BACK_DOWN, (135, 100))])
 # Holder test: a scrap of back panel with the stylus hole and sleeve, printed like the panel, for the stock New 3DS XL stylus
 plate("holder-test.3mf", [("Stylus holder test", [("Stylus holder test", "holder-test.stl", 1)], BACK_DOWN, (125, 100))])
+# microSD mount test: the front-plate scrap with the floppy recess, card mouth and the full rail mount, front face down like the housing
+plate("sd-mount-test.3mf", [("SD mount test", [("SD mount test", "coupon-sd.stl", 1)], FRONT_DOWN, (125, 100))])

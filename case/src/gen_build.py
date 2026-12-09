@@ -31,12 +31,21 @@ stock_d = 5.2                              # shaft diameter
 bore_cl = 0.3                              # bore over the shaft (diameter)
 sty_x, sty_z = 34.1, 14.0                  # hole centre: straight below the USB-C jack, in the lower corner
 sleeve_len, sleeve_wall = 16.0, 1.35       # sleeve inward from the panel's inner face; wall 3 lines
-# microSD extension (UCTRONICS-style): 28 x 28 mm remote board behind the floppy slot. Hole size and
-# positions are estimates from the listing photo: measure the real board. u runs along the socket edge, v toward the FFC edge.
-sd_board, sd_hole = 28.0, 2.7
-sd_holes = ((24.5, 3.5), (3.5, 24.5))        # hole centres (u, v) from the socket-side corner
-sd_sock_u, sd_sock_w = 10.0, 14.0            # socket centre along u, socket width
-sd_x, sd_card_z, sd_inset = 17.0, 39.0, 1.0  # slot centre X, card plane height, socket mouth behind the front face
+# microSD extension (UCTRONICS-style), sizes read off a photo of the real board against a steel rule, scale checked
+# on the card's 11.0 mm width (about +/-0.3). The listing says 28 x 28; the photo says it's a little smaller.
+# Board frame: u runs along the socket edge from the board's -X side (left as you face the Mac), v back from the
+# board's front corners. Both holes are on the socket edge, and the socket face stands well ahead of the corners.
+sd_board_w, sd_board_d = 27.6, 27.2          # width along the socket edge, depth front to back
+sd_hole = 2.9                                # hole diameter, for reference: the 1.8 mm-wide domes sit well inside it
+sd_holes = ((2.8, 3.0), (24.8, 3.0))         # hole centres (u, v)
+sd_card_u, sd_card_w = 12.8, 11.0            # card centre along u, card width
+sd_sock_w, sd_sock_out = 14.8, 4.0           # socket body width, its face ahead of the board's front corners
+sd_pcb_t, sd_card_h = 1.6, 1.0               # NOT measured: PCB thickness, card centre above the board top
+sd_x, sd_card_z = 17.0, 39.0                 # floppy slot centre X, card plane height
+# Rail fit. The first print (0.2 a side, 0.35 headroom, 0.45 domes, and a 28 mm board) was loose on the real one.
+sd_side_cl = 0.1                             # rail wall to board edge, each side
+sd_lip_cl = 0.2                              # board top to the underside of the lips
+sd_detent = 0.55                             # dome height above the shelf
 bx, bz = -(W / 2) + 13.5, 13.5                              # badge centre
 
 C = []
@@ -152,26 +161,25 @@ c("solid.extrude", sketch="PlinthSketch", distance=2.7, operation="join", target
 
 
 # microSD remote board behind the floppy slot: it slides in from behind along two C-rails that grow from the
-# front plate, socket mouth into a pocket in the plate, and two small domes on the shelf click into its holes.
-sd_pcb_top = sd_card_z - 1.0
-sd_pcb_bot = sd_pcb_top - 1.6
-sd_x0 = sd_x - sd_sock_u                     # board's socket-side corner
-sd_y0 = sd_inset + 0.3                       # board front edge (socket overhangs it by about 0.3)
+# front plate until the socket's face stops on the inside of the plate, and two small domes on the shelf click into its holes.
+sd_pcb_top = sd_card_z - sd_card_h
+sd_pcb_bot = sd_pcb_top - sd_pcb_t
+sd_x0 = sd_x - sd_card_u                     # board's -X edge: the card lines up with the slot
+sd_y0 = t + sd_sock_out                      # board's front corners
 def sd_mount(body, dx):
-    x0, y1 = sd_x0 + dx, sd_y0 + sd_board + 2.2
-    c("solid.box", length=round(sd_sock_w + 0.4, 3), width=t + 2, height=2.2, center=[sd_x + dx, t / 2, sd_card_z - 0.05], operation="cut", targets=[body], name=f"SdMouth{dx}")
-    c("solid.box", length=sd_board + 2, width=round(t + 0.1 - sd_y0 + 0.1, 3), height=2.0, center=[round(x0 + sd_board / 2, 3), round((sd_y0 - 0.1 + t + 0.1) / 2, 3), round(sd_pcb_bot + 0.8, 3)],
-      operation="cut", targets=[body], name=f"SdBoardPocket{dx}")
-    c("solid.box", length=sd_board + 1.6, width=round(y1 - t, 3), height=1.8, center=[round(x0 + sd_board / 2, 3), round((t + y1) / 2, 3), round(sd_pcb_bot - 0.9, 3)],
+    x0, y1 = sd_x0 + dx, sd_y0 + sd_board_d + 2.2
+    # card mouth through what the floppy recess leaves of the plate; narrower than the socket, so its face stops here
+    c("solid.box", length=sd_card_w + 1, width=t + 2, height=2.2, center=[sd_x + dx, t / 2, sd_card_z], operation="cut", targets=[body], name=f"SdMouth{dx}")
+    c("solid.box", length=sd_board_w + 1.6, width=round(y1 - t, 3), height=1.8, center=[round(x0 + sd_board_w / 2, 3), round((t + y1) / 2, 3), round(sd_pcb_bot - 0.9, 3)],
       operation="join", targets=[body], name=f"SdShelf{dx}")
-    lip_z0, lip_z1 = sd_pcb_top + 0.35, sd_pcb_top + 1.7   # lip 1.35 (3 lines)
-    for sx, xe in ((-1, x0), (1, x0 + sd_board)):       # C-rails: wall 0.2 off the board edge, lip 1.2 over it
-        c("solid.box", length=1.8, width=round(y1 - t, 3), height=round(lip_z1 - (sd_pcb_bot - 1.8), 3), center=[round(xe + sx * 1.1, 3), round((t + y1) / 2, 3), round((lip_z1 + sd_pcb_bot - 1.8) / 2, 3)],
+    lip_z0, lip_z1 = sd_pcb_top + sd_lip_cl, sd_pcb_top + sd_lip_cl + 1.35   # lip 1.35 (3 lines)
+    for sx, xe in ((-1, x0), (1, x0 + sd_board_w)):     # C-rails: 1.8 wall sd_side_cl off the board edge, lip 1.2 over it
+        c("solid.box", length=1.8, width=round(y1 - t, 3), height=round(lip_z1 - (sd_pcb_bot - 1.8), 3), center=[round(xe + sx * (sd_side_cl + 0.9), 3), round((t + y1) / 2, 3), round((lip_z1 + sd_pcb_bot - 1.8) / 2, 3)],
           operation="join", targets=[body], name=f"SdRailWall{dx}{sx:+d}")
-        c("solid.box", length=1.4, width=round(y1 - t, 3), height=round(lip_z1 - lip_z0, 3), center=[round(xe - sx * 0.5, 3), round((t + y1) / 2, 3), round((lip_z0 + lip_z1) / 2, 3)],
+        c("solid.box", length=round(1.2 + sd_side_cl, 3), width=round(y1 - t, 3), height=round(lip_z1 - lip_z0, 3), center=[round(xe + sx * (sd_side_cl - 1.2) / 2, 3), round((t + y1) / 2, 3), round((lip_z0 + lip_z1) / 2, 3)],
           operation="join", targets=[body], name=f"SdRailLip{dx}{sx:+d}")
-    for i, (u, v) in enumerate(sd_holes):                # detents: 0.45 mm domes that click into the board's holes
-        c("solid.sphere", radius=1.0, center=[round(x0 + u, 3), round(sd_y0 + v, 3), round(sd_pcb_bot - 0.55, 3)], operation="join", targets=[body], name=f"SdDetent{dx}_{i}")
+    for i, (u, v) in enumerate(sd_holes):                # detents: sd_detent-high domes that click into the board's holes
+        c("solid.sphere", radius=1.0, center=[round(x0 + u, 3), round(sd_y0 + v, 3), round(sd_pcb_bot + sd_detent - 1.0, 3)], operation="join", targets=[body], name=f"SdDetent{dx}_{i}")
 sd_mount("Housing", 0)
 # FFC guide: a channel on the inside of the front plate below the TF-slot plug, so the ribbon hangs straight
 tf_x = bc + 3.65                             # TF socket centre (board x about +3.6 mm, from the photo)
@@ -360,9 +368,10 @@ SX = 330
 c("solid.box", length=16, width=2.4, height=16, center=[SX + sty_x, pc, sty_z + 2], operation="new", body_name="HolderTest", name="HolderTestPlate")
 stylus_holder("Ht", "HolderTest", SX + sty_x, sty_z, panel_back, panel_front)
 
-# microSD test: a scrap of front plate with the slot, mouth, board pocket, shelf and pins, two clips and a dummy card
+# microSD test: a scrap of front plate with the floppy recess, card mouth, shelf, rails and domes, plus a dummy card
 DX = 420
-c("solid.box", length=sd_board + 6, width=t, height=10, center=[round(DX + sd_x0 + sd_board / 2, 3), t / 2, sd_card_z], operation="new", body_name="CouponSd", name="CouponSdPlate")
+sd_cz0, sd_cz1 = sd_pcb_bot - 2.3, sd_card_z + 2.0   # plate scrap: just under the shelf to just over the floppy recess
+c("solid.box", length=sd_board_w + 6, width=t, height=round(sd_cz1 - sd_cz0, 3), center=[round(DX + sd_x0 + sd_board_w / 2, 3), t / 2, round((sd_cz0 + sd_cz1) / 2, 3)], operation="new", body_name="CouponSd", name="CouponSdPlate")
 c("solid.box", length=26, width=2.4, height=2.4, center=[DX + sd_x, round(t - 1.8, 3), sd_card_z], operation="cut", targets=["CouponSd"], name="CpSdFloppy")
 sd_mount("CouponSd", DX)
 c("solid.box", length=11, width=15, height=0.8, center=[DX + sd_x, -25, sd_card_z], operation="new", body_name="CouponSdCard", name="CouponSdCard")
