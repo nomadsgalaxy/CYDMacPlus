@@ -43,10 +43,15 @@ sd_sock_w, sd_sock_out = 14.8, 4.0           # socket body width, its face ahead
 sd_pcb_t, sd_card_h = 1.6, 1.0               # NOT measured: PCB thickness, card centre above the board top
 sd_x, sd_card_z = 17.0, 39.0                 # floppy slot centre X, card plane height
 # Rail fit. The first print (0.2 a side, 0.35 headroom, 0.45 domes, and a 28 mm board) was loose on the real one.
-# The second (0.1 a side, 0.2 headroom, 0.55 domes) jammed halfway in, on the side walls alone.
-sd_side_cl = 0.25                            # rail wall to board edge, each side
+# The second (0.1 a side, 0.2 headroom, 0.55 domes) jammed halfway in, on the side walls alone. The third (0.25 a
+# side, 0.3 domes) went all the way in but slid back out. So: in between at the walls, and the domes do the holding.
+sd_side_cl = 0.18                            # rail wall to board edge, each side
 sd_lip_cl = 0.3                              # board top to the underside of the lips
-sd_detent = 0.3                              # dome height above the shelf: a light click, the walls do the holding
+sd_detent = 0.5                              # dome height above the shelf: a firm click when the board's fully home
+# Each dome sits near the free end of a tongue cut out of the shelf, so it springs down as the board rides over it
+# instead of jamming the board against the lips (the dome is taller than the headroom).
+sd_tongue_w, sd_tongue_t, sd_tongue_gap = 3.0, 0.9, 0.6   # tongue width, thickness (2 lines), slot round it
+sd_tongue_tip = 1.5                          # free end behind the dome's centre; the root is on the front plate
 sd_lead = 0.8                                # 45-degree lead-in on the rails' and shelf's back (entry) ends
 bx, bz = -(W / 2) + 13.5, 13.5                              # badge centre
 
@@ -180,6 +185,12 @@ def sd_mount(body, dx):
           operation="join", targets=[body], name=f"SdRailWall{dx}{sx:+d}")
         c("solid.box", length=round(1.2 + sd_side_cl, 3), width=round(y1 - t, 3), height=round(lip_z1 - lip_z0, 3), center=[round(xe + sx * (sd_side_cl - 1.2) / 2, 3), round((t + y1) / 2, 3), round((lip_z0 + lip_z1) / 2, 3)],
           operation="join", targets=[body], name=f"SdRailLip{dx}{sx:+d}")
+    for i, (u, v) in enumerate(sd_holes):                # spring tongues: cut a U through the shelf, put back a thin tongue
+        xc, tip = round(x0 + u, 3), round(sd_y0 + v + sd_tongue_tip, 3)
+        c("solid.box", length=sd_tongue_w + 2 * sd_tongue_gap, width=round(tip + sd_tongue_gap - t, 3), height=1.8, center=[xc, round((t + tip + sd_tongue_gap) / 2, 3), round(sd_pcb_bot - 0.9, 3)],
+          operation="cut", targets=[body], name=f"SdTongueSlot{dx}_{i}")
+        c("solid.box", length=sd_tongue_w, width=round(tip - t + 0.3, 3), height=sd_tongue_t, center=[xc, round((t - 0.3 + tip) / 2, 3), round(sd_pcb_bot - sd_tongue_t / 2, 3)],
+          operation="join", targets=[body], name=f"SdTongue{dx}_{i}")
     for i, (u, v) in enumerate(sd_holes):                # detents: sd_detent-high domes that click into the board's holes
         c("solid.sphere", radius=1.0, center=[round(x0 + u, 3), round(sd_y0 + v, 3), round(sd_pcb_bot + sd_detent - 1.0, 3)], operation="join", targets=[body], name=f"SdDetent{dx}_{i}")
     # lead-ins where the board goes in: the walls' inner faces, the lips' undersides and the shelf's top
