@@ -111,6 +111,18 @@ def main():
     import fake_device
     import tinymacd
 
+    # Vivaldi + YouTube Music: plasma-browser-integration has the art but can't skip.
+    pbi = {"player": "pbi", "title": "Song", "playing": True, "can": {"next": False, "prev": False, "playpause": True}}
+    viv = {"player": "viv", "title": "Song | YouTube Music", "playing": True, "can": {"next": True, "prev": True, "playpause": True}}
+    other = {"player": "mpv", "title": "Other", "playing": False, "can": {"next": True, "prev": True, "playpause": True}}
+    pick = tinymacd.Mpris.control_player
+    check(pick("next", pbi, [pbi, viv, other]) == "viv" and pick("prev", pbi, [pbi, viv]) == "viv",
+          "next/prev go to the same track's player that can skip")
+    check(pick("playpause", pbi, [pbi, viv]) == "pbi", "playpause stays on the shown player")
+    check(pick("next", pbi, [pbi, dict(viv, title="Next Song"), other]) == "viv",
+          "mid-skip title mismatch: a playing player that can skip")
+    check(pick("next", pbi, [pbi, other]) == "pbi", "no capable twin: falls back to the shown player")
+
     tmp = tempfile.mkdtemp(prefix="tinymac-test-")
     os.environ["XDG_CONFIG_HOME"] = tmp  # tokens go here, not in ~/.config
     tinymacd.CONF = os.path.join(tmp, "tinymac")

@@ -349,6 +349,7 @@ class Mpris:
 
     def __init__(self):
         self.last = None  # bus name of the player on the device
+        self.tracks = []  # every player with a track, from the last poll
 
     def players(self):
         r = busctl("call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames")
@@ -374,6 +375,8 @@ class Mpris:
             "playing": status == "Playing",
             "art_url": v(md.get("mpris:artUrl"), ""),
             "vol": v(p.get("Volume")),
+            "can": {"next": v(p.get("CanGoNext"), True), "prev": v(p.get("CanGoPrevious"), True),
+                    "playpause": v(p.get("CanPause"), True) or v(p.get("CanPlay"), True)},
         }
 
     def current(self):
@@ -381,14 +384,29 @@ class Mpris:
         # A browser can show up twice: its own player (title only, " | YouTube Music" on it) and
         # plasma-browser-integration's copy with the artist, album and art. The fuller one wins.
         tracks.sort(key=lambda t: not (t["artist"] and t["album"]))
+        self.tracks = tracks
         playing = [t for t in tracks if t["playing"]]
         pick = (playing or [t for t in tracks if t["player"] == self.last] or tracks or [None])[0]
         if pick:
             self.last = pick["player"]
         return pick
 
+    @staticmethod
+    def control_player(cmd, track, tracks):
+        """The fuller player can be one that can't skip (plasma-browser-integration says
+        CanGoNext=false for YouTube Music), so send the button to a player showing the
+        same track that can do it. Falls back to the shown player."""
+        if not track:
+            return None
+        others = [t for t in tracks if t["player"] != track["player"]]
+        same = [t for t in others if t["title"] in track["title"] or track["title"] in t["title"]]
+        # Right after a skip the two copies can disagree on the title for a second or two,
+        # so next a player in the same play state, then the shown one.
+        alike = [t for t in others if t["playing"] == track["playing"]]
+        return next((t["player"] for t in [track] + same + alike if t.get("can", {}).get(cmd, True)), track["player"])
+
     def command(self, cmd, track):
-        name = (track or {}).get("player") or self.last
+        name = self.control_player(cmd, track, self.tracks) or self.last
         if not name:
             return
         method = {"playpause": "PlayPause", "next": "Next", "prev": "Previous"}.get(cmd)
