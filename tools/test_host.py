@@ -241,7 +241,7 @@ def main():
         check(wait_for(lambda: not link.inbox.empty()), "bad config answered")
         check(link.inbox.get()["type"] == "error", "a bad value gets an error")
         link.send({"type": "brightness", "level": 0.8, "source": "builtin", "screen": "on"})
-        check(wait_for(lambda: abs(dev.backlight - 0.6) < 0.01), "backlight = host 0.8 + offset -0.2")
+        check(wait_for(lambda: abs(dev.backlight - 0.28) < 0.01), "backlight = host 0.8 x brightness 0.6 + offset -0.2")
         link.send({"type": "brightness", "level": 0.8, "source": "builtin", "screen": "locked"})
         check(wait_for(lambda: abs(dev.backlight - 0.05) < 0.01), "locked host -> brightness_min")
         st, r = tinymacd.http_json("127.0.0.1", 18080, "POST", "/api/config", {"x" * 3000: 1},

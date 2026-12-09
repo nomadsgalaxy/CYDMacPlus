@@ -51,7 +51,7 @@ static const Key KEYS[] = {
     {"disk", "tmclassic", "disk", CHOICE, "real|fast", "floppy timing: like a real 800K drive, or no waiting", "real"},
     {"brightness_mode", "disp", "bmode", CHOICE, "host|auto|fixed",
      "host: follow the host's display (default); auto: the light sensor; fixed: brightness", "host"},
-    {"brightness", "disp", "blevel", NUMBER, "0|1", "the level in fixed mode, and the fallback (default 0.6)", "0.6"},
+    {"brightness", "disp", "blevel", NUMBER, "0|1", "the level in fixed mode, and the most host and auto modes go to (default 0.6)", "0.6"},
     {"brightness_offset", "disp", "boff", NUMBER, "-1|1", "added to the host's level (default 0)", "0"},
     {"brightness_min", "disp", "bmin", NUMBER, "0|1", "floor; 0 lets it turn the backlight off (default 0.05)", "0.05"},
     {"night_dim", "disp", "night", CHOICE, "on|off", "halve the backlight 22:00-7:00 with no host (default on)", "on"},

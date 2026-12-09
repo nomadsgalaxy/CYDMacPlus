@@ -163,7 +163,7 @@ One table of keys (`src/config.cpp`) shared by `tinymac.cfg`, NVS and the `confi
 | `bt_keyboard` | `on` or `off`: the Bluetooth keyboard and mouse ([`../docs/keyboard.md`](../docs/keyboard.md)) | `on`, Bluetooth build only |
 | `disk` | `real` or `fast` floppy timing | `real` |
 | `brightness_mode` | `host`, `auto` (light sensor) or `fixed` | `host` |
-| `brightness`, `brightness_offset`, `brightness_min` | 0-1, -1-1, 0-1 | 0.6, 0, 0.05 |
+| `brightness`, `brightness_offset`, `brightness_min` | 0-1, -1-1, 0-1: the fixed level and the most host/auto go to, an offset, the floor | 0.6, 0, 0.05 |
 | `night_dim` | `on` or `off`: half brightness 22:00-7:00 when no host says otherwise | `on` |
 
 ```

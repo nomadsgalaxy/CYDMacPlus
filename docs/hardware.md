@@ -42,3 +42,7 @@ Since v0.1.18 the firmware also keeps the supply's spikes down: Wi-Fi transmits 
 The backlight is PWM on GPIO 21 at 20 kHz, 11-bit. That's well above what the eye sees or the ear hears.
 
 In auto mode the brightness follows the light sensor (the LDR on GPIO 34). It moves slowly and only for a real change in the room, so noise on the sensor never shows as shimmer. In an ordinary lit room this sensor already reads 0, its floor, so auto mode can only tell "bright" from shades of dim. Before v0.1.18 that floor confused it: it worked out the room's light from its own backlight and settled at a level that had nothing to do with the room.
+
+Since v0.1.19, `brightness` (0.6 unless you change it) is the most the backlight goes to. Auto mode gives a bright room exactly that and scales down from there in a dimmer one, host mode does the same with your computer's screen, and night dimming halves whatever that comes to. Set `brightness=1` in `tinymac.cfg`, or "Brightest" on the settings page, to go to full.
+
+It saves more than the number suggests. The levels go through a 2.2 gamma so steps look even, so 60% is a PWM duty of about 33%, and the LEDs draw about a third of what they draw at full. I haven't put a meter on the backlight alone yet, so take this as a worked example rather than a measurement: if it draws 60 mA at full, 60% saves about 40 mA.

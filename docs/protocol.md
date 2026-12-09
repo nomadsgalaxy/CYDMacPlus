@@ -185,11 +185,14 @@ The host reports its own display; the device decides what to do with it.
   the display is asleep; `locked` the session is locked or the screensaver is
   up.
 - The device applies it only when `brightness_mode` is `host`:
-  `backlight = clamp(level + brightness_offset, brightness_min, 1.0)`; for
+  `backlight = clamp(level × brightness + brightness_offset, brightness_min, 1.0)`; for
   `dim` it uses half that, and for `off` or `locked` it goes to
   `brightness_min` (0 turns the backlight off). In `auto` the device uses its
-  own light sensor (the CYD has an LDR on GPIO 34) and ignores `level` but
-  still follows `off`/`locked`. In `fixed` it ignores the message.
+  own light sensor (the CYD has an LDR on GPIO 34), again times `brightness`,
+  and ignores `level` but still follows `off`/`locked`. In `fixed` it
+  ignores the message. So `brightness` is the ceiling: a full-bright host or
+  a lit room gets exactly `brightness` (0.6 unless you set it), and
+  `brightness=1` lets it go to full.
 - If the host disappears, the device goes back to its own setting after 60 s.
 
 ### Pairing and security
@@ -253,7 +256,7 @@ LittleFS), so the file, the web page and the sidecars share one vocabulary.
 | `units` | `f` or `c` | `f` | temperature units |
 | `disk` | `real` or `fast` | `real` | floppy speed in the emulator |
 | `brightness_mode` | `host`, `auto` or `fixed` | `host` | see [Brightness](#brightness) |
-| `brightness` | num 0–1 | `0.6` | the level in `fixed` mode, and the fallback |
+| `brightness` | num 0–1 | `0.6` | the level in `fixed` mode, and the most `host` and `auto` go to |
 | `brightness_offset` | num −1–1 | `0` | added to the host's level |
 | `brightness_min` | num 0–1 | `0.05` | floor; 0 lets it turn the backlight off |
 | `forget_tokens` | bool | | write-only, clears all LAN pairings |

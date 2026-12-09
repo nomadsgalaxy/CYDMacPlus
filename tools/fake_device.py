@@ -178,7 +178,7 @@ class Device:
         elif c["brightness_mode"] == "auto":
             return
         else:
-            level = min(1.0, max(c["brightness_min"], float(b.get("level", 1)) + c["brightness_offset"]))
+            level = min(1.0, max(c["brightness_min"], float(b.get("level", 1)) * c["brightness"] + c["brightness_offset"]))
             if screen == "dim":
                 level = max(c["brightness_min"], level / 2)
         if abs(level - self.backlight) > 0.001:

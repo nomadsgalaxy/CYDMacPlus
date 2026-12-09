@@ -48,7 +48,9 @@ cable back in, the app switches to USB on its own.
 **Brightness:** the Tiny Mac follows your Mac's built-in screen, goes dim
 when your Mac does, and turns down when the Mac sleeps or locks. If it's too
 bright or too dim compared to your screen, change "Brighter / dimmer" on the
-web page below. External monitors aren't read yet, so on a desktop Mac it
+web page below. With your Mac at full brightness the Tiny Mac sits at 60%,
+which saves power; set "Brightest" to 100% there if you'd like it to go to
+full. External monitors aren't read yet, so on a desktop Mac it
 only follows sleep and lock.
 
 ## On Linux

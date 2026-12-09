@@ -2,11 +2,14 @@
 // banding on a phone camera than 10 kHz), 11-bit (the most the 80 MHz clock allows at 20 kHz),
 // through a 2.2 gamma so equal steps look equal.
 // Changes fade over 300 ms. Modes and maths are docs/protocol.md, Brightness:
-//   host:  the host's level + offset, clamped to [min, 1]; half for "dim";
-//          min for "off"/"locked"; back to the device's own setting 60 s
-//          after the host goes quiet
-//   auto:  the light sensor (the LDR on GPIO 34), still following off/locked
+//   host:  the host's level x brightness + offset, clamped to [min, 1];
+//          half for "dim"; min for "off"/"locked"; back to the device's own
+//          setting 60 s after the host goes quiet
+//   auto:  the light sensor (the LDR on GPIO 34) x brightness, still
+//          following off/locked
 //   fixed: the brightness key
+// So `brightness` is the ceiling: a bright host or room gets exactly that
+// (0.6 by default, which saves power), and 1.0 lets it go to full.
 // With no host (and night_dim on), it's halved from 22:00 to 7:00.
 #include <Arduino.h>
 #include "classic.h"
@@ -21,7 +24,7 @@ static char host_screen[8] = "on";
 static uint32_t host_ms = 0;
 static String mode = "host";
 static float fixed_level = 0.6f, offset = 0, floor_level = 0.05f;
-static bool night_dim = true;
+static bool night_dim = true;  // fixed_level is the brightness key: the fixed level and the ceiling
 static float ldr_avg = -1;
 static int ldr_raw = -1;
 static uint32_t trace_until = 0;  // _bltrace: log every step until then
@@ -54,7 +57,7 @@ void backlight_begin()
     ledcAttachPin(PIN_BL, CH);
     analogSetPinAttenuation(PIN_LDR, ADC_11db);
     backlight_reload();
-    cur = target = mode == "fixed" ? fixed_level : fminf(fixed_level, 0.6f);  // no fade-in from black at boot
+    cur = target = fixed_level;  // no fade-in from black at boot
     write_duty(cur);
 }
 
@@ -106,12 +109,12 @@ void backlight_poll(int local_hour)
     } else if (asleep) {
         t = floor_level;
     } else if (mode == "host" && host_active()) {
-        t = constrain(host_level + offset, floor_level, 1.0f);
+        t = constrain(host_level * fixed_level + offset, floor_level, 1.0f);
         if (!strcmp(host_screen, "dim")) t /= 2;
     } else if (mode == "auto") {
         // Moves only for a real change in the room (5%), so noise on the LDR never shows as shimmer.
         static float auto_t = -1;
-        float want = 0.15f + 0.85f * ambient();
+        float want = fixed_level * (0.15f + 0.85f * ambient());
         if (auto_t < 0 || fabsf(want - auto_t) > 0.05f) auto_t = want;
         t = constrain(auto_t + offset, floor_level, 1.0f);
     } else {
