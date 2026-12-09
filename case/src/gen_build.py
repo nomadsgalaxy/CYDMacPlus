@@ -36,22 +36,26 @@ sleeve_len, sleeve_wall = 16.0, 1.35       # sleeve inward from the panel's inne
 # Board frame: u runs along the socket edge from the board's -X side (left as you face the Mac), v back from the
 # board's front corners. Both holes are on the socket edge, and the socket face stands well ahead of the corners.
 sd_board_w, sd_board_d = 27.6, 27.2          # width along the socket edge, depth front to back
-sd_hole = 2.9                                # hole diameter, for reference: the 1.8 mm-wide domes sit well inside it
+sd_hole = 2.9                                # hole diameter, for reference
 sd_holes = ((2.8, 3.0), (24.8, 3.0))         # hole centres (u, v)
 sd_card_u, sd_card_w = 12.8, 11.0            # card centre along u, card width
 sd_sock_w, sd_sock_out = 14.8, 4.0           # socket body width, its face ahead of the board's front corners
 sd_pcb_t, sd_card_h = 1.6, 1.0               # NOT measured: PCB thickness, card centre above the board top
 sd_x, sd_card_z = 17.0, 39.0                 # floppy slot centre X, card plane height
-# Rail fit. The first print (0.2 a side, 0.35 headroom, 0.45 domes, and a 28 mm board) was loose on the real one.
-# The second (0.1 a side, 0.2 headroom, 0.55 domes) jammed halfway in, on the side walls alone. The third (0.25 a
-# side, 0.3 domes) went all the way in but slid back out. So: in between at the walls, and the domes do the holding.
-sd_side_cl = 0.18                            # rail wall to board edge, each side
+# Rail fit. The very first mount, for a 28 mm board, was loose. Then sd-mount-test v1 (0.1 a side) jammed halfway on
+# the side walls; v2 (0.25) went in but slid out; v3 (0.18, 0.5 mm domes on tongues) held, but pushing a card in
+# shoved the board back along the rails. So v4 has a catch behind the board and wider lips.
+sd_side_cl = 0.15                            # rail wall to board edge, each side
 sd_lip_cl = 0.3                              # board top to the underside of the lips
-sd_detent = 0.5                              # dome height above the shelf: a firm click when the board's fully home
-# Each dome sits near the free end of a tongue cut out of the shelf, so it springs down as the board rides over it
-# instead of jamming the board against the lips (the dome is taller than the headroom).
-sd_tongue_w, sd_tongue_t, sd_tongue_gap = 3.0, 0.9, 0.6   # tongue width, thickness (2 lines), slot round it
-sd_tongue_tip = 1.5                          # free end behind the dome's centre; the root is on the front plate
+sd_lip_w, sd_lip_w_front = 2.2, 1.2          # lip over the board edge; narrower by the front holes, clear of their rings
+sd_ring_v = 5.6                              # back from the front corners where the hole rings end (holes at v 3.0)
+# Back catch: a hook on a spring tongue cut out of the shelf, just behind the seated board's back edge. The board
+# rides over its ramp going in (the tongue springs down), the hook pops up behind it, and a card push can't shove it
+# back. The tongue is rooted toward the front, so that push pulls it in tension. Press its tail down to take the board out.
+sd_catch_w, sd_catch_t, sd_catch_gap = 6.0, 0.9, 0.6   # tongue width, thickness (2 lines), slot round it
+sd_catch_root = 10.0                         # tongue root, ahead of the board's back edge
+sd_catch_h, sd_catch_cl = 0.8, 0.2           # hook height above the shelf, gap from the board's back edge
+sd_catch_tail = 4.0                          # tongue end behind the board's back edge: the bit you press
 sd_lead = 0.8                                # 45-degree lead-in on the rails' and shelf's back (entry) ends
 bx, bz = -(W / 2) + 13.5, 13.5                              # badge centre
 
@@ -180,25 +184,32 @@ def sd_mount(body, dx):
     c("solid.box", length=sd_board_w + 1.6, width=round(y1 - t, 3), height=1.8, center=[round(x0 + sd_board_w / 2, 3), round((t + y1) / 2, 3), round(sd_pcb_bot - 0.9, 3)],
       operation="join", targets=[body], name=f"SdShelf{dx}")
     lip_z0, lip_z1 = sd_pcb_top + sd_lip_cl, sd_pcb_top + sd_lip_cl + 1.35   # lip 1.35 (3 lines)
-    for sx, xe in ((-1, x0), (1, x0 + sd_board_w)):     # C-rails: 1.8 wall sd_side_cl off the board edge, lip 1.2 over it
+    for sx, xe in ((-1, x0), (1, x0 + sd_board_w)):     # C-rails: 1.8 wall sd_side_cl off the board edge, lips over it
         c("solid.box", length=1.8, width=round(y1 - t, 3), height=round(lip_z1 - (sd_pcb_bot - 1.8), 3), center=[round(xe + sx * (sd_side_cl + 0.9), 3), round((t + y1) / 2, 3), round((lip_z1 + sd_pcb_bot - 1.8) / 2, 3)],
           operation="join", targets=[body], name=f"SdRailWall{dx}{sx:+d}")
-        c("solid.box", length=round(1.2 + sd_side_cl, 3), width=round(y1 - t, 3), height=round(lip_z1 - lip_z0, 3), center=[round(xe + sx * (sd_side_cl - 1.2) / 2, 3), round((t + y1) / 2, 3), round((lip_z0 + lip_z1) / 2, 3)],
+        c("solid.box", length=round(sd_lip_w_front + sd_side_cl, 3), width=round(y1 - t, 3), height=round(lip_z1 - lip_z0, 3), center=[round(xe + sx * (sd_side_cl - sd_lip_w_front) / 2, 3), round((t + y1) / 2, 3), round((lip_z0 + lip_z1) / 2, 3)],
           operation="join", targets=[body], name=f"SdRailLip{dx}{sx:+d}")
-    for i, (u, v) in enumerate(sd_holes):                # spring tongues: cut a U through the shelf, put back a thin tongue
-        xc, tip = round(x0 + u, 3), round(sd_y0 + v + sd_tongue_tip, 3)
-        c("solid.box", length=sd_tongue_w + 2 * sd_tongue_gap, width=round(tip + sd_tongue_gap - t, 3), height=1.8, center=[xc, round((t + tip + sd_tongue_gap) / 2, 3), round(sd_pcb_bot - 0.9, 3)],
-          operation="cut", targets=[body], name=f"SdTongueSlot{dx}_{i}")
-        c("solid.box", length=sd_tongue_w, width=round(tip - t + 0.3, 3), height=sd_tongue_t, center=[xc, round((t - 0.3 + tip) / 2, 3), round(sd_pcb_bot - sd_tongue_t / 2, 3)],
-          operation="join", targets=[body], name=f"SdTongue{dx}_{i}")
-    for i, (u, v) in enumerate(sd_holes):                # detents: sd_detent-high domes that click into the board's holes
-        c("solid.sphere", radius=1.0, center=[round(x0 + u, 3), round(sd_y0 + v, 3), round(sd_pcb_bot + sd_detent - 1.0, 3)], operation="join", targets=[body], name=f"SdDetent{dx}_{i}")
+        # wider lip behind the hole rings
+        c("solid.box", length=round(sd_lip_w - sd_lip_w_front, 3), width=round(y1 - sd_y0 - sd_ring_v, 3), height=round(lip_z1 - lip_z0, 3), center=[round(xe - sx * (sd_lip_w_front + sd_lip_w) / 2, 3), round((sd_y0 + sd_ring_v + y1) / 2, 3), round((lip_z0 + lip_z1) / 2, 3)],
+          operation="join", targets=[body], name=f"SdRailLipWide{dx}{sx:+d}")
+    # back catch: cut a U through the shelf, put back a thin tongue, then the hook and its ramp on top
+    xc, yb = round(x0 + sd_board_w / 2, 3), sd_y0 + sd_board_d          # yb: the board's back edge
+    yr, ye = yb - sd_catch_root, yb + sd_catch_tail
+    c("solid.box", length=sd_catch_w + 2 * sd_catch_gap, width=round(ye + 1 - yr, 3), height=1.8, center=[xc, round((yr + ye + 1) / 2, 3), round(sd_pcb_bot - 0.9, 3)],
+      operation="cut", targets=[body], name=f"SdCatchSlot{dx}")
+    c("solid.box", length=sd_catch_w, width=round(ye - yr + 0.3, 3), height=sd_catch_t, center=[xc, round((yr - 0.3 + ye) / 2, 3), round(sd_pcb_bot - sd_catch_t / 2, 3)],
+      operation="join", targets=[body], name=f"SdCatchTongue{dx}")
+    yh, zb, h = yb + sd_catch_cl, sd_pcb_bot, sd_catch_h                # hook face; ramp 1:2 behind a 1 mm flat
+    c("sketch.create", plane="YZ", offset=round(xc - sd_catch_w / 2, 3), name=f"SdCatchHookSketch{dx}")
+    c("sketch.line", points=[[round(yh, 3), round(zb - 0.3, 3)], [round(yh, 3), round(zb + h, 3)], [round(yh + 1, 3), round(zb + h, 3)], [round(yh + 1 + 2 * h, 3), round(zb, 3)], [round(yh + 1 + 2 * h, 3), round(zb - 0.3, 3)]], closed=True)
+    c("sketch.finish")
+    c("solid.extrude", sketch=f"SdCatchHookSketch{dx}", distance=sd_catch_w, operation="join", targets=[body], name=f"SdCatchHook{dx}")
     # lead-ins where the board goes in: the walls' inner faces, the lips' undersides and the shelf's top
     walls = [[round(xe + sx * sd_side_cl, 3), round(y1, 3), round(sd_pcb_bot + (sd_pcb_t + sd_lip_cl) / 2, 3)] for sx, xe in ((-1, x0), (1, x0 + sd_board_w))]
     c("solid.chamfer", body=body, edges=walls, distance=sd_lead, tangent_chain=False, name=f"SdWallLeadIn{dx}")
     lips = [[round(xe - sx * 0.5, 3), round(y1, 3), round(sd_pcb_top + sd_lip_cl, 3)] for sx, xe in ((-1, x0), (1, x0 + sd_board_w))]
     c("solid.chamfer", body=body, edges=lips, distance=round(sd_lead * 0.6, 3), tangent_chain=False, name=f"SdLipLeadIn{dx}")
-    c("solid.chamfer", body=body, edges=[[round(x0 + sd_board_w / 2, 3), round(y1, 3), round(sd_pcb_bot, 3)]], distance=round(sd_lead * 0.6, 3), tangent_chain=False, name=f"SdShelfLeadIn{dx}")
+    c("solid.chamfer", body=body, edges=[[round(x0 + 6, 3), round(y1, 3), round(sd_pcb_bot, 3)], [round(x0 + sd_board_w - 6, 3), round(y1, 3), round(sd_pcb_bot, 3)]], distance=round(sd_lead * 0.6, 3), tangent_chain=False, name=f"SdShelfLeadIn{dx}")
 sd_mount("Housing", 0)
 # FFC guide: a channel on the inside of the front plate below the TF-slot plug, so the ribbon hangs straight
 tf_x = bc + 3.65                             # TF socket centre (board x about +3.6 mm, from the photo)

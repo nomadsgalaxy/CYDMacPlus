@@ -36,7 +36,7 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 | Housing | Front face down | 3h 20m | 152.4 g |
 | Back panel | Outside face down, buttons, stalks and stylus sleeve included | 1h 51m | 37.1 g |
 | Screw boss test | Front face down, like the housing | 9m | 1.7 g |
-| microSD mount test | Front face down, like the housing | 24m | 3.2 g |
+| microSD mount test | Front face down, like the housing | 25m | 3.3 g |
 | Accents (mask + badge) | Flat | 6m | 2.5 g |
 | Test coupon | Hook, jack, button and holder plates flat; catch, SD mount and screw bosses upright | 47m | 14.5 g |
 | Button and holder quick test | Both outside face down | 13m | 3.3 g |
@@ -163,8 +163,8 @@ A UCTRONICS-style microSD extension puts the card where the floppy went. The con
 
 - **Where it sits:** the remote board lies flat behind the floppy slot, components up, socket facing forward. The socket's face rests on the inside of the front plate, and the card lines up with the middle of the slot. A latched card ends about 0.3 mm behind the front face, inside the floppy recess. Push it with a fingernail to latch or release it, then pull it out by its end. The slot keeps the floppy-slot look: a 26 mm recess with a 12 mm card mouth in its middle.
 - **The board:** it's about 27.6 x 27.2 mm, a little under the listing's 28 x 28. Both holes are on the socket edge, one in each front corner, and the socket's face stands about 4 mm ahead of those corners. These numbers come off a photo against a steel rule, checked on the card's 11 mm width, so they're good to about 0.3 mm.
-- **Mount:** the board slides in from behind. A shelf grows from the inside of the front plate, with a C-shaped rail down each side: the board's edges run under 1.2 mm-deep, 1.35 mm-thick lips with 0.18 mm side play and 0.3 mm of headroom. The back (entry) ends of the walls, lips and shelf have a 45-degree lead-in, so the board finds its way in. It goes in until the socket's face stops on the plate either side of the card mouth. Two 0.5 mm domes then click into the board's two holes and hold it. Each dome sits near the free end of a 3 mm-wide, 0.9 mm-thick tongue cut out of the shelf (rooted on the front plate, with a 0.6 mm slot round it), so it springs down as the board rides over it instead of jamming the board against the lips. The board slides freely until the last 3 mm, clicks home, and comes out with a deliberate tug. No clips, no glue, no screws.
-- **Printing it:** the housing prints front face down, so the rails stand upright in print and need no supports.
+- **Mount:** the board slides in from behind. A shelf grows from the inside of the front plate, with a C-shaped rail down each side. The board's edges run under 1.35 mm-thick lips with 0.15 mm side play and 0.3 mm of headroom. The lips reach 2.2 mm over the board edge, and step back to 1.2 mm along the front 5.6 mm so they stay off the hole rings. That keeps them well clear of the socket and the ribbon connector. The back (entry) ends of the walls, lips and shelf have a 45-degree lead-in. The board goes in until the socket's face stops on the plate either side of the card mouth, and that stop takes the forward push. A catch behind the board takes the backward push: a 0.8 mm hook on a 6 mm-wide, 0.9 mm-thick spring tongue cut out of the middle of the shelf. Going in, the board rides over the hook's ramp and presses the tongue down. When it's fully home, the hook pops up behind its back edge, so pushing a card in can't shove the board back. The tongue is rooted toward the front, so that push pulls it straight, not bends it. To take the board out, press the tongue's tail down (it sticks out 2 mm behind the rails) and slide the board back. No clips, no glue, no screws.
+- **Printing it:** the housing prints front face down, so the rails stand upright in print and need no supports. The catch tongue stands upright too, with its slot round it. The hook's front face is the only overhang, 0.8 mm (under two lines), and it prints fine without support.
 
 ![SD rails](renders/render-floppy-sd.png)
 - **Cable:**
@@ -175,14 +175,15 @@ A UCTRONICS-style microSD extension puts the card where the floppy went. The con
 - **First fit, and what changed:** the first mount was built for a 28 mm board with the socket nearly flush with its front edge and the holes in opposite corners. On the real board that left it loose and put the card off the slot. The mount now follows the real board.
 - **Second fit:** the card lined up and sat right at the front, and that's kept as it was. But the rails were too tight: at 0.1 mm a side the side walls alone stopped the board about halfway in. (The domes weren't it: they sit near the front, so the board only reaches them in the last few millimetres.) The rails went to 0.25 mm a side and 0.3 mm under the lips, with lead-ins on the entry ends, and the domes dropped to 0.3 mm.
 - **Third fit:** that went all the way in, but slid back out too easily. Now the walls are in between at 0.18 mm a side, and the holding is the detents' job: 0.5 mm domes on spring tongues, which click only when the board is fully home. The lip headroom, the lead-ins, the front and the alignment are unchanged.
-- **Testing it:** print `3mf/sd-mount-test.3mf` (about 25 minutes) and slide the real board in with a card. It should go in with light pressure, click once at the end, and not rattle. The card should come out the middle of the slot and latch and release with a fingernail. Everything is at the top of `src/gen_build.py`:
-  - Too tight or too loose side to side: `sd_side_cl` (each side). Up and down: `sd_lip_cl`. A weak or hard click: `sd_detent` (dome height), or `sd_tongue_t` (tongue stiffness).
+- **Fourth fit:** v3 held better, but pushing a card into the push-push socket still shoved the board back along the rails. So v4 swaps the domes for the back catch, widens the lips from 1.2 to 2.2 mm so the board slots in and can't lift, and tightens the walls to 0.15 mm a side.
+- **Testing it:** print `3mf/sd-mount-test.3mf` (about 25 minutes) and slide the real board in with a card. It should go in with light pressure and click once at the end, when the hook pops up behind it. It shouldn't rattle, and pushing a card in shouldn't move it. The card should come out the middle of the slot and latch and release with a fingernail. Everything is at the top of `src/gen_build.py`:
+  - Too tight or too loose side to side: `sd_side_cl` (each side). Up and down: `sd_lip_cl`. The catch: `sd_catch_h` (hook height), `sd_catch_t` (tongue stiffness) and `sd_catch_cl` (gap behind the board). How far the lips reach over the board: `sd_lip_w`.
   - Card off the middle of the slot left or right: `sd_card_u` (raise it to move the card left as you face the Mac).
   - Card too high or low in the slot: `sd_card_h` (card centre above the board top) and `sd_pcb_t`. Neither was measured: they're 1.0 and 1.6.
   - Board sitting too far back or forward: `sd_sock_out`, the socket's face ahead of the board's front corners.
 
 **Assembly order**
-1. Slide the remote board into its rails from behind, socket first and components up, until the socket stops on the front plate and both detents click into its holes.
+1. Slide the remote board into its rails from behind, socket first and components up, until the socket stops on the front plate and the catch clicks up behind it.
 2. Plug the ribbon into the remote board, then the plug into the CYD's TF slot.
 3. Lay the CYD face-down on its four bosses and screw it down with the four M3 screws.
 4. Route the ribbon down the guide channel, then fit the USB-C cable and the back panel.
