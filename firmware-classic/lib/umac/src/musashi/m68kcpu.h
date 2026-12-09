@@ -1994,6 +1994,7 @@ static inline void m68ki_exception_1010(void)
 }
 
 /* Exception for F-Line instructions */
+void umac_line_f(unsigned int pc, unsigned int op);
 static inline void m68ki_exception_1111(void)
 {
 	uint sr;
@@ -2004,6 +2005,7 @@ static inline void m68ki_exception_1111(void)
 					 m68ki_disassemble_quick(ADDRESS_68K(REG_PPC))));
 #endif
 
+	umac_line_f(ADDRESS_68K(REG_PPC), REG_IR);  /* Tiny Mac: the Mac's "ID = 10" bomb, logged */
 	sr = m68ki_init_exception();
 	m68ki_stack_frame_0000(REG_PPC, sr, EXCEPTION_1111);
 	m68ki_jump_vector(EXCEPTION_1111);

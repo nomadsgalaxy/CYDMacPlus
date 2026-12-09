@@ -725,6 +725,9 @@ void    umac_reset(void)
         m68k_pulse_reset();
 }
 
+/* Tiny Mac: called with a line-F opcode (the Mac's "ID = 10") before its exception. */
+void __attribute__((weak)) umac_line_f(unsigned int pc, unsigned int op) { (void)pc; (void)op; }
+
 /* Called by the disc code when an eject op happens. */
 void __attribute__((weak)) umac_disc_ejected(int drive)
 {

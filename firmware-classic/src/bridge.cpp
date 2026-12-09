@@ -418,8 +418,10 @@ static void apply_config_message(JsonObject in)
 }
 
 // USB only (trusted, like the cable itself): write a file onto the card in
-// acknowledged chunks, {"type":"_sdput","path":..,"off":..,"data":base64}.
-// off 0 starts the file over. For loading updates and disks without moving
+// acknowledged chunks, {"type":"_sdput","path":..,"off":..,"data":base64,"crc":"8 hex"}.
+// off 0 starts the file over. crc (optional) is the chunk's CRC-32: a byte
+// the serial line got wrong can still be valid base64, so a chunk that
+// doesn't match isn't written. For loading updates and disks without moving
 // the card.
 static void sd_put(JsonDocument &doc)
 {
@@ -429,7 +431,9 @@ static void sd_put(JsonDocument &doc)
     uint8_t *buf = (uint8_t *)malloc(1600);  // only while a chunk is being written
     size_t n = 0;
     const char *why = !buf ? "no memory" : !card ? "no card" : (*path != '/' || strstr(path, "..")) ? "bad path"
-                    : mbedtls_base64_decode(buf, 1600, &n, (const unsigned char *)data, strlen(data)) ? "bad data" : nullptr;
+                    : mbedtls_base64_decode(buf, 1600, &n, (const unsigned char *)data, strlen(data)) ? "bad data"
+                    : (doc["crc"].is<const char *>() && strtoul(doc["crc"], nullptr, 16) != crc32_le(0, buf, n)) ? "bad crc"
+                    : nullptr;
     bool ok = !why;
     if (!ok) n = 0;
     if (ok) {
@@ -453,6 +457,70 @@ static void sd_put(JsonDocument &doc)
     snprintf(reply, sizeof(reply), "{\"type\":\"_sdput\",\"ok\":%s,\"next\":%u,\"why\":\"%s\"}", ok ? "true" : "false",
              (unsigned)(off + n), why ? why : "");
     bridge_send_line(reply);
+}
+
+// USB only: the size of a file on the card and the CRC-32 of each 32 KB of
+// it, {"type":"_sdsum","path":..}, to check a file sent with _sdput.
+static void sd_sum(const char *path)
+{
+    JsonDocument out;
+    out["type"] = "_sdsum";
+    uint8_t *buf = (uint8_t *)malloc(512);
+    if (buf && card && *path == '/' && !strstr(path, "..")) {
+        classic_pause(true);
+        card_disk_suspend();
+        File f = card->open(path);
+        if (f) {
+            out["size"] = f.size();
+            JsonArray crcs = out["crc"].to<JsonArray>();
+            uint32_t crc = 0, in_block = 0;
+            char hex[9];
+            for (int n; (n = f.read(buf, 512)) > 0;) {
+                crc = crc32_le(crc, buf, n);
+                if ((in_block += n) == 32768 || f.available() == 0) {
+                    snprintf(hex, sizeof(hex), "%08x", (unsigned)crc);
+                    crcs.add(hex);
+                    crc = in_block = 0;
+                }
+            }
+        }
+        f.close();
+        card_disk_resume();
+        classic_pause(false);
+    }
+    free(buf);
+    String line;
+    serializeJson(out, line);
+    bridge_send_line(line.c_str());
+}
+
+// USB only: up to 1 KB of a file on the card, {"type":"_sdread","path":..,"off":..,"len":..}, as base64.
+static void sd_read(const char *path, size_t off, size_t len)
+{
+    JsonDocument out;
+    out["type"] = "_sdread";
+    out["off"] = off;
+    if (len > 1024) len = 1024;
+    uint8_t *buf = (uint8_t *)malloc(len);
+    unsigned char *b64 = (unsigned char *)malloc(len * 4 / 3 + 8);
+    if (buf && b64 && card && *path == '/' && !strstr(path, "..")) {
+        classic_pause(true);
+        card_disk_suspend();
+        File f = card->open(path);
+        size_t n = f && f.seek(off) ? f.read(buf, len) : 0;
+        f.close();
+        card_disk_resume();
+        classic_pause(false);
+        size_t olen = 0;
+        mbedtls_base64_encode(b64, len * 4 / 3 + 8, &olen, buf, n);
+        b64[olen] = 0;
+        out["data"] = (const char *)b64;
+    }
+    free(buf);
+    free(b64);
+    String line;
+    serializeJson(out, line);
+    bridge_send_line(line.c_str());
 }
 
 static void handle_line(char *line, size_t len)
@@ -556,6 +624,8 @@ static void handle_line(char *line, size_t len)
     else if (!strcmp(type, "_card") && reply_link == LINK_USB) card_test_set_out(doc["out"] | false);
     else if (!strcmp(type, "_ota") && reply_link == LINK_USB) tmu_request_update();  // check GitHub at the next boot
     else if (!strcmp(type, "_sdput") && reply_link == LINK_USB) sd_put(doc);
+    else if (!strcmp(type, "_sdsum") && reply_link == LINK_USB) sd_sum(doc["path"] | "");
+    else if (!strcmp(type, "_sdread") && reply_link == LINK_USB) sd_read(doc["path"] | "", doc["off"] | 0, doc["len"] | 512);
     else if (!strcmp(type, "_sdrm") && reply_link == LINK_USB) {  // USB only: delete a file on the card
         const char *path = doc["path"] | "";
         bool ok = card && *path == '/' && !strstr(path, "..");

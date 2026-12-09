@@ -420,6 +420,26 @@ void classic_mouse_rel(int dx, int dy, int btn)
     }
 }
 
+// The Mac's "ID = 10" bomb is a line-F opcode: say where it ran, with the
+// registers and the code around it, so a crash can be found from the log.
+extern "C" unsigned int m68k_get_reg(void *context, int reg);  // musashi/m68k.h: D0-D7 0-7, A0-A7 8-15
+extern "C" void umac_line_f(unsigned int pc, unsigned int op)
+{
+    static int said = 0;
+    if (said++ >= 4) return;
+    char app[32] = "";
+    uint8_t n = RAM_RD8(0x910);
+    for (int i = 0; i < n && i < 31; i++) app[i] = RAM_RD8(0x911 + i), app[i + 1] = 0;
+    Serial.printf("[cpu] line-F %04x at %06x in \"%s\"\n[cpu] D:", op, pc, app);
+    for (int r = 0; r < 8; r++) Serial.printf(" %08x", m68k_get_reg(nullptr, r));
+    Serial.print("\n[cpu] A:");
+    for (int r = 8; r < 16; r++) Serial.printf(" %08x", m68k_get_reg(nullptr, r));
+    Serial.print("\n[cpu] code:");
+    for (int a = (int)(pc & 0xfffffe) - 16; a < (int)(pc & 0xfffffe) + 16; a += 2)
+        Serial.printf(" %04x", a >= 0 && (uint32_t)a + 1 < RAM_SIZE ? RAM_RD16(a) : 0);
+    Serial.println();
+}
+
 static void apply_mouse()
 {
     static int hold = 0;
@@ -1219,7 +1239,10 @@ static void floppy(int x, int y, int u, bool question)
     tft.drawRect(x + 4 * u, y, 7 * u, 5 * u, TFT_BLACK);            // shutter
     tft.fillRect(x + 8 * u, y + u, 2 * u, 3 * u, TFT_BLACK);        // its window
     tft.drawRect(x + 3 * u, y + 8 * u, 10 * u, 8 * u - 1, TFT_BLACK);  // label
-    if (question) tft.drawCentreString("?", x + 8 * u, y + 9 * u, 4);
+    if (question) {
+        tft.setTextColor(TFT_BLACK);  // no background: font 4's box is taller than the label and stuck out below the disk
+        tft.drawCentreString("?", x + 8 * u, y + 9 * u, 4);
+    }
 }
 
 // No ROM on the card or in flash: like a Mac with no startup disk, a grey
@@ -1512,8 +1535,17 @@ void classic_stop_mac_for_update()
                   (unsigned)ESP.getMaxAllocHeap());
 }
 
+// Stop the Mac at the end of its slice, and wait until it has: callers then
+// use the card, which the Mac's paging and disk reads share. A slice can take
+// seconds while the ROM's memory test pages 2 MB through the card, and _sdput
+// that went ahead after a 1 s timeout wrote a disk image with 384 zero bytes
+// in it (the Finder bombed with ID = 10). Not on the Mac's own core, and not
+// before the Mac has started: nothing to wait for there.
 void classic_pause(bool p)
 {
     emu_paused = p;
-    for (uint32_t t0 = millis(); p && !emu_parked && millis() - t0 < 1000;) delay(1);  // core 1 finishes its slice
+    if (!p || !mac_start_ms || xPortGetCoreID() == ARDUINO_RUNNING_CORE) return;
+    uint32_t t0 = millis();
+    while (!emu_parked && millis() - t0 < 30000) delay(1);
+    if (!emu_parked) Serial.println("[classic] the Mac didn't stop within 30 s");
 }
