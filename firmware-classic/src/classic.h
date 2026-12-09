@@ -96,6 +96,7 @@ int classic_touch_offset();
 // backlight.cpp
 void backlight_begin();
 void backlight_reload();
+void backlight_trace(uint32_t ms);
 void backlight_host(float level, const char *screen);
 void backlight_poll(int local_hour);
 void backlight_sweep();

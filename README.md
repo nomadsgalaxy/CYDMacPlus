@@ -21,6 +21,7 @@ These come off a real board running the Classic firmware (0.1.16, and 0.1.17 for
 - Your own Mac Plus ROM and a System disk. Apple never released either, so nothing Apple-made comes with this project, not in the repo, the releases or the flasher. [`docs/sd-card.md`](docs/sd-card.md) has the checksums the board accepts and how to lay out the card.
 - The printed case, if you want one. [`case/PRINT.md`](case/PRINT.md) has the print settings, assembly and parts list. Besides the board and its cables, it takes four M3x6 thread-forming screws for plastic (pan or button head; plain M3 machine screws work too).
 - A USB cable that carries data, for the first install.
+- A 5 V/1 A USB-A power supply and a USB-A to USB-C cable. USB-C chargers (PD bricks) may not turn the board on; [`docs/hardware.md`](docs/hardware.md) explains why and what to do.
 
 ## Getting it running
 

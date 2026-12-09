@@ -1360,7 +1360,11 @@ void setup()
     pinMode(PIN_BOOT, INPUT_PULLUP);
     Serial.printf("\n[classic] Tiny Mac Classic %s: Mac Plus, %uK RAM, %ux%u screen\n", CLASSIC_FW_VERSION,
                   (unsigned)(RAM_SIZE / 1024), DISP_WIDTH, DISP_HEIGHT);
-    Serial.printf("[classic] reset reason %d\n", (int)esp_reset_reason());
+    static const char *why[] = {"unknown", "power-on or EN (the USB adapter pulses EN when a host opens the port)",
+                                "external", "software", "panic", "interrupt watchdog", "task watchdog", "watchdog",
+                                "deep sleep", "BROWNOUT: the supply sagged", "SDIO"};
+    int rr = (int)esp_reset_reason();
+    Serial.printf("[classic] reset reason %d, %s\n", rr, rr >= 0 && rr <= 10 ? why[rr] : "?");
     Serial.printf("[classic] heap at boot: free %u largest %u\n", (unsigned)heap_caps_get_free_size(CAPS),
                   (unsigned)heap_caps_get_largest_free_block(CAPS));
 
@@ -1393,6 +1397,12 @@ void setup()
     net_load_config();
     touch_begin();
     prefs.begin("tmclassic", false);
+    {  // the last few reset reasons, newest first, so an old brownout (9) still shows
+        String h = String(rr) + " " + prefs.getString("resets", "");
+        if (h.length() > 24) h = h.substring(0, h.lastIndexOf(' ', 24));
+        prefs.putString("resets", h);
+        Serial.printf("[classic] reset reasons, newest first: %s\n", h.c_str());
+    }
     touch_mode = prefs.getInt("tmode", TOUCH_DIRECT);
     touch_offset = prefs.getInt("toff", 0);
     bool have_cal = touch_load_cal();

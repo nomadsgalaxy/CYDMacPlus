@@ -612,6 +612,7 @@ static void handle_line(char *line, size_t len)
     else if (!strcmp(type, "_touch")) classic_inject_touch(doc["x"] | 0, doc["y"] | 0, doc["down"] | false);
     else if (!strcmp(type, "_stats")) classic_print_stats();
     else if (!strcmp(type, "_blsweep")) backlight_sweep();
+    else if (!strcmp(type, "_bltrace")) backlight_trace(doc["ms"] | 5000);
     else if (!strcmp(type, "_touchdiag")) touch_diag();
     else if (!strcmp(type, "_keys") && reply_link == LINK_USB) {  // type Plus keyboard bytes, as a keyboard would
         void classic_type_keys(const uint8_t *, int);

@@ -43,6 +43,15 @@ void net_load_config()
     cfg.fahrenheit = p.getString("units", "f") != "c";
     cfg.utc_offset = p.getInt("utcoff", 0);
     p.end();
+    // Wi-Fi's transmit bursts (~240 mA at the default 19.5 dBm) are the
+    // biggest spikes a weak USB supply sees. 15 dBm costs ~4.5 dB of range.
+    static bool hooked = false;
+    if (!hooked) {
+        hooked = true;
+        auto lower = [](arduino_event_id_t, arduino_event_info_t) { WiFi.setTxPower(WIFI_POWER_15dBm); };
+        WiFi.onEvent(lower, ARDUINO_EVENT_WIFI_STA_START);
+        WiFi.onEvent(lower, ARDUINO_EVENT_WIFI_AP_START);
+    }
 }
 
 // Up to NET_SAVED networks, newest first. The first keeps the original NVS
@@ -300,8 +309,8 @@ void net_poll()
     }
     if (state != NET_ONLINE) {
         state = NET_ONLINE;
-        Serial.printf("[net] online: %s, signal %d dBm, heap free %u, largest %u\n",
-                      WiFi.localIP().toString().c_str(), WiFi.RSSI(), (unsigned)ESP.getFreeHeap(),
+        Serial.printf("[net] online: %s, signal %d dBm, transmit %.1f dBm, heap free %u, largest %u\n",
+                      WiFi.localIP().toString().c_str(), WiFi.RSSI(), WiFi.getTxPower() / 4.0f, (unsigned)ESP.getFreeHeap(),
                       (unsigned)ESP.getMaxAllocHeap());
         if (!ntp_started) {
             configTime(0, 0, "pool.ntp.org", "time.google.com");
