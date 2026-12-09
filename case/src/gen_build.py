@@ -50,7 +50,7 @@ sd_slot_bevel, sd_slot_dip = 0.8, 1.2        # 45-degree bevel round the front; 
 # the side walls; v2 (0.25) went in but slid out; v3 (0.18, 0.5 mm domes on tongues) held, but pushing a card in
 # shoved the board back along the rails. So v4 got a catch behind the board and wider lips; the friction was right,
 # but the catch sat under the board (its face was only 0.2 behind a back edge guessed from a photo). v5 moved it back
-# and worked; v6 widens it across most of the back edge.
+# and worked; v6 widened it across most of the back edge; v7 makes its tongue stiffer and its hook taller.
 sd_side_cl = 0.15                            # rail wall to board edge, each side
 sd_lip_cl = 0.3                              # board top to the underside of the lips
 sd_lip_w, sd_lip_w_front = 2.2, 1.2          # lip over the board edge; narrower by the front holes, clear of their rings
@@ -59,10 +59,10 @@ sd_ring_v = 5.6                              # back from the front corners where
 # rides over its ramp going in (the tongue springs down), the hook pops up behind it, and a card push can't shove it
 # back. The tongue is rooted toward the front, so that push pulls it in tension. Press its tail down to take the board out.
 sd_catch_w, sd_catch_t, sd_catch_gap = 24.0, 0.9, 0.6  # tongue width (leaves 1.2 of shelf inside each wall), thickness (2 lines), slot round it
-sd_catch_root = 16.0                         # tongue root, ahead of the board's back edge: 4x v5's width at 1.6x its length is about as stiff
-sd_catch_h = 1.1                             # hook height above the shelf: most of the 1.6 PCB, even with it lifted 0.3 to the lips
+sd_catch_root = 12.0                         # tongue root, ahead of the board's back edge: about 2.2x as stiff as v6's 16 (k ~ 1/L^3)
+sd_catch_h, sd_catch_top = 1.5, 1.5          # hook height above the shelf (stays under the PCB's top), and its flat top's depth
 sd_catch_cl = 1.0                            # hook face behind the board's back edge as modelled (27.2 deep; the listing says 28)
-sd_catch_tail = 2.0                          # tongue past the foot of the ramp: the bit you press
+sd_catch_tail = 3.0                          # tongue past the foot of the ramp: the bit you press
 sd_lead = 0.8                                # 45-degree lead-in on the rails' and shelf's back (entry) ends
 bx, bz = -(W / 2) + 13.5, 13.5                              # badge centre
 
@@ -208,14 +208,14 @@ def sd_mount(body, dx):
           operation="join", targets=[body], name=f"SdRailLipWide{dx}{sx:+d}")
     # back catch: cut a U through the shelf, put back a thin tongue, then the hook and its ramp on top
     xc, yb = round(x0 + sd_board_w / 2, 3), sd_y0 + sd_board_d          # yb: the board's back edge
-    yh, zb, h = yb + sd_catch_cl, sd_pcb_bot, sd_catch_h                # hook face; ramp 1:2 behind a 1 mm flat
-    yr, ye = yb - sd_catch_root, yh + 1 + 2 * h + sd_catch_tail
+    yh, zb, h, f = yb + sd_catch_cl, sd_pcb_bot, sd_catch_h, sd_catch_top   # hook face; ramp 1:2 behind the flat top
+    yr, ye = yb - sd_catch_root, yh + f + 2 * h + sd_catch_tail
     c("solid.box", length=sd_catch_w + 2 * sd_catch_gap, width=round(ye + 1 - yr, 3), height=1.8, center=[xc, round((yr + ye + 1) / 2, 3), round(sd_pcb_bot - 0.9, 3)],
       operation="cut", targets=[body], name=f"SdCatchSlot{dx}")
     c("solid.box", length=sd_catch_w, width=round(ye - yr + 0.3, 3), height=sd_catch_t, center=[xc, round((yr - 0.3 + ye) / 2, 3), round(sd_pcb_bot - sd_catch_t / 2, 3)],
       operation="join", targets=[body], name=f"SdCatchTongue{dx}")
     c("sketch.create", plane="YZ", offset=round(xc - sd_catch_w / 2, 3), name=f"SdCatchHookSketch{dx}")
-    c("sketch.line", points=[[round(yh, 3), round(zb - 0.3, 3)], [round(yh, 3), round(zb + h, 3)], [round(yh + 1, 3), round(zb + h, 3)], [round(yh + 1 + 2 * h, 3), round(zb, 3)], [round(yh + 1 + 2 * h, 3), round(zb - 0.3, 3)]], closed=True)
+    c("sketch.line", points=[[round(yh, 3), round(zb - 0.3, 3)], [round(yh, 3), round(zb + h, 3)], [round(yh + f, 3), round(zb + h, 3)], [round(yh + f + 2 * h, 3), round(zb, 3)], [round(yh + f + 2 * h, 3), round(zb - 0.3, 3)]], closed=True)
     c("sketch.finish")
     c("solid.extrude", sketch=f"SdCatchHookSketch{dx}", distance=sd_catch_w, operation="join", targets=[body], name=f"SdCatchHook{dx}")
     # lead-ins where the board goes in: the walls' inner faces, the lips' undersides and the shelf's top
