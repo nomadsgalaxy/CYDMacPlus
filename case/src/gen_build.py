@@ -43,9 +43,11 @@ sd_sock_w, sd_sock_out = 14.8, 4.0           # socket body width, its face ahead
 sd_pcb_t, sd_card_h = 1.6, 1.0               # NOT measured: PCB thickness, card centre above the board top
 sd_x, sd_card_z = 17.0, 39.0                 # floppy slot centre X, card plane height
 # Rail fit. The first print (0.2 a side, 0.35 headroom, 0.45 domes, and a 28 mm board) was loose on the real one.
-sd_side_cl = 0.1                             # rail wall to board edge, each side
-sd_lip_cl = 0.2                              # board top to the underside of the lips
-sd_detent = 0.55                             # dome height above the shelf
+# The second (0.1 a side, 0.2 headroom, 0.55 domes) jammed halfway in, on the side walls alone.
+sd_side_cl = 0.25                            # rail wall to board edge, each side
+sd_lip_cl = 0.3                              # board top to the underside of the lips
+sd_detent = 0.3                              # dome height above the shelf: a light click, the walls do the holding
+sd_lead = 0.8                                # 45-degree lead-in on the rails' and shelf's back (entry) ends
 bx, bz = -(W / 2) + 13.5, 13.5                              # badge centre
 
 C = []
@@ -180,6 +182,12 @@ def sd_mount(body, dx):
           operation="join", targets=[body], name=f"SdRailLip{dx}{sx:+d}")
     for i, (u, v) in enumerate(sd_holes):                # detents: sd_detent-high domes that click into the board's holes
         c("solid.sphere", radius=1.0, center=[round(x0 + u, 3), round(sd_y0 + v, 3), round(sd_pcb_bot + sd_detent - 1.0, 3)], operation="join", targets=[body], name=f"SdDetent{dx}_{i}")
+    # lead-ins where the board goes in: the walls' inner faces, the lips' undersides and the shelf's top
+    walls = [[round(xe + sx * sd_side_cl, 3), round(y1, 3), round(sd_pcb_bot + (sd_pcb_t + sd_lip_cl) / 2, 3)] for sx, xe in ((-1, x0), (1, x0 + sd_board_w))]
+    c("solid.chamfer", body=body, edges=walls, distance=sd_lead, tangent_chain=False, name=f"SdWallLeadIn{dx}")
+    lips = [[round(xe - sx * 0.5, 3), round(y1, 3), round(sd_pcb_top + sd_lip_cl, 3)] for sx, xe in ((-1, x0), (1, x0 + sd_board_w))]
+    c("solid.chamfer", body=body, edges=lips, distance=round(sd_lead * 0.6, 3), tangent_chain=False, name=f"SdLipLeadIn{dx}")
+    c("solid.chamfer", body=body, edges=[[round(x0 + sd_board_w / 2, 3), round(y1, 3), round(sd_pcb_bot, 3)]], distance=round(sd_lead * 0.6, 3), tangent_chain=False, name=f"SdShelfLeadIn{dx}")
 sd_mount("Housing", 0)
 # FFC guide: a channel on the inside of the front plate below the TF-slot plug, so the ribbon hangs straight
 tf_x = bc + 3.65                             # TF socket centre (board x about +3.6 mm, from the photo)
