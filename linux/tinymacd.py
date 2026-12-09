@@ -43,6 +43,9 @@ ART_MAX = 12288
 # dithers the cover to 1 bit, so quality 40 looks the same as 80 there.
 ART_SMALL = 3072
 CHUNK = 1536
+MAX_DUR = 3 * 3600  # seconds; a longer track length is a bogus timeline
+USB_MIN_UP = 60  # a USB link that dies sooner than this counts as flapping
+USB_HOLD = 300  # then stay on the LAN this long
 VERBOSE = False
 
 
@@ -389,7 +392,31 @@ class Mpris:
         pick = (playing or [t for t in tracks if t["player"] == self.last] or tracks or [None])[0]
         if pick:
             self.last = pick["player"]
+            pick["pos"], pick["dur"] = self.timing(pick, tracks)
         return pick
+
+    @staticmethod
+    def same_track(a, b):
+        return a["title"] in b["title"] or b["title"] in a["title"]
+
+    @staticmethod
+    def timing(track, tracks):
+        """(pos, dur) from the most trustworthy player showing this track, or (0, 0) to hide
+        the times. plasma-browser-integration reports a timeline hours long for YouTube Music,
+        so the browser's own player (the less full twin) goes first."""
+        twins = [t for t in tracks if t["player"] != track["player"] and Mpris.same_track(t, track)]
+        cands = twins + [track]
+
+        def plausible(t):
+            return 0 < t["dur"] <= MAX_DUR
+
+        def agrees(a, b):  # a length off by more than 5% from a more trusted twin's is suspect
+            return not plausible(b) or abs(a["dur"] - b["dur"]) <= 0.05 * max(a["dur"], b["dur"])
+
+        for i, c in enumerate(cands):
+            if plausible(c) and 0 <= c["pos"] <= c["dur"] and all(agrees(c, o) for o in cands[:i]):
+                return c["pos"], c["dur"]
+        return 0, 0
 
     @staticmethod
     def control_player(cmd, track, tracks):
@@ -399,7 +426,7 @@ class Mpris:
         if not track:
             return None
         others = [t for t in tracks if t["player"] != track["player"]]
-        same = [t for t in others if t["title"] in track["title"] or track["title"] in t["title"]]
+        same = [t for t in others if Mpris.same_track(t, track)]
         # Right after a skip the two copies can disagree on the title for a second or two,
         # so next a player in the same play state, then the shown one.
         alike = [t for t in others if t["playing"] == track["playing"]]
@@ -546,9 +573,9 @@ def handshake(link, token=None, wait=12.0, first_delay=0.0):
     return None
 
 
-def connect(host=None, port=None, serial=None):
-    """USB first, then the LAN. Returns (link, hello) or (None, None)."""
-    if not host:
+def connect(host=None, port=None, serial=None, usb=True):
+    """USB first (unless usb=False), then the LAN. Returns (link, hello) or (None, None)."""
+    if not host and (usb or serial):
         for path in [serial] if serial else serial_ports():
             try:
                 link = SerialLink(path)
@@ -606,6 +633,8 @@ class Daemon:
         self.sent_now_at = 0
         self.sent_bright = None
         self.last_rx = self.last_hello = 0
+        self.connected_at = 0
+        self.usb_hold = 0  # skip USB until then: it keeps dropping out
 
     def caps(self):
         return self.dev.get("caps", []) if self.dev else []
@@ -621,11 +650,19 @@ class Daemon:
                 if self.link:
                     log("lost the Tiny Mac")
                     self.link.close()
+                    if self.link.name == "usb" and now - self.connected_at < USB_MIN_UP:
+                        self.hold_usb(now)
                     self.link = None
                 if now >= next_try:
-                    self.link, self.dev = connect(self.args.host, self.args.port, self.args.serial)
+                    want_usb = now >= self.usb_hold
+                    self.link, self.dev = connect(self.args.host, self.args.port, self.args.serial, usb=want_usb)
+                    if not self.link and not want_usb:  # no LAN either: a shaky USB beats nothing
+                        self.link, self.dev = connect(self.args.host, self.args.port, self.args.serial)
                     next_try = now + 5
+                    if want_usb and self.link and self.link.name == "lan" and serial_ports():
+                        self.hold_usb(now)  # the port is there but didn't answer
                     if self.link:
+                        self.connected_at = now
                         log(f"connected over {self.link.name}: {self.dev.get('name')} fw {self.dev.get('fw')} "
                             f"proto {self.proto()}, heap {self.dev.get('heap')}")
                         self.last_rx = self.last_hello = now
@@ -651,11 +688,17 @@ class Daemon:
             if now - self.last_rx > 75:
                 log("no answer for 75 s, reconnecting")
                 self.link.close()
-            if self.link.name == "lan" and not self.args.host and not self.args.serial and now >= next_usb_check:
+            if (self.link.name == "lan" and not self.args.host and not self.args.serial and now >= next_usb_check
+                    and now >= self.usb_hold):
                 next_usb_check = now + 10
                 if serial_ports():
                     log("USB showed up, switching to it")
                     self.link.close()
+
+    def hold_usb(self, now):
+        # A board whose USB keeps re-enumerating (or power cycling) made us flap every few seconds.
+        self.usb_hold = now + USB_HOLD
+        log(f"USB isn't steady, staying on the LAN for {USB_HOLD // 60} min")
 
     def handle(self, m):
         t = m.get("type")

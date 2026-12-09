@@ -123,6 +123,18 @@ def main():
           "mid-skip title mismatch: a playing player that can skip")
     check(pick("next", pbi, [pbi, other]) == "pbi", "no capable twin: falls back to the shown player")
 
+    # #82: plasma-browser-integration said 2:46:42 of 2:47:33 for a 2:54 song; Vivaldi's own player was right.
+    timing = tinymacd.Mpris.timing
+    pbi_t, viv_t = dict(pbi, pos=10002.5, dur=10053.3), dict(viv, pos=123.6, dur=174.3)
+    check(timing(pbi_t, [pbi_t, viv_t, other]) == (123.6, 174.3), "timing comes from the browser's own player")
+    check(timing(dict(pbi, pos=3, dur=4e4), [dict(pbi, pos=3, dur=4e4)]) == (0, 0), "a timeline over 3 h hides the times")
+    check(timing(dict(pbi, pos=60, dur=200), [dict(pbi, pos=60, dur=200), dict(viv, pos=300, dur=174.3)]) == (0, 0),
+          "no trusted twin, and the fuller player's length is over 5% off its twin's: hide the times")
+    check(timing(dict(pbi, pos=60, dur=175), [dict(pbi, pos=60, dur=175), dict(viv, pos=300, dur=174.3)]) == (60, 175),
+          "a twin with its position past the end loses to the other")
+    check(timing(dict(other, pos=500, dur=174), [dict(other, pos=500, dur=174)]) == (0, 0),
+          "a position past the length hides the times")
+
     tmp = tempfile.mkdtemp(prefix="tinymac-test-")
     os.environ["XDG_CONFIG_HOME"] = tmp  # tokens go here, not in ~/.config
     tinymacd.CONF = os.path.join(tmp, "tinymac")
