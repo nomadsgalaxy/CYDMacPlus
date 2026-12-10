@@ -22,6 +22,7 @@
 #include <driver/i2s.h>
 #include "classic.h"
 #include "config.h"
+#include "card.h"
 extern "C" {
 #include "umac.h"
 }
@@ -41,7 +42,8 @@ static volatile bool fresh;  // shared holds a frame the player hasn't taken
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static volatile int master = 256;  // the volume setting, 0-256
 static volatile uint32_t played, repeated, dropped, vsync_us;
-static volatile uint8_t span;  // the last loud frame's peak to peak, for the log
+static volatile uint8_t span;
+static volatile bool testing;  // sound_test() has the DAC  // the last loud frame's peak to peak, for the log
 
 static bool silent(const Frame &f)
 {
@@ -90,7 +92,7 @@ static void player(void *)
     Frame f;
     for (;;) {
         // Idle: I2S is stopped and the DAC sits at 0 V until the Mac makes a sound.
-        if (!take(f) || silent(f)) {
+        if (testing || !take(f) || silent(f)) {
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }
@@ -118,6 +120,53 @@ static void player(void *)
         ramp(last, 0);
         i2s_stop(PORT);
     }
+}
+
+// USB test hook (_tone): plays a test signal through the same I2S and DAC
+// path as the Mac, with the Mac paused, to tell the board's speaker path from
+// the Mac's own (simple, buzzy) beeps. "sine": 440 Hz for 2 s. "sweep": a sine
+// from 200 Hz to 4 kHz over 6 s. "clip": raw 8-bit unsigned samples at 22,200
+// Hz from a file on the card. level (0-1) scales it, and so does the `volume` setting.
+void sound_test(const char *what, const char *path, float level)
+{
+    if (!shared) return;
+    classic_pause(true);
+    testing = true;
+    delay(1200);  // the player hears nothing for a second, ramps down and stops I2S
+    float a = 127 * constrain(level, 0.0f, 1.0f) * master / 256;  // level 1: the DAC's whole range
+    auto lvl = [&](float x) { return 128 + (int)lroundf(x * a); };  // x in -1..1
+    i2s_start(PORT);
+    ramp(0, 128);
+    float ph = 0;
+    if (!strcmp(what, "sine") || !strcmp(what, "sweep")) {
+        bool sweep = what[1] == 'w';
+        int frames = sweep ? 6 * 60 : 2 * 60;
+        for (int k = 0; k < frames; k++)
+            out([&](int i) {
+                float t = (k * UMAC_SND_SAMPLES + i) / (float)RATE;
+                float f = sweep ? 200.0f * powf(20.0f, t / 6.0f) : 440.0f;
+                ph += 2 * PI * f / RATE;
+                if (ph > 2 * PI) ph -= 2 * PI;
+                return lvl(sinf(ph));
+            });
+    } else if (!strcmp(what, "clip") && card) {
+        card_disk_suspend();
+        File f = card->open(path);
+        uint8_t *b = (uint8_t *)malloc(UMAC_SND_SAMPLES);
+        int n;
+        while (b && f && (n = f.read(b, UMAC_SND_SAMPLES)) > 0) {
+            if (n < UMAC_SND_SAMPLES) memset(b + n, 128, UMAC_SND_SAMPLES - n);
+            out([&](int i) { return lvl((b[i] - 128) / 128.0f); });
+        }
+        free(b);
+        f.close();
+        card_disk_resume();
+    }
+    ramp(128, 0);
+    i2s_stop(PORT);
+    Serial.printf("[sound] test %s done\n", what);
+    testing = false;
+    classic_pause(false);
 }
 
 void sound_reload()
