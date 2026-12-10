@@ -31,6 +31,7 @@ static const i2s_port_t PORT = I2S_NUM_0;  // only I2S0 drives the built-in DAC
 static const int RATE = UMAC_SND_SAMPLES * 60;  // the guest's vsync is exactly 60 Hz (main.cpp)
 static const int IDLE_FRAMES = 30;              // quiet this long, and the DAC is switched off
 static const int RAMP_FRAMES = 3;
+static const int SWING = 90;  // of 256: the most of the DAC's range the Mac's sound gets, at volume 1 (see player())
 static const int CHUNK = UMAC_SND_SAMPLES / 5;  // samples converted at a time, to keep the stack small
 
 struct Frame {
@@ -100,7 +101,10 @@ static void player(void *)
             continue;
         }
         i2s_start(PORT);
-        auto level = [&](int g, uint8_t s) { return 128 + (((int)s - 128) * g >> 8); };
+        // SWING: the speaker amp clips from about a quarter of the DAC's range, and the Mac's beeps use
+        // most of it, which came out as a square-wave buzz. Now volume 1 just reaches clipping (the
+        // loudest it goes) and the default, 0.6, stays under it.
+        auto level = [&](int g, uint8_t s) { return 128 + (((int)s - 128) * g * SWING >> 16); };
         int g = f.vol * master / 7;  // 0-256
         ramp(0, level(g, f.s[0]));
         int quiet = 0, missed = 0, last = 128;
@@ -112,7 +116,7 @@ static void player(void *)
             if (!silent(f)) {
                 uint8_t lo = 255, hi = 0;
                 for (uint8_t v : f.s) lo = std::min(lo, v), hi = std::max(hi, v);
-                span = (hi - lo) * g >> 8;
+                span = (hi - lo) * g * SWING >> 16;
                 quiet = 0;
             } else quiet++;
             if (take(f)) missed = 0;
@@ -175,7 +179,7 @@ void sound_test(const char *what, const char *path, float level)
 void sound_reload()
 {
     String v = config_get("volume");
-    float x = v.length() ? v.toFloat() : 1.0f;
+    float x = v.length() ? v.toFloat() : 0.6f;  // under the amp's clipping point (SWING)
     master = (int)(constrain(x, 0.0f, 1.0f) * 256 + 0.5f);
 }
 

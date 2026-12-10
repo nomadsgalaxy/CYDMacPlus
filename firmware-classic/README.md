@@ -182,7 +182,7 @@ One table of keys (`src/config.cpp`) shared by `tinymac.cfg`, NVS and the `confi
 | `brightness`, `brightness_offset`, `brightness_min` | 0-1, -1-1, 0-1: the fixed level and the most host/auto go to, an offset, the floor | 0.6, 0, 0.05 |
 | `night_dim` | `on` or `off`: half brightness 22:00-7:00 when no host says otherwise | `on` |
 | `sound` | `on` or `off`: the Mac's sound on the speaker. Takes effect at the next start | `on` |
-| `volume` | 0-1: the loudest the speaker goes, at the Mac's volume 7. The Sound control panel's setting scales it, and 0 is silent | 1 |
+| `volume` | 0-1: the loudest the speaker goes, at the Mac's volume 7. The Sound control panel's setting scales it, and 0 is silent. The board's amp starts to clip just under 1, which sounds buzzy | 0.6 |
 
 ```
 wifi_ssid=Home
