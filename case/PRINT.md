@@ -12,7 +12,7 @@ Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original c
 | File | What it is |
 |---|---|
 | `3mf/housing.3mf` | Body: bezel, CRT well, chin, drafted sides, handle groove, plinth. Single colour |
-| `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, plug hole and zip-tie saddle for the USB-C cable, two locating pins, stiffening ribs, the RESET/BOOT buttons printed in place, and the hole and sleeve the stylus rests in |
+| `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille and cradle, plug hole and zip-tie saddle for the USB-C cable, two locating pins, stiffening ribs, the RESET/BOOT buttons printed in place, and the hole and sleeve the stylus rests in |
 | `3mf/screw-boss-test.3mf` | Quick test, about 9 minutes: a scrap of front plate with two board bosses, printed front face down like the housing. Drive an M3 screw into one before you print the whole housing |
 | `3mf/sd-mount-test.3mf` | Quick test, about 25 minutes: a scrap of front plate with the floppy slot, plus the whole microSD rail mount, printed front face down like the housing. Slide the real board in with a card before you print the whole housing |
 | `3mf/button-holder-test.3mf` | Quick test, about 13 minutes: the button frame on its own (both pads, hinge arms, the funnel behind them and stalk stubs), and the stylus holder scrap |
@@ -35,7 +35,7 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 | Plate | Orientation | Time | Filament |
 |---|---|---|---|
 | Housing | Front face down | 3h 28m | 153.5 g |
-| Back panel | Outside face down, buttons, stalks, stylus sleeve, ribs and cable saddle included | 1h 53m | 38.2 g |
+| Back panel | Outside face down, buttons, stalks, stylus sleeve, ribs, cable saddle and speaker cradle included | 1h 56m | 38.5 g |
 | Corner test | Panel scrap outside face down; catch front face down, like the housing | 15m | 4.0 g |
 | Screw boss test | Front face down, like the housing | 9m | 1.7 g |
 | microSD mount test | Front face down, like the housing | 25m | 3.3 g |
@@ -129,7 +129,7 @@ There's no panel jack any more. The first fit showed the flat extension's socket
   - Now each catch face is placed so it already overlaps its housing edge by 0.1 mm when the panel sits on its stops. The arm stays sprung a little and keeps pulling the panel forward onto the stops, so there's no play front to back. The bottom grooves are now 3.3 mm long round a 3 mm nub (0.15 mm a side), and the top ledges fill the inside of the top round just behind the top nubs.
   - Two 3 mm pins on the panel's inner face, near the top corners, go 2.6 mm into holes in the top stops with 0.1 mm a side. The right-hand hole (as you face the screen) is round. The left one is a slot along X, so the two pins locate up-down and side to side without fighting over their spacing. They're at the top because the panel tips out from the top. Pins at the bottom would bind as it tips.
   - The pins print straight up on the panel and the holes print straight up in the housing, so both are truly round.
-- **Stiffer:** a flange down each side and two ribs across (one under the vents, one between the vents and the buttons), all 1.35 mm wide (3 lines) and 4 mm deep. They stop short of the hook arms, the cable saddle, the stops and the speaker ring, and the inside of the housing is clear of them.
+- **Stiffer:** a flange down each side and two ribs across (one under the vents, one between the vents and the buttons), all 1.35 mm wide (3 lines) and 4 mm deep. They stop short of the hook arms, the cable saddle, the stops and the speaker cradle, and the inside of the housing is clear of them.
 - **Hook design for PLA:**
   - Each arm is 13.5 mm long and 1.8 mm thick (4 lines). The bottom nubs are 0.8 mm. The top ones are 1.0 mm, with a 50° back face (it was 60°), so they hold firmly but don't fight you coming out.
   - The arms lie flat in the print layers, so bending runs along the extrusions, not across them.
@@ -221,14 +221,20 @@ The sizes come from a reference model of that stylus (not in the repo): a 5.2 mm
 
 ### Speaker (optional)
 
-A 28 mm round speaker press-fits into the ring behind the lower-left grille, as seen from the back. Its lead has to reach the board's SPEAK connector, which is near the board's top edge, about 18 mm right of the screen centre.
+A cradle on the inside of the back panel, behind the grille, takes either of two speakers. Push it in face first, cone or sound outlet toward the grille, until it sits on the four little pads.
+
+- **28 x 28 mm square speaker** (9.9 mm deep, 8 Ω 2 W, with a cone and rubber surround): it fits the square part of the cradle, with its lead out through the gap in the bottom wall. Its two corner holes aren't used. Its lead is 165 mm, and you splice the board's 1.25 mm plug onto it.
+- **Waveshare 2030 Cavity Speaker Type B** (30 x 20 x 6.8 mm, 8 Ω 2 W, PH1.25 plug): it fits the wider band across the middle, with its lead end through the gap in either end wall (the right-hand one for its lead toward the panel's centre, or turned round, the left).
+- **How it holds:** the pocket is both outlines at once with 0.2 mm a side, and crush ribs stand 0.25 mm proud on the walls that touch each speaker, so it's a press fit. Four 0.8 mm pads keep its face off the grille. If one rattles, add a dot of hot glue at a corner.
+- **The lead:** it has to reach the board's SPEAK connector, which is near the board's top edge, about 18 mm right of the screen centre. That's about 120-125 mm from the cradle in a straight line, and the panel needs some slack to come off. The square speaker's 165 mm lead is fine. The Waveshare's 120 mm lead is too short as it comes: add a short PH1.25 extension (about 100 mm).
+- **Sizes** are at the speaker cradle in `src/gen_build.py`: `sq` (28), `ws_l` and `ws_h` (30 and 20), `spk_cl` (0.2 a side).
 
 ## What to buy
 
 - ESP32-2432S028R, 2USB revision (USB-C plus micro-USB)
 - USB-C cable with a right-angle (90°) plug at one end, about 4 mm thick, long enough to reach your computer. It runs straight out through the back panel
 - One 2.5 mm zip tie (100 mm is plenty) to hold the cable to the panel
-- Optional: a 28 mm round speaker with a 1.25 mm JST plug
+- Optional: a speaker, either a 28 x 28 x 9.9 mm square 8 Ω 2 W one (splice a 1.25 mm 2-pin plug onto its lead) or a Waveshare 2030 Cavity Speaker Type B (PH1.25 plug, plus an extension lead about 100 mm long)
 - microSD extension, UCTRONICS-style: microSD plug, about 100 mm FFC, push-push socket board (listed as 28 x 28 mm; the real one is about 27.6 x 27.2)
 - 4 x M3x6 thread-forming screws for plastic, pan or button head (plain M3 machine screws work too; M3x8 is the longest that fits)
 

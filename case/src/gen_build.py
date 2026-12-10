@@ -319,8 +319,33 @@ hook("HookLow", "BackPanel", (-1, 1), pbot, True, panel_front, panel_back)
 hook("HookTop", "BackPanel", (-1, 1), ptop, False, panel_front, panel_back, h=1.0, back=top_back)
 c("solid.box", length=2, width=6, height=34, center=[-37.5, pc, 87], operation="cut", targets=["BackPanel"], name="VentSlit")
 c("solid.pattern.rectangular", features=["VentSlit"], dir1=[1, 0, 0], count1=13, spacing1=5, name="Vents")
-c("solid.cylinder", radius=16.0, height=4.4, base=[-20, panel_front - 4, 36], axis="Y", operation="join", targets=["BackPanel"], name="SpeakerRing")
-c("solid.cylinder", diameter=28.4, height=4.4, base=[-20, panel_front - 4.4, 36], axis="Y", operation="cut", targets=["BackPanel"], name="SpeakerBore")
+# Speaker cradle behind the grille, for either speaker, cone or outlet facing the grille: the 28 x 28 x 9.9 square one
+# (holes on one diagonal, not used) or the Waveshare 2030 Type B (30 x 20 x 6.8, no holes). The pocket is both outlines
+# at once, 0.2 mm a side: a 28.4 square, plus 30.4 x 20.4 across the middle. Crush ribs 0.25 mm proud grip whichever is in.
+# Four 0.8 mm pads hold its face off the grille. Leads: the square one's leaves the bottom wall, the Waveshare's an end wall.
+spk_x, spk_z, spk_cl = -20.0, 36.0, 0.2
+sq, ws_l, ws_h, spk_wall, spk_dep = 28.0, 30.0, 20.0, 1.35, 6.0   # square size; Waveshare length, height; wall; wall depth
+def spk_box(name, op, hx, hz, y0, y1, dx=0.0, dz=0.0):
+    c("solid.box", length=round(2 * hx, 3), width=round(y1 - y0, 3), height=round(2 * hz, 3), center=[round(spk_x + dx, 3), round((y0 + y1) / 2, 3), round(spk_z + dz, 3)],
+      operation=op, targets=["BackPanel"], name=name)
+ax, az = sq / 2 + spk_cl, sq / 2 + spk_cl              # square pocket half-sizes
+bx, bz = ws_l / 2 + spk_cl, ws_h / 2 + spk_cl          # Waveshare pocket half-sizes
+spk_box("SpeakerWalls", "join", bx + spk_wall, az + spk_wall, panel_front - spk_dep, panel_front + 0.2)
+spk_box("SpeakerPocketSq", "cut", ax, az, panel_front - spk_dep - 1, panel_front)
+spk_box("SpeakerPocketWs", "cut", bx, bz, panel_front - spk_dep - 1, panel_front)
+for nm, hx, hz, dx, dz in (("SpeakerLeadSq", 2.5, spk_wall, 0, -(az + spk_wall / 2)),          # square: lead out the bottom
+                           ("SpeakerLeadWsR", spk_wall, 3.25, bx + spk_wall / 2, 5.25),          # Waveshare, lead end to +X
+                           ("SpeakerLeadWsL", spk_wall, 3.25, -(bx + spk_wall / 2), -5.25)):     # or turned round, to -X
+    spk_box(nm, "cut", hx + 0.1, hz + 0.1, panel_front - spk_dep - 1, panel_front, dx, dz)
+for i, (sx, sz) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):     # pads under both outlines, clear of the grille slots
+    spk_box(f"SpeakerPad{i + 1}", "join", 1.0, 0.75, panel_front - 0.8, panel_front + 0.1, sx * 13.0, sz * 8.25)
+ribs = [(sx * 7.0, sz * az, "Z") for sx in (-1, 1) for sz in (-1, 1)]      # square: top and bottom walls
+ribs += [(sx * ax, sz * 12.2, "X") for sx in (-1, 1) for sz in (-1, 1)]    # square: the short wall steps above and below the middle
+ribs += [(bx, -4.0, "X"), (-bx, 4.0, "X")]                                  # Waveshare: its end walls, clear of the lead notches
+for i, (rx, rz, n) in enumerate(ribs):
+    ox, oz = (0.0, (0.15 if rz > 0 else -0.15)) if n == "Z" else ((0.15 if rx > 0 else -0.15), 0.0)
+    c("solid.cylinder", radius=0.6, height=round(spk_dep - 0.8, 3), base=[round(spk_x + rx + ox, 3), round(panel_front - spk_dep, 3), round(spk_z + rz + oz, 3)], axis="Y",
+      operation="join", targets=["BackPanel"], name=f"SpeakerRib{i + 1}")
 c("solid.box", length=20, width=6, height=1.8, center=[-20, pc, 28], operation="cut", targets=["BackPanel"], name="GrilleSlot")
 c("solid.pattern.rectangular", features=["GrilleSlot"], dir1=[0, 0, 1], count1=5, spacing1=4, name="Grille")
 def cable_exit(p, body, dx):
