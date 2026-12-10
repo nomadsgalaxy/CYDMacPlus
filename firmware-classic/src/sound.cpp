@@ -57,9 +57,12 @@ static bool silent(const Frame &f)
 // the DMA takes it, which is what paces the player.
 template <typename F> static void out(F sample)
 {
-    uint16_t buf[CHUNK];
+    uint32_t buf[CHUNK];
     for (int i = 0; i < UMAC_SND_SAMPLES; i += CHUNK) {
-        for (int k = 0; k < CHUNK; k++) buf[k] = sample(i + k) << 8;  // the DAC takes the high byte
+        // The same sample in both halves of the stereo frame: with a mono stream every other DAC update
+        // held a stale value, which put a copy of the sound around 11 kHz (a whine as loud as the sound).
+        // The DAC takes the high byte of each half; only DAC 2 is on.
+        for (int k = 0; k < CHUNK; k++) buf[k] = (uint32_t)sample(i + k) * 0x01000100u;
         size_t w;
         i2s_write(PORT, buf, sizeof buf, &w, portMAX_DELAY);
     }
@@ -191,7 +194,7 @@ void sound_begin(size_t keep_free)
     c.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX | I2S_MODE_DAC_BUILT_IN);
     c.sample_rate = RATE;
     c.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
-    c.channel_format = I2S_CHANNEL_FMT_ONLY_LEFT;
+    c.channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT;
     c.communication_format = I2S_COMM_FORMAT_STAND_MSB;
     c.dma_buf_count = 3;
     c.dma_buf_len = 128;           // 17 ms in all: the player refills a buffer every 5.8 ms
@@ -207,7 +210,7 @@ void sound_begin(size_t keep_free)
     i2s_zero_dma_buffer(PORT);
     i2s_stop(PORT);
     sound_reload();
-    xTaskCreatePinnedToCore(player, "sound", 1792, nullptr, 3, nullptr, 0);  // measured: 1370 used
+    xTaskCreatePinnedToCore(player, "sound", 1920, nullptr, 3, nullptr, 0);  // measured: 1370 used with a 148-byte chunk, now 296
     shared = (Frame *)malloc(sizeof(Frame));
     Serial.printf("[sound] on, %d Hz to the DAC on GPIO 26, volume %d/256; took %u bytes of heap\n", RATE, master,
                   (unsigned)(heap0 - heap_caps_get_free_size(MALLOC_CAP_8BIT)));
