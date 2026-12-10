@@ -127,6 +127,20 @@ c("sketch.line", points=[["-(aa_w/2 + margin)", "-(zs - aa_h/2 - margin)"], ["aa
 c("sketch.finish")
 c("solid.extrude", sketch="WellSketch", distance="wd + 1", direction="negative", taper="45 deg", operation="cut", name="CRTWell")
 c("solid.shell", faces=[[0, D, 80]], thickness="t", name="Hollow")
+# The shell leaves the back rim's inner lip on round fillets (r 3.2 at the sides, r 1.2 at the top) that end flat, a
+# 90-degree overhang in the housing's print (back up). Fill each one to its 45-degree chord, so the lip prints without
+# support. The chords stay outboard of the back panel (1.4 mm at the sides, 1.3 at the top), so the seat is unchanged.
+lip_in_x, lip_in_z = hw_D - 5 + 5 * a, rear_top(D) - 3 + 3 * a   # the lip's inner edge (the draft moves it out a little)
+for sx in (-1, 1):
+    tri = [[lip_in_x, D - 1.8], [lip_in_x + 3.2, D - 5], [lip_in_x + 3.2, D - 1.8]]   # chord, then into the wall
+    c("sketch.create", plane="XY", offset=0, name=f"LipChamferSketch{'LR'[sx > 0]}")
+    c("sketch.line", points=[[round(sx * x, 3), round(y, 3)] for x, y in tri], closed=True)
+    c("sketch.finish")
+    c("solid.extrude", sketch=f"LipChamferSketch{'LR'[sx > 0]}", distance=round(lip_in_z, 3), operation="join", targets=["Housing"], name=f"LipChamfer{'LR'[sx > 0]}")
+c("sketch.create", plane="YZ", offset=round(-lip_in_x, 3), name="LipChamferTopSketch")
+c("sketch.line", points=[[round(y, 3), round(z, 3)] for y, z in [[D - 1.8, lip_in_z], [D - 3, lip_in_z + 1.2], [D - 1.8, lip_in_z + 1.2]]], closed=True)
+c("sketch.finish")
+c("solid.extrude", sketch="LipChamferTopSketch", distance=round(2 * lip_in_x, 3), operation="join", targets=["Housing"], name="LipChamferTop")
 c("solid.box", length="aa_w + 2*margin", width=3, height="aa_h + 2*margin", center=[0, wd + t / 2, "zs"], operation="cut", name="ScreenOpening")
 
 # Front details

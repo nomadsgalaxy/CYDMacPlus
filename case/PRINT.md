@@ -34,7 +34,7 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 
 | Plate | Orientation | Time | Filament |
 |---|---|---|---|
-| Housing | Front face down | 3h 23m | 152.8 g |
+| Housing | Front face down | 3h 28m | 153.5 g |
 | Back panel | Outside face down, buttons, stalks, stylus sleeve, ribs and cable saddle included | 1h 53m | 38.2 g |
 | Corner test | Panel scrap outside face down; catch front face down, like the housing | 15m | 4.0 g |
 | Screw boss test | Front face down, like the housing | 9m | 1.7 g |
@@ -283,6 +283,7 @@ Designed for a 0.4 nozzle at 0.2 mm:
 - **Four screws, no more:** four snap hooks hold the back panel. The board is screwed to four bosses with M3 screws. The flex clips broke in the first test print, and the first push-on caps fell off, so both are gone.
 - **Screen mask:** it's a new separate part. It gives the screen its dark border and presses the glass tight.
 - **USB:** the panel jack and the flat extension are gone. An ordinary USB-C cable with a right-angle plug runs out through a plug-sized hole in the back panel's bottom corner, held by a zip tie. The stylus hole moved up 12 mm to make room.
+- **Back rim lip:** the inside of the rim's rounded corners is filled to a 45-degree chamfer (3.2 mm at the sides, 1.2 mm along the top). The round inner fillets ended flat, so the lip printed as an overhang on the HT90. The panel's seat, catches and pin holes didn't move.
 - **Back panel fit:** it shouldn't wobble now. The hooks are preloaded against their catches, two pins at the top locate it, the bottom grooves fit the nubs, and ribs stiffen it. A pull slot at the top centre makes it easier to get off. See "Back panel" above.
 - **Print in place:** the RESET/BOOT buttons print as part of the back panel on living hinges, and the microSD board slides into rails with detents. The plungers, their clips and the two SD U-clips are gone.
 - **0.4 mm nozzle pass:** every wall, rib, gap and label is now sized to whole 0.45 mm lines and 0.2 mm layers (see "Designed for a 0.4 mm nozzle"). The housing shell went from 2.0 to 1.8 mm. The outside size didn't change.
