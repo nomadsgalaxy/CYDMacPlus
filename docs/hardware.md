@@ -51,5 +51,5 @@ It saves more than the number suggests. The levels go through a 2.2 gamma so ste
 
 The two-pin speaker header is fed by a small amp on the board, and the amp's input is the ESP32's DAC 2 on GPIO 26. (DAC 1, GPIO 25, is the touch controller's clock, so it stays off.) Mine just hangs loose inside the case.
 
-The Classic firmware plays the Mac's own sound there since v0.1.20. How it works is in [`../firmware-classic/README.md`](../firmware-classic/README.md#sound). `sound=off` in `tinymac.cfg` turns it off, and `volume` (0-1) sets the loudest it goes. The board can't switch the amp off, so when the Mac is quiet the firmware parks the DAC at 0 V and stops it instead, which leaves nothing for the amp to amplify.
+The Classic firmware plays the Mac's own sound there since v0.1.20. How it works is in [`../firmware-classic/README.md`](../firmware-classic/README.md#sound). `sound=off` in `tinymac.cfg` turns it off, and `volume` (0-1) sets the loudest it goes, under a ceiling of 10% of the DAC's range (v0.1.24), so it's quiet and never clips. The board can't switch the amp off, so when the Mac is quiet the firmware parks the DAC at 0 V and stops it instead, which leaves nothing for the amp to amplify.
 

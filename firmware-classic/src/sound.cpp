@@ -31,7 +31,7 @@ static const i2s_port_t PORT = I2S_NUM_0;  // only I2S0 drives the built-in DAC
 static const int RATE = UMAC_SND_SAMPLES * 60;  // the guest's vsync is exactly 60 Hz (main.cpp)
 static const int IDLE_FRAMES = 30;              // quiet this long, and the DAC is switched off
 static const int RAMP_FRAMES = 3;
-static const int SWING = 90;  // of 256: the most of the DAC's range the Mac's sound gets, at volume 1 (see player())
+static const int SWING = 26;  // of 256: the most of the DAC's range the Mac's sound gets (10%), at volume 1 (see player())
 static const int CHUNK = UMAC_SND_SAMPLES / 5;  // samples converted at a time, to keep the stack small
 
 struct Frame {
@@ -101,9 +101,9 @@ static void player(void *)
             continue;
         }
         i2s_start(PORT);
-        // SWING: the speaker amp clips from about a quarter of the DAC's range, and the Mac's beeps use
-        // most of it, which came out as a square-wave buzz. Now volume 1 just reaches clipping (the
-        // loudest it goes) and the default, 0.6, stays under it.
+        // SWING: the speaker amp clips from about a third of the DAC's range, and the Mac's beeps use
+        // most of it, which came out as a square-wave buzz. Anthony wanted it much quieter: volume 1
+        // (the default) is 10% of the range, well clear of clipping, and the setting scales down from there.
         auto level = [&](int g, uint8_t s) { return 128 + (((int)s - 128) * g * SWING >> 16); };
         int g = f.vol * master / 7;  // 0-256
         ramp(0, level(g, f.s[0]));
@@ -179,7 +179,7 @@ void sound_test(const char *what, const char *path, float level)
 void sound_reload()
 {
     String v = config_get("volume");
-    float x = v.length() ? v.toFloat() : 0.6f;  // under the amp's clipping point (SWING)
+    float x = v.length() ? v.toFloat() : 1.0f;  // SWING is the ceiling, so the default is all of it
     master = (int)(constrain(x, 0.0f, 1.0f) * 256 + 0.5f);
 }
 
