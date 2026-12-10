@@ -51,15 +51,17 @@ It saves more than the number suggests. The levels go through a 2.2 gamma so ste
 
 The two-pin speaker header is fed by a small amp on the board, and the amp's input is the ESP32's DAC 2 on GPIO 26. (DAC 1, GPIO 25, is the touch controller's clock, so it stays off.) Mine just hangs loose inside the case.
 
-The Classic firmware plays the Mac's own sound there since v0.1.20. How it works is in [`../firmware-classic/README.md`](../firmware-classic/README.md#sound). `sound=off` in `tinymac.cfg` turns it off, and `volume` (0-1) sets the loudest it goes, under a ceiling of 2% of the DAC's range (v0.1.25), so it's quiet and never clips. `sound=off` silences it completely, the startup beep included. The board can't switch the amp off, so when the Mac is quiet the firmware parks the DAC at 0 V and stops it instead, which leaves nothing for the amp to amplify. With `sound=off` it holds GPIO 26 at 0 V from the start: left floating (up to v0.1.24), the amp picked up a faint hum.
+The Classic firmware plays the Mac's own sound there since v0.1.20. How it works is in [`../firmware-classic/README.md`](../firmware-classic/README.md#sound). `sound=off` in `tinymac.cfg` turns it off, and `volume` (0-1) sets the loudest it goes, under a ceiling set by `volume_max`: 1% of the DAC's range by default (v0.1.27), so it's very quiet and never clips. `sound=off` silences it completely, the startup beep included. The board can't switch the amp off, so when the Mac is quiet the firmware parks the DAC at 0 V and stops it instead, which leaves nothing for the amp to amplify. With `sound=off` it holds GPIO 26 at 0 V from the start: left floating (up to v0.1.24), the amp picked up a faint hum.
 
 Since v0.1.26 the firmware also softens the Mac's sound with a low-pass at 2.2 kHz and an 8 ms fade in and out. It also plays two original sounds in place of the ROM's square-wave beeps: Lantern at power-on and Nib for alerts (details in the firmware README). The speaker I use is a 1 W, 8 ohm oval cavity speaker (DWEII, about 95 dB). It's loudest at 1.25-2.5 kHz, 12 dB down at 1 kHz, and plays almost nothing under 800 Hz.
 
-### A resistor in the speaker lead (proposed, not fitted yet)
+### Optional: a resistor in the speaker lead, for smoother sound
 
-The firmware can only do so much at 2% of an 8-bit DAC. A beep at the Mac's volume 7 is about 2.5 DAC steps either side of the middle, and the Simple Beep at the Control Panel's volume 3 is one step. A waveform drawn with 3 to 5 levels is a staircase, whatever filter came before it. Noise shaping doesn't rescue it either: in simulation, the shaped noise came out 10-17 dB under the beep, which is a hiss you'd hear.
+Mine doesn't have one, and the default settings assume it's not there. It's for anyone who wants smoother sound at the same quiet level.
 
-The fix is to throw away loudness after the amp, not before it. Put a resistor in series with the speaker, and the firmware can drive the DAC about 8 times harder for the same loudness: 20 steps either side instead of 2.5. The amp's own hiss and any DAC noise drop by the same 18 dB.
+The firmware can only do so much at 1% of an 8-bit DAC. A beep at the Mac's volume 7 is one or two DAC steps either side of the middle, and Lantern and Nib are one step. A waveform drawn with 3 to 5 levels is a staircase, whatever filter came before it. Noise shaping doesn't rescue it either: in simulation, the shaped noise came out 10-17 dB under the beep, which is a hiss you'd hear.
+
+The fix is to throw away loudness after the amp, not before it. Put a resistor in series with the speaker, and the firmware can drive the DAC about 8 times harder for the same loudness: 10 steps either side instead of 1.3. The amp's own hiss and any DAC noise drop by the same 18 dB.
 
 What to buy: **one 56 ohm, 1/2 W resistor** (metal film or carbon, any tolerance), plus a bit of heat-shrink.
 
@@ -67,16 +69,16 @@ Where it goes: inline in either speaker wire, between the board's speaker plug a
 
 The numbers, treating the speaker as 8 ohms:
 
-| Resistor | Loudness at the speaker | DAC to sound the same as 2% today | Steps either side |
+| Resistor | Loudness at the speaker | `volume_max` to sound like the 1% default | Steps either side |
 |---|---|---|---|
-| 22 ohm | -11.5 dB | 7.5% | 9 |
-| 47 ohm | -16.7 dB | 13.5% | 17 |
-| **56 ohm** | **-18.1 dB** | **15.6%** | **20** |
-| 68 ohm | -19.6 dB | 18.6% | 24 |
+| 22 ohm | -11.5 dB | 0.0375 | 5 |
+| 47 ohm | -16.7 dB | 0.069 | 9 |
+| **56 ohm** | **-18.1 dB** | **0.08** | **10** |
+| 68 ohm | -19.6 dB | 0.095 | 12 |
 
-The amp starts to clip at about a quarter of the DAC's range, so 56 ohm leaves about 4 dB of headroom for the low-pass's overshoot and for turning it up a little. 68 ohm works too with less headroom. 1/2 W is for the worst case: a full-scale `_tone` test into a clipping amp puts about 0.3 W into it, and normal use is microwatts. The speaker's impedance rises at its resonance and a little with frequency, so the real attenuation is a dB or two less than the table; I'd measure and set the ceiling from that.
+The amp starts to clip at about a quarter of the DAC's range, so there's lots of headroom at these levels. 68 ohm works too with less headroom. 1/2 W is for the worst case: a full-scale `_tone` test into a clipping amp puts about 0.3 W into it, and normal use is microwatts. The speaker's impedance rises at its resonance and a little with frequency, so the real attenuation is a dB or two less than the table; I'd measure and set the ceiling from that.
 
-The firmware needs one change to go with it: a higher ceiling (a setting, like `volume` above 1). It's a small change, and it should ship when the resistor is actually in, since without it the speaker would be about 18 dB quieter than now.
+With the resistor in, set `volume_max` to match (0.08 for 56 ohm) in `tinymac.cfg`. Without that, the speaker is about 18 dB quieter than the default.
 
 Why not a faster bitstream instead: the ESP32 can send 1-bit PDM out of GPIO 26 at a few MHz. With a full 3.3 V swing and only the amp's input coupling capacitor in the way (no RC low-pass on this board's amp input that I know of), the carrier would hit the amp at many times the level where it clips, and it would turn some of that into hiss. Oversampling the 8-bit DAC 4 times with noise shaping still left noise only about 30 dB under a beep in simulation, and it needs 4 times the DMA memory, which comes out of the Mac's page cache. The resistor is cheaper and better.
 

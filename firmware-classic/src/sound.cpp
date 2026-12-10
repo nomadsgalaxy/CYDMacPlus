@@ -41,7 +41,7 @@ static const i2s_port_t PORT = I2S_NUM_0;  // only I2S0 drives the built-in DAC
 static const int RATE = UMAC_SND_SAMPLES * 60;  // the guest's vsync is exactly 60 Hz (main.cpp)
 static const int IDLE_FRAMES = 30;              // quiet this long, and the DAC is switched off
 static const int RAMP_FRAMES = 3;
-static const int SWING = 5;  // of 256: the most of the DAC's range the Mac's sound gets (2%), at volume 1 (see player())
+static volatile float swing = 2.56f;  // of 256: the most of the DAC's range the sound gets, peak to peak (volume_max, 1% by default)
 static const int CHUNK = UMAC_SND_SAMPLES / 5;  // samples converted at a time, to keep the stack small
 
 struct Frame {
@@ -82,13 +82,13 @@ struct Biquad {
     }
 };
 
-// One Mac sample (0-255) to one DAC level, at gain g (0-256, under SWING). The Mac's beeps are square
+// One Mac sample (0-255) to one DAC level, at gain g (0-256, under swing). The Mac's beeps are square
 // waves around 600 Hz, and the speaker is loudest at 1.25-2.5 kHz, where their 3rd, 5th and 7th
 // harmonics land: v0.1.25 sounded like nails on a chalkboard. A 4th-order Butterworth low-pass at
 // 2.2 kHz (scipy's butter(4, 2200, fs=22200)) keeps the 3rd, which is most of what this speaker can
 // play, and takes the 5th and up down 10-17 dB, so the beep comes out round at the same loudness.
 // on: the frame has sound. The envelope follows it over 8 ms, so a sound starts and stops without
-// a click. The result is rounded, not noise-shaped: at 2% of the DAC a beep is about +-3 steps, and
+// a click. The result is rounded, not noise-shaped: at 1-2% of the DAC a beep is 1-3 steps either side, and
 // shaped noise came out 10-17 dB under the beep, a hiss you'd hear (an inline resistor is the real
 // fix for that: docs/hardware.md).
 struct Soften {
@@ -99,7 +99,7 @@ struct Soften {
     {
         const float step = 1.0f / (RATE * 8 / 1000);
         env = on ? std::min(env + step, 1.0f) : std::max(env - step, 0.0f);
-        float y = lp[1].run(lp[0].run(((int)s - 128) * g * (SWING / 65536.0f))) * env;
+        float y = lp[1].run(lp[0].run(((int)s - 128) * g * (swing / 65536.0f))) * env;
         return (int)(128.5f + y);  // rounds: 128 + y stays well above 0
     }
 };
@@ -190,9 +190,9 @@ static void player(void *)
             continue;
         }
         i2s_start(PORT);
-        // SWING: the speaker amp clips from about a third of the DAC's range, and the Mac's beeps use
-        // most of it, which came out as a square-wave buzz. Anthony wanted it far quieter: volume 1
-        // (the default) is 2% of the range, about +-2.5 DAC steps.
+        // swing: the speaker amp clips from about a quarter of the DAC's range, and the Mac's beeps use
+        // most of it, which came out as a square-wave buzz. Anthony wanted it far quieter: by default
+        // the loudest is 1% of the range, about +-1.3 DAC steps.
         ramp(0, 128);
         Soften soften;  // fresh each sound: it starts from silence
         int quiet = 0, missed = 0;
@@ -204,7 +204,7 @@ static void player(void *)
             if (on) {
                 uint8_t lo = 255, hi = 0;
                 for (uint8_t v : f.s) lo = std::min(lo, v), hi = std::max(hi, v);
-                span = (hi - lo) * g * SWING >> 16;
+                span = (hi - lo) * g * swing / 65536;
                 quiet = 0;
             } else quiet++;
             if (take(f)) missed = 0;
@@ -222,7 +222,7 @@ static void player(void *)
 // the Mac's own (simple, buzzy) beeps. "sine": 440 Hz for 2 s. "sweep": a sine
 // from 200 Hz to 4 kHz over 6 s. "clip": raw 8-bit unsigned samples at 22,200
 // Hz from a file on the card. level (0-1) scales it, and so does the `volume` setting. Not under
-// SWING: level 1 is the DAC's whole range, for testing the speaker itself.
+// swing: level 1 is the DAC's whole range, for testing the speaker itself.
 void sound_test(const char *what, const char *path, float level)
 {
     if (!shared) return;
@@ -268,8 +268,10 @@ void sound_test(const char *what, const char *path, float level)
 void sound_reload()
 {
     String v = config_get("volume");
-    float x = v.length() ? v.toFloat() : 1.0f;  // SWING is the ceiling, so the default is all of it
+    float x = v.length() ? v.toFloat() : 1.0f;  // the ceiling is volume_max, so the default is all of it
     master = (int)(constrain(x, 0.0f, 1.0f) * 256 + 0.5f);
+    v = config_get("volume_max");
+    swing = constrain(v.length() ? v.toFloat() : 0.01f, 0.0f, 0.25f) * 256;  // the amp clips from about 25%
 }
 
 // Sound off: GPIO 26 held at 0 V. Left floating, the amp picked up a hum (about 600 Hz on a mic)
@@ -313,7 +315,7 @@ void sound_begin(size_t keep_free)
     sound_reload();
     xTaskCreatePinnedToCore(player, "sound", 2048, nullptr, 3, nullptr, 0);  // 1920 had 132 bytes to spare (v0.1.26)
     shared = (Frame *)malloc(sizeof(Frame));
-    Serial.printf("[sound] on, %d Hz to the DAC on GPIO 26, volume %d/256; took %u bytes of heap\n", RATE, master,
+    Serial.printf("[sound] on, %d Hz to the DAC on GPIO 26, volume %d/256 of a %.1f%% ceiling; took %u bytes of heap\n", RATE, master, swing * 100 / 256,
                   (unsigned)(heap0 - heap_caps_get_free_size(MALLOC_CAP_8BIT)));
 }
 
