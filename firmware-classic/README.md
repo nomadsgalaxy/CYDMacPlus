@@ -87,7 +87,7 @@ Touch goes through the same transform, so a tap lands on the Mac pixel under you
 
 The board's two-pin speaker header is driven by a small amp whose input is the ESP32's second DAC, on GPIO 26. The Mac's sound goes there the way a Mac Plus makes it: the hardware plays one byte of the sound buffer per scanline, 370 a frame at 60 frames a second, from 0x300 below the top of RAM (or the alternate buffer 0x5F00 below, when VIA PA3 is 0). VIA PA0-2 is the volume and PB7 turns sound off. So the startup beep, `SysBeep` and the Sound control panel all work without patching anything.
 
-Once a frame, the emulator copies those 370 samples into a small queue, and a task on the other core plays them through I2S DMA into the DAC at 22,200 Hz, scaled by the Mac's volume (0-7) and the `volume` setting, under a ceiling of 10% of the DAC's range. Up to v0.1.23 the ceiling was 35%, where the amp starts to clip, and Anthony found that too loud for a desk. When the Mac stays quiet for half a second (sound off, volume 0, or a flat buffer), the DAC ramps down to 0 V and I2S stops, so an idle Tiny Mac sends the amp nothing at all. The next sound ramps it back up over 50 ms first, so you shouldn't hear clicks.
+Once a frame, the emulator copies those 370 samples into a small queue, and a task on the other core plays them through I2S DMA into the DAC at 22,200 Hz, scaled by the Mac's volume (0-7) and the `volume` setting, under a ceiling of 2% of the DAC's range, about 2.5 steps either side of the middle. Up to v0.1.23 the ceiling was 35%, where the amp starts to clip, and v0.1.24 had 10%; both were too loud for a board that restarts all day on a desk. At 2% the Mac's volume 1 and 2 round to silence, 3 and 4 are one step, and 5 to 7 two or three. The DAC is 8 bits, so there's no finer step to dither into, and dither that size would hiss as loud as the beep. The Mac's beeps are square waves, which a few steps carry fine. When the Mac stays quiet for half a second (sound off, volume 0, or a flat buffer), the DAC ramps down to 0 V and I2S stops, so an idle Tiny Mac sends the amp nothing at all. The next sound ramps it back up over 50 ms first, so you shouldn't hear clicks.
 
 The emulator isn't always at full speed, so frames can come slower than the DAC plays them. The player holds the last frame for up to 10 frames, then goes quiet. In Now Playing, at about 90% speed, a beep is about 10% longer than on a real Mac. In a paging Finder, at 10-30%, it can be choppy.
 
@@ -182,7 +182,7 @@ One table of keys (`src/config.cpp`) shared by `tinymac.cfg`, NVS and the `confi
 | `brightness`, `brightness_offset`, `brightness_min` | 0-1, -1-1, 0-1: the fixed level and the most host/auto go to, an offset, the floor | 0.6, 0, 0.05 |
 | `night_dim` | `on` or `off`: half brightness 22:00-7:00 when no host says otherwise | `on` |
 | `sound` | `on` or `off`: the Mac's sound on the speaker. Takes effect at the next start | `on` |
-| `volume` | 0-1: the loudest the speaker goes, at the Mac's volume 7, as a share of the ceiling: 1 drives the DAC over 10% of its range, well under where the board's amp starts to clip (about 35%). The Sound control panel's setting scales it, and 0 is silent | 1 |
+| `volume` | 0-1: the loudest the speaker goes, at the Mac's volume 7, as a share of the ceiling: 1 drives the DAC over 2% of its range, far under where the board's amp starts to clip (about 35%). `sound=off` turns the speaker off completely, the startup beep included. The Sound control panel's setting scales it, and 0 is silent | 1 |
 
 ```
 wifi_ssid=Home

@@ -31,7 +31,7 @@ static const i2s_port_t PORT = I2S_NUM_0;  // only I2S0 drives the built-in DAC
 static const int RATE = UMAC_SND_SAMPLES * 60;  // the guest's vsync is exactly 60 Hz (main.cpp)
 static const int IDLE_FRAMES = 30;              // quiet this long, and the DAC is switched off
 static const int RAMP_FRAMES = 3;
-static const int SWING = 26;  // of 256: the most of the DAC's range the Mac's sound gets (10%), at volume 1 (see player())
+static const int SWING = 5;  // of 256: the most of the DAC's range the Mac's sound gets (2%), at volume 1 (see player())
 static const int CHUNK = UMAC_SND_SAMPLES / 5;  // samples converted at a time, to keep the stack small
 
 struct Frame {
@@ -102,9 +102,10 @@ static void player(void *)
         }
         i2s_start(PORT);
         // SWING: the speaker amp clips from about a third of the DAC's range, and the Mac's beeps use
-        // most of it, which came out as a square-wave buzz. Anthony wanted it much quieter: volume 1
-        // (the default) is 10% of the range, well clear of clipping, and the setting scales down from there.
-        auto level = [&](int g, uint8_t s) { return 128 + (((int)s - 128) * g * SWING >> 16); };
+        // most of it, which came out as a square-wave buzz. Anthony wanted it far quieter: volume 1
+        // (the default) is 2% of the range, about +-2.5 DAC steps, rounded. The DAC has no finer step to
+        // dither into, and the Mac's beeps are square waves, which a few steps carry fine.
+        auto level = [&](int g, uint8_t s) { return 128 + ((((int)s - 128) * g * SWING + 32768) >> 16); };
         int g = f.vol * master / 7;  // 0-256
         ramp(0, level(g, f.s[0]));
         int quiet = 0, missed = 0, last = 128;
@@ -133,7 +134,8 @@ static void player(void *)
 // path as the Mac, with the Mac paused, to tell the board's speaker path from
 // the Mac's own (simple, buzzy) beeps. "sine": 440 Hz for 2 s. "sweep": a sine
 // from 200 Hz to 4 kHz over 6 s. "clip": raw 8-bit unsigned samples at 22,200
-// Hz from a file on the card. level (0-1) scales it, and so does the `volume` setting.
+// Hz from a file on the card. level (0-1) scales it, and so does the `volume` setting. Not under
+// SWING: level 1 is the DAC's whole range, for testing the speaker itself.
 void sound_test(const char *what, const char *path, float level)
 {
     if (!shared) return;
@@ -183,16 +185,24 @@ void sound_reload()
     master = (int)(constrain(x, 0.0f, 1.0f) * 256 + 0.5f);
 }
 
+// Sound off: GPIO 26 held at 0 V. Left floating, the amp picked up a hum (about 600 Hz on a mic)
+// from the moment the Mac started.
+static void speaker_quiet()
+{
+    pinMode(26, OUTPUT);
+    digitalWrite(26, LOW);
+}
+
 void sound_begin(size_t keep_free)
 {
     if (config_get("sound") == "off") {
         Serial.println("[sound] off (sound=off)");
-        return;
+        return speaker_quiet();
     }
     size_t heap0 = heap_caps_get_free_size(MALLOC_CAP_8BIT);
     if (heap0 < keep_free + 4096) {
         Serial.printf("[sound] off: only %u bytes of heap free, and the board needs %u\n", (unsigned)heap0, (unsigned)keep_free);
-        return;
+        return speaker_quiet();
     }
     i2s_config_t c = {};
     c.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX | I2S_MODE_DAC_BUILT_IN);
