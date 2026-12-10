@@ -396,11 +396,23 @@ static void handle(WiFiClient &c)
     if (!strcmp(r.path, "/") || !strcmp(r.path, "/index.html")) {  // the settings page, ../web/index.html
         c.printf("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\n"
                  "Content-Length: %u\r\nConnection: close\r\n\r\n", (unsigned)sizeof(index_html_gz));
-        uint32_t t0 = millis();  // a stuck client gets 5 s, not the board
-        for (size_t o = 0; o < sizeof(index_html_gz) && c.connected() && millis() - t0 < 5000;) {
-            size_t n = c.write(index_html_gz + o, std::min<size_t>(512, sizeof(index_html_gz) - o));
-            if (!n) delay(5);
+        // One TCP segment at a time, each acknowledged before the next. Written
+        // all at once, the page sat in about 6 KB of lwIP buffers next to the
+        // companion's WebSocket; the heap ran out, Wi-Fi had no buffers left for
+        // the ACKs, and the stuck connection kept its data through minutes of
+        // retransmits, so the server stayed wedged. lwIP frees a segment when
+        // it's acknowledged, which shows as the heap coming back.
+        uint32_t t0 = millis();  // a stuck client gets 8 s, not the board
+        for (size_t o = 0; o < sizeof(index_html_gz) && c.connected() && millis() - t0 < 8000;) {
+            size_t before = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+            size_t n = c.write(index_html_gz + o, std::min<size_t>(1400, sizeof(index_html_gz) - o));
+            if (!n) {
+                delay(5);
+                continue;
+            }
             o += n;
+            for (uint32_t t1 = millis(); heap_caps_get_free_size(MALLOC_CAP_8BIT) + 256 < before && millis() - t1 < 1000;)
+                delay(2);
         }
         return;
     }
