@@ -1279,7 +1279,12 @@ static void card_wait_screen(bool service)
         ready = look == LOOK_READY ? ready + 1 : 0;
         if (ready == 2) {  // twice in a row: it's all the way in
             Serial.println("[card] a card is in: restarting to start the Mac from it");
-            delay(20);
+            // Wi-Fi off first, from here. Left to ESP.restart(), its shutdown runs on
+            // this core while the LAN code is still busy on core 0: two restarts in
+            // three stalled about 10 s in it, and one in my tests never came back
+            // until the board was reset. With Wi-Fi off first, it's back in 22 s.
+            WiFi.mode(WIFI_OFF);
+            delay(100);
             ESP.restart();
         }
         if (look != LOOK_STUCK) stuck_since = 0;
