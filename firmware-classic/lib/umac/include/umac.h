@@ -47,6 +47,21 @@ static inline void      umac_1hz_event(void)
         via_caX_event(1);
 }
 
+/* Tiny Mac: the Mac Plus sound hardware. Each scanline (370 a frame) plays the
+ * high byte of the next word of the sound buffer, 0x300 below the top of RAM, or
+ * the alternate one 0x5F00 below when VIA PA3 is 0. PA[2:0] is the volume, and
+ * PB7 = 1 turns sound off. */
+extern volatile uint8_t umac_via_ra, umac_via_rb;
+#define UMAC_SND_SAMPLES        370
+static inline unsigned int      umac_get_snd_offset(void)
+{
+        return RAM_SIZE - ((umac_via_ra & 0x08) ? 0x300 : 0x5f00);
+}
+static inline int               umac_snd_volume(void)
+{
+        return (umac_via_rb & 0x80) ? -1 : (umac_via_ra & 7);  /* -1: off */
+}
+
 /* Return the offset into RAM of the current display buffer */
 static inline unsigned int      umac_get_fb_offset(void)
 {

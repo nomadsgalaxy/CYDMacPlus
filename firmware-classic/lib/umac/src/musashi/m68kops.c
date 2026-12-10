@@ -8317,7 +8317,7 @@ static void m68k_op_bset_8_s_ix(void)
 }
 
 
-static void M68K_FAST_FUNC(m68k_op_bset_8_s_aw)(void) /* In SRAM */
+static void M68K_COLD_FUNC(m68k_op_bset_8_s_aw)(void) /* In SRAM, but in flash in the Bluetooth build */
 {
 	uint mask = 1 << (OPER_I_8() & 7);
 	uint ea = EA_AW_8();
@@ -11408,7 +11408,7 @@ static void m68k_op_cmpa_32_ix(void)
 }
 
 
-static void M68K_FAST_FUNC(m68k_op_cmpa_32_aw)(void) /* In SRAM */
+static void M68K_COLD_FUNC(m68k_op_cmpa_32_aw)(void) /* In SRAM, but in flash in the Bluetooth build */
 {
 	uint src = OPER_AW_32();
 	uint dst = AX;

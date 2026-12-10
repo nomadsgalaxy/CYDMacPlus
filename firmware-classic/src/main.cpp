@@ -1071,6 +1071,7 @@ void classic_print_stats()
                       (unsigned)((p.io_us - last.io_us) / dt));
         last = p;
     }
+    sound_stats(dt);
     last_ms = now, last_emu = e, last_frames = frames_drawn, last_vsyncs = vsyncs;
 }
 
@@ -1467,6 +1468,11 @@ void setup()
 #ifdef TINYMAC_BT
     if (config_get("bt_keyboard") == "on") bt_begin();  // before guest RAM: the BLE stack takes what it needs first
 #endif
+    // Sound's ~4 KB: with the Mac's RAM on the card it comes out of the page
+    // cache, so before guest RAM. A 128K Mac all in SRAM goes first, and sound
+    // only gets what's left above the reserve.
+    bool paged_mac = RAM_SIZE > 128 * 1024 || config_get("bt_keyboard") == "on" || config_get("ram_cache").toInt() > 0;
+    if (paged_mac) sound_begin(0);
     if (!alloc_guest_ram()) {
         if (!card) card_wait_screen(true);  // no card (or one that won't wake): the Mac's memory goes on it
         halt(config_get("bt_keyboard") == "on" ? "Bluetooth keeps the Mac's memory on the card: it needs 1 MB free there"
@@ -1476,6 +1482,7 @@ void setup()
                   (unsigned)(RAM_SIZE / 1024), (unsigned)ram_chunks, (unsigned)FB_SIZE,
                   (unsigned)heap_caps_get_free_size(CAPS), (unsigned)heap_caps_get_largest_free_block(CAPS));
 
+    if (!paged_mac) sound_begin(HEAP_RESERVE);
     umac_init(umac_ram_frames[umac_ram_map[0] & RAM_MAP_FRAME], (void *)rom, fb, discs);
     xTaskCreatePinnedToCore(io_task, "io", 5120, nullptr, 2, nullptr, 0);
     mac_start_ms = millis();
@@ -1504,6 +1511,7 @@ void loop()
         emu_us += UMAC_EXECLOOP_QUANTUM;
         if (emu_us >= next_vsync) {
             next_vsync += 16667;
+            sound_vsync();  // the frame that just played, before the Mac's VBL task refills it
             umac_vsync_event();
             apply_mouse();
             vsyncs++;
@@ -1523,7 +1531,7 @@ void loop()
     }
 }
 
-void classic_settings_changed() { backlight_reload(); }
+void classic_settings_changed() { backlight_reload(), sound_reload(); }
 
 // An update needs more heap than the Mac leaves (ECDSA, TCP buffers, flash
 // writes), so the Mac stops for good and its 150 KB go back to the heap. On

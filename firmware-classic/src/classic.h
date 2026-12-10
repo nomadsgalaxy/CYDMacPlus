@@ -101,6 +101,12 @@ void backlight_host(float level, const char *screen);
 void backlight_poll(int local_hour);
 void backlight_sweep();
 float backlight_level();
+
+// sound.cpp: the Mac's sound buffer through the DAC to the speaker (GPIO 26)
+void sound_begin(size_t keep_free);  // the DMA buffers and the player task, if that leaves keep_free
+void sound_reload();  // the volume setting changed
+void sound_vsync();   // core 1, once a guest frame: hand the frame's 370 samples over
+void sound_stats(uint32_t dt_ms);
 int bridge_local_hour();  // -1 until the time is known
 // Keys for the Mac: the keyboard's own bytes, (key << 1) | 1, plus 0x80 to release.
 void classic_type_keys(const uint8_t *k, int n);

@@ -96,6 +96,11 @@
         <label>Brighter / dimmer <input name="brightness_offset" type="range" min="-0.5" max="0.5" step="0.05"></label>
         <label>Never below <input name="brightness_min" type="range" min="0" max="0.5" step="0.01"></label>
       </fieldset>
+      <fieldset><legend>Sound</legend>
+        <label>Speaker <select name="sound"><option value="on">on</option>
+          <option value="off">off (after a restart)</option></select></label>
+        <label>Loudest (the Mac's own volume scales this) <input name="volume" type="range" min="0" max="1" step="0.05"></label>
+      </fieldset>
       <fieldset><legend>Other</legend>
         <label>Name <input name="name" maxlength="31"></label>
         <label>Floppy speed <select name="disk"><option value="real">like a real Mac Plus</option>
@@ -128,7 +133,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const form = $("cfg");
-const NUM = ["lat", "lon", "brightness", "brightness_offset", "brightness_min"];
+const NUM = ["lat", "lon", "brightness", "brightness_offset", "brightness_min", "volume"];
 let link = null, dev = null, loaded = {}, lan = null;
 
 const status = (s) => ($("status").textContent = s);

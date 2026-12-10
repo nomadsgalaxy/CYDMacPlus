@@ -155,8 +155,13 @@ void exit_error(char* fmt, ...)
 
 ////////////////////////////////////////////////////////////////////////////////
 // VIA-related controls
+
+/* Tiny Mac: the VIA's port outputs, for the platform's sound (umac.h). */
+volatile uint8_t umac_via_ra = 0, umac_via_rb = 0x80;
+
 static void     via_ra_changed(uint8_t val)
 {
+        umac_via_ra = val;
         static uint8_t oldval = 0x10;
         // 7 = scc w/req,a,b (in, indicates RX pending, w/o IRQ)
         // 6 = vid.pg2 (screen buffer select)
@@ -181,7 +186,7 @@ static void     via_rb_changed(uint8_t val)
         // 4 = mouse4 (in, mouse X2)
         // 3 = mouse7 (in, 0 = button pressed)
         // [2:0] = RTC controls
-        (void)val;
+        umac_via_rb = val;
 }
 
 static uint8_t  via_ra_in(void)
@@ -365,7 +370,9 @@ static unsigned int  FAST_FUNC(cpu_read_instr_normal)(unsigned int address)
                 return ROM_RD_ALIGNED_BE16(address & (ROM_SIZE - 1));
 }
 
-static unsigned int  FAST_FUNC(cpu_read_instr_overlay)(unsigned int address)
+/* Tiny Mac: from flash. It only runs until the ROM's first instructions turn
+ * the overlay off, and its IRAM went to the sound driver's interrupt. */
+static unsigned int  cpu_read_instr_overlay(unsigned int address)
 {
         /* Need to check for both 0=ROM, 0x400000=ROM, and RAM at 0x600000...
          */
@@ -603,6 +610,7 @@ int     umac_init(void *ram_base, void *rom_base, void *fb_base, disc_descr_t di
          * from the power-on memory map: ROM overlaid at 0 for the reset vector. */
         overlay = 1;
         update_overlay_layout();
+        umac_via_ra = 0, umac_via_rb = 0x80;  /* sound off until the ROM sets it up */
 
 	m68k_init();
 	m68k_set_cpu_type(M68K_CPU_TYPE_68000);

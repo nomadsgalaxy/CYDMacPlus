@@ -54,6 +54,8 @@ static const Key KEYS[] = {
     {"brightness", "disp", "blevel", NUMBER, "0|1", "the level in fixed mode, and the most host and auto modes go to (default 0.6)", "0.6"},
     {"brightness_offset", "disp", "boff", NUMBER, "-1|1", "added to the host's level (default 0)", "0"},
     {"brightness_min", "disp", "bmin", NUMBER, "0|1", "floor; 0 lets it turn the backlight off (default 0.05)", "0.05"},
+    {"sound", "tmclassic", "sound", CHOICE, "on|off", "the Mac's sound on the speaker (takes effect at the next start)", "on"},
+    {"volume", "tmclassic", "vol", NUMBER, "0|1", "the most the Mac's own volume goes to; 0 is silent (default 1)", "1"},
     {"night_dim", "disp", "night", CHOICE, "on|off", "halve the backlight 22:00-7:00 with no host (default on)", "on"},
 };
 

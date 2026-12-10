@@ -46,3 +46,10 @@ In auto mode the brightness follows the light sensor (the LDR on GPIO 34). It mo
 Since v0.1.19, `brightness` (0.6 unless you change it) is the most the backlight goes to. Auto mode gives a bright room exactly that and scales down from there in a dimmer one, host mode does the same with your computer's screen, and night dimming halves whatever that comes to. Set `brightness=1` in `tinymac.cfg`, or "Brightest" on the settings page, to go to full.
 
 It saves more than the number suggests. The levels go through a 2.2 gamma so steps look even, so 60% is a PWM duty of about 33%, and the LEDs draw about a third of what they draw at full. I haven't put a meter on the backlight alone yet, so take this as a worked example rather than a measurement: if it draws 60 mA at full, 60% saves about 40 mA.
+
+## Speaker
+
+The two-pin speaker header is fed by a small amp on the board, and the amp's input is the ESP32's DAC 2 on GPIO 26. (DAC 1, GPIO 25, is the touch controller's clock, so it stays off.) Mine just hangs loose inside the case.
+
+The Classic firmware plays the Mac's own sound there since v0.1.20. How it works is in [`../firmware-classic/README.md`](../firmware-classic/README.md#sound). `sound=off` in `tinymac.cfg` turns it off, and `volume` (0-1) sets the loudest it goes. The board can't switch the amp off, so when the Mac is quiet the firmware parks the DAC at 0 V and stops it instead, which leaves nothing for the amp to amplify.
+

@@ -228,7 +228,8 @@
 #define M68K_FAST_FUNC(x) IRAM_ATTR x
 /* Tiny Mac: the 83 hot-list handlers that ran least for their size in a
  * profile (2.5% of instructions). The Bluetooth build needs their 6 KB of
- * IRAM for the BLE stack, so there they run from flash. */
+ * IRAM for the BLE stack, so there they run from flash. Two more, cmpa_32_aw
+ * and bset_8_s_aw, make room for the sound driver's interrupt. */
 #ifdef TINYMAC_BT
 #define M68K_COLD_FUNC(x) x
 #else

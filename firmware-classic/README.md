@@ -83,6 +83,22 @@ Views, switchable over serial with `{"type":"_view","mode":"fill"}` (and optiona
 
 Touch goes through the same transform, so a tap lands on the Mac pixel under your finger.
 
+## Sound
+
+The board's two-pin speaker header is driven by a small amp whose input is the ESP32's second DAC, on GPIO 26. The Mac's sound goes there the way a Mac Plus makes it: the hardware plays one byte of the sound buffer per scanline, 370 a frame at 60 frames a second, from 0x300 below the top of RAM (or the alternate buffer 0x5F00 below, when VIA PA3 is 0). VIA PA0-2 is the volume and PB7 turns sound off. So the startup beep, `SysBeep` and the Sound control panel all work without patching anything.
+
+Once a frame, the emulator copies those 370 samples into a small queue, and a task on the other core plays them through I2S DMA into the DAC at 22,200 Hz, scaled by the Mac's volume (0-7) and the `volume` setting. When the Mac stays quiet for half a second (sound off, volume 0, or a flat buffer), the DAC ramps down to 0 V and I2S stops, so an idle Tiny Mac sends the amp nothing at all. The next sound ramps it back up over 50 ms first, so you shouldn't hear clicks.
+
+The emulator isn't always at full speed, so frames can come slower than the DAC plays them. The player holds the last frame for up to 10 frames, then goes quiet. In Now Playing, at about 90% speed, a beep is about 10% longer than on a real Mac. In a paging Finder, at 10-30%, it can be choppy.
+
+What it costs, measured on my board:
+
+- **RAM:** about 3.8 KB of heap (the I2S driver and its 768 bytes of DMA buffers, one 371-byte frame, a 1.75 KB task stack). With the Mac's RAM on the card (the Bluetooth build, or `ram` over 128K), sound starts before the Mac and that comes out of the page cache: 20 KB of cache instead of 24. In Now Playing with no Wi-Fi, that was about 61% of a Mac Plus with sound on and 63% with it off. A 128K Mac kept all in SRAM goes first, and sound only starts if at least 16 KB of heap is left after it.
+- **CPU:** the hook on the Mac's core costs well under 0.1% (0.1-0.5 ms a second, logged as `[sound]` every 10 s). The player on the other core only runs while there's sound.
+- **IRAM:** 520 bytes for the I2S interrupt. The Bluetooth build had no room left, so `cpu_read_instr_overlay` (only used for the first few ROM instructions after a reset) and two more 68000 handlers moved to flash there.
+
+`sound=off` frees all of it at the next start.
+
 ## Touch
 
 - Tap: the cursor jumps to your finger and clicks.
@@ -165,6 +181,8 @@ One table of keys (`src/config.cpp`) shared by `tinymac.cfg`, NVS and the `confi
 | `brightness_mode` | `host`, `auto` (light sensor) or `fixed` | `host` |
 | `brightness`, `brightness_offset`, `brightness_min` | 0-1, -1-1, 0-1: the fixed level and the most host/auto go to, an offset, the floor | 0.6, 0, 0.05 |
 | `night_dim` | `on` or `off`: half brightness 22:00-7:00 when no host says otherwise | `on` |
+| `sound` | `on` or `off`: the Mac's sound on the speaker. Takes effect at the next start | `on` |
+| `volume` | 0-1: the loudest the speaker goes, at the Mac's volume 7. The Sound control panel's setting scales it, and 0 is silent | 1 |
 
 ```
 wifi_ssid=Home
