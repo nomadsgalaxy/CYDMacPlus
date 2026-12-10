@@ -800,12 +800,10 @@ bool wizard_disk_picker(TFT_eSPI &t, bool full, String *name)
     int n = card_list_disks(names, 40);
     Serial.printf("[disk] picker: %d disk images\n", n);
     const int RH = 30, Y0 = 40, per = n > 5 ? 4 : 5;
-#ifdef TINYMAC_BT
-    const Button eject_b = {8, 200, 96, 36, "Eject"}, bt_b = {112, 200, 96, 36, "Bluetooth"},
-                 cancel_b = {216, 200, 96, 36, "Cancel"};
-#else
-    const Button eject_b = {40, 200, 110, 36, "Eject"}, cancel_b = {170, 200, 110, 36, "Cancel"};
-#endif
+    // A Bluetooth button only with bluetooth=on: with it off, the stack's RAM is the Mac's.
+    const Button bt_b = {112, 200, 96, 36, "Bluetooth"};
+    const Button eject_b = bt_on ? Button{8, 200, 96, 36, "Eject"} : Button{40, 200, 110, 36, "Eject"};
+    const Button cancel_b = bt_on ? Button{216, 200, 96, 36, "Cancel"} : Button{170, 200, 110, 36, "Cancel"};
     int page = 0;
     for (;;) {
         window("Second Disk");
@@ -826,19 +824,15 @@ bool wizard_disk_picker(TFT_eSPI &t, bool full, String *name)
         }
         tft->drawFastHLine(0, 194, W, TFT_BLACK);
         if (full) button(eject_b);
-#ifdef TINYMAC_BT
-        button(bt_b);
-#endif
+        if (bt_on) button(bt_b);
         button(cancel_b, !full);
         int x, y;
         if (!tap(&x, &y, 60000)) return false;  // left alone: back to the Mac
         if (cancel_b.hit(x, y)) return false;
-#ifdef TINYMAC_BT
-        if (bt_b.hit(x, y)) {
+        if (bt_on && bt_b.hit(x, y)) {
             *name = WIZARD_BLUETOOTH;
             return true;
         }
-#endif
         if (full && eject_b.hit(x, y)) {
             *name = "";
             return true;

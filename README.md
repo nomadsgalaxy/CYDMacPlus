@@ -25,7 +25,7 @@ These come off a real board running the Classic firmware (0.1.16, and 0.1.17 for
 
 ## Getting it running
 
-1. **Flash the firmware.** Every [release](https://github.com/nomadsgalaxy/CYDMacPlus/releases) has a factory image you can write with esptool, and a browser flasher you can host yourself. Both are in [`docs/updating.md`](docs/updating.md). Pick `classic512` unless you want the Bluetooth build (`classic512-bt`, see [`docs/keyboard.md`](docs/keyboard.md)). After this first install, the board updates itself over Wi-Fi.
+1. **Flash the firmware.** Every [release](https://github.com/nomadsgalaxy/CYDMacPlus/releases) has a factory image you can write with esptool, and a browser flasher you can host yourself. Both are in [`docs/updating.md`](docs/updating.md). Pick `classic512`. A Bluetooth keyboard and mouse are a setting, `bluetooth=on` ([`docs/keyboard.md`](docs/keyboard.md)). After this first install, the board updates itself over Wi-Fi.
 2. **Make the card.** Copy your ROM to `/tinymac/macplus.rom` and the System disk to `/tinymac/system.dsk`. `firmware-classic/tools/prepare_assets.py` makes that disk from a stock System 3.2 disk, with Now Playing added and set as the startup app (see [`firmware-classic/README.md`](firmware-classic/README.md)).
 3. **Power it up.** The first time, it asks you to tap three circles to check the touch screen, then walks you through joining Wi-Fi and typing your town for the weather. You can skip the typing by putting `wifi_ssid` and `wifi_pass` in `/tinymac.cfg` on the card.
 4. **Install the app on your computer**, below, so it can show what you're playing.
@@ -70,9 +70,9 @@ If you'd rather not have the cable going to your Mac, open Settings from the men
 - Touch works like a mouse: tap to click, tap twice to double-click, press and move to drag.
 - Choose Quit from the File menu to go to the Finder.
 - Now Playing's Touch menu has Calibrate Touch…, Trackpad Mode (slide to move the pointer, tap to click), Pointer Above Finger, and Network… for the Wi-Fi details or to set it up again.
-- Press the B button on the back briefly for the second floppy drive's disk list, and the Bluetooth pairing on the Bluetooth build.
+- Press the B button on the back briefly for the second floppy drive's disk list, and the Bluetooth pairing with `bluetooth=on`.
 - Hold B for 3 seconds while it powers up to get back to the Wi-Fi setup, or hold a finger on the screen while it starts to calibrate the touch screen.
-- On the regular build, pulling the card works like ejecting a floppy, and the Mac asks for it back when it needs it. On the Bluetooth build the Mac's memory is on the card, so it stops and starts over once the card is back. [`docs/sd-card.md`](docs/sd-card.md) has both.
+- With the Mac's memory all on the board (a 128K Mac, Bluetooth off), pulling the card works like ejecting a floppy, and the Mac asks for it back when it needs it. When the Mac's memory is on the card (more than 128K, or Bluetooth on), so it stops and starts over once the card is back. [`docs/sd-card.md`](docs/sd-card.md) has both.
 
 ## What's in here
 

@@ -105,6 +105,10 @@
         <label>Name <input name="name" maxlength="31"></label>
         <label>Floppy speed <select name="disk"><option value="real">like a real Mac Plus</option>
           <option value="fast">fast</option></select></label>
+        <label id="btrow" hidden>Bluetooth keyboard and mouse <select name="bluetooth">
+          <option value="off">off (the Mac gets its memory)</option><option value="on">on</option></select></label>
+        <p class="note" id="btnote" hidden>Changing this restarts the Tiny Mac: Bluetooth's memory is set aside
+          (or given to the Mac) when it starts. Your pairings are kept either way.</p>
         <div class="row"><button type="button" id="forget">Forget paired computers</button></div>
       </fieldset>
       <div class="row right"><button type="button" id="disconnect">Disconnect</button>
@@ -134,7 +138,7 @@
 const $ = (id) => document.getElementById(id);
 const form = $("cfg");
 const NUM = ["lat", "lon", "brightness", "brightness_offset", "brightness_min", "volume"];
-let link = null, dev = null, loaded = {}, lan = null;
+let link = null, dev = null, loaded = {}, lan = null, restartNote = "";
 
 const status = (s) => ($("status").textContent = s);
 function log(dir, s) {
@@ -155,6 +159,7 @@ function onMessage(m) {
     fill(m);
     status($("status").textContent.replace(/ Saved\.$/, "") + (loaded.saving ? " Saved." : ""));
     loaded.saving = false;
+    if (restartNote) status(restartNote), (restartNote = "");
   } else if (m.type === "wifi") {
     status("Saved. The Tiny Mac is restarting to join the network.");
   } else if (m.type === "error") {
@@ -171,6 +176,8 @@ function fill(c) {
     // version 0 firmware only takes Wi-Fi
     el.closest("fieldset").disabled = !dev.proto && el.name !== "wifi_ssid" && el.name !== "wifi_pass";
   }
+  // Only firmware with Bluetooth built in has the setting.
+  $("btrow").hidden = $("btnote").hidden = form.elements.bluetooth.disabled = c.bluetooth === undefined;
   $("connect").hidden = $("pair").hidden = true;
   form.hidden = false;
 }
@@ -253,7 +260,7 @@ async function finishPairing() {
 function changes() {
   const out = {};
   for (const el of form.elements) {
-    if (!el.name || el.closest("fieldset").disabled) continue;
+    if (!el.name || el.disabled || el.closest("fieldset").disabled) continue;
     let v = el.value.trim();
     if (el.name === "wifi_pass" && !v) continue;
     if (NUM.includes(el.name)) { if (v === "") continue; v = Number(v); if (!Number.isFinite(v)) continue; }
@@ -276,6 +283,7 @@ form.onsubmit = (e) => {
   if (!dev.proto) return link.send({ type: "wifi", ssid: c.wifi_ssid ?? loaded.wifi_ssid ?? "", pass: c.wifi_pass ?? "" });
   loaded.saving = true;
   link.send({ type: "config", ...c });
+  if (c.bluetooth) restartNote = `Saved. The Tiny Mac is restarting with Bluetooth ${c.bluetooth}…`;
 };
 
 $("lookup").onclick = async () => {

@@ -32,7 +32,7 @@ Measured on December 6, 2026, before the change:
 - The System disk moved to the microSD card. That was the cost. umac's `disc_descr_t` takes `op_read`/`op_write` callbacks, so the firmware reads 512-byte sectors from the file on demand instead of mapping a partition, and as a bonus the disk is writable. The card has the ESP32's HSPI host to itself (CS 5, SCK 18, MISO 19, MOSI 23), apart from the panel's bus, and touch is bit-banged, so the card stays mounted while the Mac runs.
 - `config` shrank from 64 KB to 60 KB. That's still 15 LittleFS blocks for a file that's a few hundred bytes.
 
-When a build gets close to the slot, there's a cheap win before the layout has to change: `-O2` only on `lib/umac` (the 68000 core is the part that needs it) and `-Os` everywhere else. The Bluetooth build already does that.
+When a build gets close to the slot, there's a cheap win before the layout has to change: `-O2` only on `lib/umac` (the 68000 core is the part that needs it) and `-Os` everywhere else. The `classic512` build already does that, since Bluetooth went into it.
 
 ## The alternative: keep the disk in flash, with a recovery app
 

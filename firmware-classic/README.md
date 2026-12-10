@@ -93,7 +93,7 @@ The emulator isn't always at full speed, so frames can come slower than the DAC 
 
 What it costs, measured on my board:
 
-- **RAM:** about 3.8 KB of heap (the I2S driver and its 768 bytes of DMA buffers, one 371-byte frame, a 1.75 KB task stack). With the Mac's RAM on the card (the Bluetooth build, or `ram` over 128K), sound starts before the Mac and that comes out of the page cache: 20 KB of cache instead of 24. In Now Playing with no Wi-Fi, that was about 61% of a Mac Plus with sound on and 63% with it off. A 128K Mac kept all in SRAM goes first, and sound only starts if at least 16 KB of heap is left after it.
+- **RAM:** about 3.8 KB of heap (the I2S driver and its 768 bytes of DMA buffers, one 371-byte frame, a 1.75 KB task stack). With the Mac's RAM on the card (`bluetooth=on`, or `ram` over 128K), sound starts before the Mac and that comes out of the page cache: 20 KB of cache instead of 24. In Now Playing with no Wi-Fi, that was about 61% of a Mac Plus with sound on and 63% with it off. A 128K Mac kept all in SRAM goes first, and sound only starts if at least 16 KB of heap is left after it.
 - **CPU:** the hook on the Mac's core costs well under 0.1% (0.1-0.5 ms a second, logged as `[sound]` every 10 s). The player on the other core only runs while there's sound.
 - **IRAM:** 520 bytes for the I2S interrupt. The Bluetooth build had no room left, so `cpu_read_instr_overlay` (only used for the first few ROM instructions after a reset) and two more 68000 handlers moved to flash there.
 
@@ -171,12 +171,12 @@ One table of keys (`src/config.cpp`) shared by `tinymac.cfg`, NVS and the `confi
 | `name` | text | `Tiny Mac` |
 | `wifi` | `on` or `off` (no Wi-Fi and no setup screen) | `on` |
 | `wifi_ssid`, `wifi_pass` | text. The password is never shown or logged. Empty in `tinymac.cfg` means not set | |
-| `ram` | the Mac's memory: `128K`, `256K`, `512K`, `1M`, `2M`. Over 128K is paged to the card (scratch partition or `/tinymac/scratch.bin`) | `128K`, `2M` on the Bluetooth build |
-| `ram_cache` | KB of the Mac's RAM kept on the board, the rest paged to the card (`../docs/sd-card.md`, "Paged guest RAM"). 32 frees about 75 KB | `0` (all on the board), `32` on the Bluetooth build |
+| `ram` | the Mac's memory: `128K`, `256K`, `512K`, `1M`, `2M`. Over 128K is paged to the card (scratch partition or `/tinymac/scratch.bin`) | `128K`, or `2M` with `bluetooth=on` |
+| `ram_cache` | KB of the Mac's RAM kept on the board, the rest paged to the card (`../docs/sd-card.md`, "Paged guest RAM"). 32 frees about 75 KB | `0` (all on the board) for a 128K Mac, `64` for a bigger one, `32` with `bluetooth=on` |
 | `wifi2_ssid` ... `wifi5_ssid`, `wifi2_pass` ... `wifi5_pass` | up to four more networks. The strongest in range is joined | |
 | `place`, `lat`, `lon` | the weather location | |
 | `units` | `f` or `c` | `f` |
-| `bt_keyboard` | `on` or `off`: the Bluetooth keyboard and mouse ([`../docs/keyboard.md`](../docs/keyboard.md)) | `on`, Bluetooth build only |
+| `bluetooth` | `on` or `off`: the Bluetooth keyboard and mouse ([`../docs/keyboard.md`](../docs/keyboard.md)). Off gives Bluetooth's RAM to the Mac. Takes effect after a restart (the settings page restarts the board) | `off` |
 | `disk` | `real` or `fast` floppy timing | `real` |
 | `brightness_mode` | `host`, `auto` (light sensor) or `fixed` | `host` |
 | `brightness`, `brightness_offset`, `brightness_min` | 0-1, -1-1, 0-1: the fixed level and the most host/auto go to, an offset, the floor | 0.6, 0, 0.05 |

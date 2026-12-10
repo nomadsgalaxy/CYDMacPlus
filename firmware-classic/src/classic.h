@@ -112,5 +112,7 @@ int bridge_local_hour();  // -1 until the time is known
 // Keys for the Mac: the keyboard's own bytes, (key << 1) | 1, plus 0x80 to release.
 void classic_type_keys(const uint8_t *k, int n);
 void classic_open_picker();  // the second drive's disk picker (the B button)
-void bt_begin();  // bt.cpp: the Bluetooth keyboard and mouse (bt_keyboard=on)
+void bt_begin();  // bt.cpp: the Bluetooth keyboard and mouse (bluetooth=on)
+extern bool bt_on;  // bluetooth=on at this boot: a change takes effect after a restart
+void classic_restart();  // the Mac stopped between slices and Wi-Fi off, then a restart
 void classic_mouse_rel(int dx, int dy, int btn);  // a relative move (Bluetooth mouse); btn -1: no change

@@ -1,4 +1,4 @@
-// Bluetooth keyboard and mouse (bt.cpp; the classic512-bt build).
+// Bluetooth keyboard and mouse (bt.cpp; bluetooth=on).
 #pragma once
 #ifdef TINYMAC_BT
 #include <NimBLEAddress.h>

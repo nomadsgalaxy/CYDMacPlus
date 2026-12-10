@@ -465,7 +465,7 @@ static void handle(WiFiClient &c)
         if (restart) {
             c.flush();
             delay(300);
-            ESP.restart();
+            classic_restart();
         }
         return;
     }

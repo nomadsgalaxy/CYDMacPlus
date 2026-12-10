@@ -41,7 +41,6 @@ umask 022
 
 # project  env  target
 builds="firmware-classic classic512 classic512
-firmware-classic classic512-bt classic512-bt
 firmware-classic classic classic
 firmware esp32dev main
 firmware esp32dev-ili9341 main-ili9341"
@@ -68,6 +67,13 @@ echo "$builds" | while read -r proj env target; do
     echo "$target=$dist/tinymac-$target.bin" >> "$tmp/images"
 done
 [ -s "$tmp/images" ] || { echo "nothing built" >&2; exit 1; }
+# Boards on the old Bluetooth build (classic512-bt, up to v0.1.22) update to the
+# one classic512 image, where Bluetooth is the card's bluetooth=on. Same bytes,
+# signed for their target; once installed they ask for classic512 themselves.
+if [ -f "$dist/tinymac-classic512.bin" ]; then
+    cp "$dist/tinymac-classic512.bin" "$dist/tinymac-classic512-bt.bin"
+    echo "classic512-bt=$dist/tinymac-classic512-bt.bin" >> "$tmp/images"
+fi
 
 notes=$(git tag -l --format='%(contents:subject)' "v$version" 2>/dev/null || true)
 python3 tools/release/make_manifest.py --version "$version" --key "$tmp/key.pem" --pubkey "$pubkey" \

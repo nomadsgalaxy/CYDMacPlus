@@ -35,19 +35,16 @@ static const Key KEYS[] = {
     {"lon", "net", "lon", NUMBER, "-180|180", "longitude for the weather", ""},
     {"units", "net", "units", CHOICE, "f|c", "temperature units", "f"},
 #ifdef TINYMAC_BT
-    {"bt_keyboard", "tmclassic", "bt", CHOICE, "on|off",
-     "the Bluetooth keyboard and mouse (the -bt firmware only; also makes ram_cache 32 unless it's set)", "on"},
+    {"bluetooth", "tmclassic", "bluetooth", CHOICE, "on|off",
+     "the Bluetooth keyboard and mouse. Off gives its RAM to the Mac; a change takes effect after a restart", "off"},
 #endif
     {"ram", "tmclassic", "ram", CHOICE, "128K|256K|512K|1M|2M",
-     "the Mac's memory; more than 128K lives on the card (scratch partition or /tinymac/scratch.bin)",
-#ifdef TINYMAC_BT
-     "2M"},  // paged anyway with Bluetooth on, so the Mac may as well have room
-#else
-     "128K"},
-#endif
+     "the Mac's memory; more than 128K lives on the card (scratch partition or /tinymac/scratch.bin). "
+     "Unset: 2M with bluetooth=on (paged anyway), else 128K",
+     ""},
     {"ram_cache", "tmclassic", "rcache", NUMBER, "0|1024",
      "KB of the Mac's RAM kept in SRAM, the rest paged to the card's scratch partition (0: all in SRAM; "
-     "unset: 0, or 32 with bt_keyboard=on)", ""},
+     "unset: 0, or 32 with bluetooth=on)", ""},
     {"disk", "tmclassic", "disk", CHOICE, "real|fast", "floppy timing: like a real 800K drive, or no waiting", "real"},
     {"brightness_mode", "disp", "bmode", CHOICE, "host|auto|fixed",
      "host: follow the host's display (default); auto: the light sensor; fixed: brightness", "host"},

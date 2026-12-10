@@ -208,3 +208,37 @@ What didn't help, so it isn't in:
 - **512-byte pages.** They'd only pay off near the Finder's working set (about 28 KB instead of 38), and the page map doubles to 8 KB.
 
 **The Finder on the Bluetooth build is still slow** because its idle loop cycles through about 32 pages and the cache holds 19 of them, so a clock (or any LRU-like scheme) misses on nearly every lap. The bench puts the knee at about 36 KB of cache: below it the Finder stays around 10-20%, above it the Finder runs at Now Playing's speed. With Wi-Fi and Bluetooth both up there isn't 13 KB more to give. A 128K or 512K Mac doesn't change that much (its Finder loop is about the same size), so the 2 MB stays.
+
+## Bluetooth as a setting (December 2026, v0.1.23)
+
+Since v0.1.23 there's one `classic512` firmware with Bluetooth built in, and `bluetooth=on|off` in `tinymac.cfg` (or the settings page) switches it. It's off by default. One image instead of two was possible because the Bluetooth stack's RAM can be handed back at boot, and the flash and IRAM it takes either way were already paid for by the old Bluetooth build.
+
+What `bluetooth=off` gets back, all at boot, right after `tinymac.cfg` is read:
+
+- `esp_bt_mem_release()` gives the heap the BLE controller's reserved RAM, plus NimBLE's statics. `tools/iram_ld.py` links NimBLE-Arduino's `.bss`, `.data` and COMMON into the SDK's `_nimble_bss`/`_nimble_data` ranges, which is what that call releases. That's 5 KB that would otherwise stay put whether Bluetooth runs or not.
+- NimBLE never starts, so there are no BLE pools, no host task and no reconnect task.
+- The paging cache then gets the normal build's 64 KB instead of Bluetooth's 23 KB, and the Wi-Fi reserve goes back to 12 KB.
+
+What stays the same either way: the image, 1,907,504 bytes of the 1,966,080-byte slot (57 KB free), and the IRAM the Bluetooth controller's code takes. The 68000's hot handlers all fit in IRAM next to it, so the CPU side is the same as the old Bluetooth build. Building `src/` at `-O2` left only 4 KB of the slot, and that image bootlooped before printing anything, so everything but the 68000 core stays `-Os`.
+
+The memory can only be handed back before Bluetooth starts, and only once, so a change takes effect after a restart. The settings page restarts the board itself: the Mac finishes its slice, so no disk write is cut short, and Wi-Fi goes off before `ESP.restart()` (see "Card back" in the git log for why).
+
+Measured on my board, same card, Wi-Fi joined, sound on, the 2 MB Mac, two runs each with the v0.1.21 script (Now Playing for a minute, Command-Q, the Finder idle for a minute, three rounds of selecting the disk, Command-O and Command-W). "Normal" is v0.1.22's `classic512`, the build with no Bluetooth at all, measured the same day:
+
+| | v0.1.22 `classic512-bt` | v0.1.23, `bluetooth=on` | v0.1.23, `bluetooth=off` | v0.1.22 normal |
+|---|---|---|---|---|
+| Now Playing | 102% | 104% | 113% | 110% |
+| Finder, idle | 14% | 14% | 105% | 107% |
+| Finder, opening windows | 11% | 11% | 99-100% | 101% |
+| Board power-up to the Mac's power-on | 23.5-23.8 s | 23.8-23.9 s | 19.9-22.7 s | 23.0 s |
+| Mac power-on to Now Playing | 45.3 s | 45.4-45.6 s | 44.4 s | 43.9-44.3 s |
+| Heap after `tinymac.cfg` | 177 KB (Bluetooth's held) | 177 KB | 223 KB | 226 KB at boot |
+| Heap after the Mac | 30.8 KB | 30.7 KB | 55.6 KB | 56.3 KB |
+| Page cache | 23 KB | 23 KB | 64 KB | 64 KB |
+| Free heap, running | 13.7-16.6 KB | 14.2-17.4 KB | 41.0-41.5 KB | 41.7-42.2 KB |
+
+Most of the time to the Mac's power-on is joining Wi-Fi, which varies by a few seconds a run. Now Playing has no page faults in any of these, so the 3% between `bluetooth=off` and the normal build is run to run, not paging. The doc's earlier 122% for the normal build was v0.1.21 on another day; it measured 110% today.
+
+The cache stops at 64 KB with Bluetooth off, the same as the normal build. There's room for about 25 KB more, but nothing measured here would use it: the Finder's loop fits (the bench puts its knee at about 36 KB), and the rest stays free for Wi-Fi, TLS and the art.
+
+With Bluetooth on, it pairs, reconnects after a restart, and a mouse moves the pointer (checked with `tools/bt_test_mouse.py`), and the pairings survived `off`, `on`, `off` again.

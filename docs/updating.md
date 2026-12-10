@@ -42,6 +42,8 @@ It installs the update while it starts, then restarts into the new version. Afte
 
 The board refuses a file signed for a different build. Putting the `classic` image on a `classic512` board just gets you `tinymac.bad` and "update is for a different build".
 
+The one exception is the old Bluetooth build. From v0.1.23 Bluetooth is a setting in `classic512` (`bluetooth=on`, see [keyboard.md](keyboard.md)), and each release also has `tinymac-classic512-bt.bin`: the same image, signed for boards still running `classic512-bt`. Once installed, a board asks for `classic512` updates. To go back to v0.1.22 or older from there, use that release's `classic512` files.
+
 ## From your computer, over the network
 
 The board accepts an update pushed over the LAN at `POST /update`. It needs the board's pairing token, so nobody else on the network can push firmware to it:

@@ -16,6 +16,9 @@
 #include <esp_heap_caps.h>
 #include <esp_partition.h>
 #include <esp_system.h>
+#ifdef TINYMAC_BT
+#include <esp_bt.h>
+#endif
 #include <mbedtls/base64.h>
 #include "classic.h"
 #include "touch.h"
@@ -298,6 +301,7 @@ static uint8_t *ram_chunk_ptr[16];  // so an update can hand the memory back
 static void choose_ram_size()
 {
     String r = config_get("ram");
+    if (r.isEmpty()) r = bt_on ? "2M" : "128K";  // with Bluetooth the Mac is paged anyway, so it may as well have room
     uint32_t kb = r == "2M" ? 2048 : r == "1M" ? 1024 : r == "512K" ? 512 : r == "256K" ? 256 : 128;
     umac_ram_size = kb * 1024;
     if (kb > 128 && !paging_possible()) {
@@ -319,7 +323,7 @@ static bool alloc_guest_ram()
     const uint32_t fb_first = FB_START >> RAM_PAGE_SHIFT, fb_pages = RAM_PAGES - fb_first;
     // ram_cache=N (KB): the Mac's RAM on the card's scratch partition, N KB of it in SRAM.
     // With Bluetooth on, 32 KB unless set: the BLE stack needs the RAM (docs/flash-and-ram.md).
-    bool bt = config_get("bt_keyboard") == "on";
+    bool bt = bt_on;
     int cache_kb = config_get("ram_cache").length() ? config_get("ram_cache").toInt()
                    : bt                       ? 32
                    : RAM_SIZE > 128 * 1024    ? 64  // a bigger Mac only fits paged
@@ -1383,6 +1387,14 @@ void setup()
 
     bridge_begin();  // the 18 KB line buffer, while the heap is still in one piece
     bool have_file = config_read_file();  // before the touch SPI starts: the microSD borrows it
+#ifdef TINYMAC_BT
+    // bluetooth=off (the default): the BLE controller's reserved RAM and NimBLE's
+    // statics go to the heap, and so to the Mac's page cache. Only a restart gets them back.
+    bt_on = config_get("bluetooth") == "on";
+    if (!bt_on) esp_bt_mem_release(ESP_BT_MODE_BTDM);
+    Serial.printf("[bt] %s; heap free %u largest %u\n", bt_on ? "on" : "off, its RAM released",
+                  (unsigned)heap_caps_get_free_size(CAPS), (unsigned)heap_caps_get_largest_free_block(CAPS));
+#endif
     tmu_config uc;
     uc.progress = update_progress;
     uc.pause = [](bool p) { emu_paused = p; };
@@ -1472,17 +1484,17 @@ void setup()
     // The core-0 task exists before guest RAM is carved out, so its stack is
     // already accounted for.
 #ifdef TINYMAC_BT
-    if (config_get("bt_keyboard") == "on") bt_begin();  // before guest RAM: the BLE stack takes what it needs first
+    if (bt_on) bt_begin();  // before guest RAM: the BLE stack takes what it needs first
 #endif
     // Sound's ~4 KB: with the Mac's RAM on the card it comes out of the page
     // cache, so before guest RAM. A 128K Mac all in SRAM goes first, and sound
     // only gets what's left above the reserve.
-    bool paged_mac = RAM_SIZE > 128 * 1024 || config_get("bt_keyboard") == "on" || config_get("ram_cache").toInt() > 0;
+    bool paged_mac = RAM_SIZE > 128 * 1024 || bt_on || config_get("ram_cache").toInt() > 0;
     if (paged_mac) sound_begin(0);
     if (!alloc_guest_ram()) {
         if (!card) card_wait_screen(true);  // no card (or one that won't wake): the Mac's memory goes on it
-        halt(config_get("bt_keyboard") == "on" ? "Bluetooth keeps the Mac's memory on the card: it needs 1 MB free there"
-                                                : "not enough RAM for the guest (see serial log)");
+        halt(bt_on ? "Bluetooth keeps the Mac's memory on the card: it needs 2 MB free there"
+                   : "not enough RAM for the guest (see serial log)");
     }
     Serial.printf("[classic] guest RAM %u KB in %u chunks + %u B framebuffer; heap left: free %u largest %u\n",
                   (unsigned)(RAM_SIZE / 1024), (unsigned)ram_chunks, (unsigned)FB_SIZE,
@@ -1538,6 +1550,21 @@ void loop()
 }
 
 void classic_settings_changed() { backlight_reload(), sound_reload(); }
+
+bool bt_on = false;
+
+// For settings that only take effect at boot (Wi-Fi, bluetooth): the Mac
+// finishes its slice first, so no disk write is cut short, and Wi-Fi goes off
+// before ESP.restart(), whose own Wi-Fi shutdown can stall (see card_wait_screen).
+void classic_restart()
+{
+    Serial.println("[classic] restarting for a setting");
+    classic_pause(true);
+    Serial.flush();
+    WiFi.mode(WIFI_OFF);
+    delay(100);
+    ESP.restart();
+}
 
 // An update needs more heap than the Mac leaves (ECDSA, TCP buffers, flash
 // writes), so the Mac stops for good and its 150 KB go back to the heap. On

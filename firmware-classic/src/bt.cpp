@@ -1,5 +1,5 @@
-// Bluetooth keyboard and mouse (the classic512-bt build, bt_keyboard=on): a
-// BLE HID host on NimBLE. docs/keyboard.md.
+// Bluetooth keyboard and mouse (bluetooth=on): a BLE HID host on NimBLE.
+// docs/keyboard.md.
 //
 // Devices are asked for the HID boot protocol, the fixed reports every BLE
 // keyboard and mouse that can work in a BIOS supports (8 bytes of keyboard,

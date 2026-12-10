@@ -373,7 +373,7 @@ static void art_poll()
 
 // A config message: every key is checked first and nothing is saved if one is
 // bad (then err says which, and it returns false). *restart is set when a
-// Wi-Fi key changed: the caller answers first, then restarts.
+// Wi-Fi key or bluetooth changed: the caller answers first, then restarts.
 bool bridge_config_apply(JsonObject in, char *err, size_t n, bool *restart)
 {
     bool wifi_changed = false, forget = false;
@@ -395,8 +395,10 @@ bool bridge_config_apply(JsonObject in, char *err, size_t n, bool *restart)
         const char *k = kv.key().c_str();
         if (!strcmp(k, "type") || !strcmp(k, "forget_tokens")) continue;
         String v = kv.value().is<const char *>() ? String(kv.value().as<const char *>()) : kv.value().as<String>();
+        if (kv.value().is<bool>()) v = kv.value().as<bool>() ? "on" : "off";
         config_set(k, v.c_str());
         wifi_changed |= !strncmp(k, "wifi_", 5);
+        wifi_changed |= !strcmp(k, "bluetooth") && (v == "on") != bt_on;  // its RAM is set aside (or not) at boot
     }
     if (forget) net_forget_tokens();
     classic_settings_changed();
@@ -411,9 +413,8 @@ static void apply_config_message(JsonObject in)
     if (!bridge_config_apply(in, err, sizeof(err), &restart)) return send_error("config", err);
     send_config();
     if (restart) {
-        Serial.flush();
-        delay(300);
-        ESP.restart();  // joins (or stays off) on the next boot, before the Mac starts
+        delay(300);  // the reply's on its way
+        classic_restart();  // joins (or stays off) on the next boot, before the Mac starts
     }
 }
 
