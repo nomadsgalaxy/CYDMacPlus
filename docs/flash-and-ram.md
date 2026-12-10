@@ -155,3 +155,56 @@ Typing on the Bluetooth keyboard in the Finder lagged a second or more a key. Th
 | five keystrokes typed quickly | 9.3 s | 0.9 s |
 
 What's left is the Finder itself running at 10% while it pages. The BLE link adds at most one connection interval (about 50 ms).
+
+## Making it faster (December 2026, v0.1.21)
+
+Every number here is from the board (Wi-Fi joined, sound on, the 2 MB Mac, the same card), two runs each with the same script: Now Playing for a minute, Command-Q to the Finder, the Finder idle for a minute, then three rounds of selecting the disk, Command-O and Command-W. The speed is guest time over real time, as the stats line prints it.
+
+**Bluetooth build:**
+
+| | v0.1.20 | v0.1.21 |
+|---|---|---|
+| Now Playing | 63% | 99-101% |
+| Finder, idle | 6% | 14% |
+| Finder, opening windows | 4-5% | 11-12% |
+| Mac power-on to Now Playing | 66-69 s | 45 s |
+| Page cache | 20 KB | 23 KB |
+| Lowest free heap | 2.0 KB | 5.9-6.9 KB |
+
+**Normal build** (no Bluetooth, so a 64 KB cache and nothing pages once it's running):
+
+| | v0.1.20 | v0.1.21 |
+|---|---|---|
+| Now Playing | 81% | 122% |
+| Finder, idle | 79% | 113% |
+| Finder, opening windows | 71% | 104% |
+| Mac power-on to Now Playing | 65 s | 45 s |
+
+Where the time went on the Bluetooth build, before:
+
+| | Now Playing | Finder, idle |
+|---|---|---|
+| Waiting on the card (page faults and write-backs) | 9% | 88% |
+| Flash cache misses (the 68000's handlers and the ROM run from flash) | about a quarter | (hidden behind the card) |
+| Sound | under 0.1% | under 0.1% |
+| The panel, Wi-Fi, Bluetooth, the LAN | on core 0, not the Mac's | |
+
+What made the difference, in the order it went in:
+
+- **Write-backs of unchanged pages are skipped.** A page is hashed when it's first written and again when it's evicted, and if it's back to what it was the card already has it. The Finder does that all the time: its write-backs went from 120 to under 50 a second.
+- **A page is written with one command** (CMD25) instead of two single-block writes.
+- **4 pinned pages, not 8.** The clock uses the other 4 better.
+- **newlib out of IRAM.** Arduino's prebuilt SDK assumes PSRAM and puts all of libc in IRAM. `tools/iram_ld.py` links with a copy of its `sections.ld` that leaves the time, stdio and parsing code in flash: 11 KB of IRAM back, which put the 87 hot 68000 handlers the Bluetooth build had been running from flash back in IRAM.
+- **An instruction-fetch window.** Opcode and immediate fetches read straight from a pointer to the ROM or to the RAM page under the PC, instead of the full memory decode and page lookup every time.
+- **Flash at 80 MHz** instead of the board definition's 40, which took Now Playing from 76% to 100%. Still DIO: QIO bootloops this board's flash.
+- **Smaller BLE pools** (2 connections, 8 ACL buffers, 8 msys blocks): 3.5 KB more heap after Bluetooth starts, so 23 KB of cache instead of 19, and the Finder went from 10% to 14%.
+- **Arduino's Wi-Fi event task on core 0**, off the 68000's core.
+
+What didn't help, so it isn't in:
+
+- **The card at 40 MHz** (VSPI through the pins' own IO_MUX, the panel moved to HSPI). It mounted and ran fine, and changed nothing: a page still takes 0.94 ms. The time is the card's access latency and the driver's command overhead, not the clock.
+- **Random replacement** instead of the clock: worse in the host bench (`tools/hostbench`), 4% in the Finder against 7%.
+- **A compressed cache tier.** The Finder's hot pages are code and heap data that zlib only gets down to about 950 bytes of 1,024.
+- **512-byte pages.** They'd only pay off near the Finder's working set (about 28 KB instead of 38), and the page map doubles to 8 KB.
+
+**The Finder on the Bluetooth build is still slow** because its idle loop cycles through about 32 pages and the cache holds 19 of them, so a clock (or any LRU-like scheme) misses on nearly every lap. The bench puts the knee at about 36 KB of cache: below it the Finder stays around 10-20%, above it the Finder runs at Now Playing's speed. With Wi-Fi and Bluetooth both up there isn't 13 KB more to give. A 128K or 512K Mac doesn't change that much (its Finder loop is about the same size), so the 2 MB stays.
