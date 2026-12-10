@@ -1990,9 +1990,14 @@ static inline void m68ki_exception_bus_error(void)
 extern int cpu_log_enabled;
 
 /* Exception for A-Line instructions */
+extern volatile unsigned umac_sysbeeps;
 static inline void m68ki_exception_1010(void)
 {
 	uint sr;
+	/* Tiny Mac: _SysBeep (with or without auto-pop), while its trap table entry ($E00 + 0x1C8 * 4)
+	 * still points into the ROM: a System that installs its own beep (System 6) keeps it. */
+	if ((REG_IR & ~0x0400) == 0xA9C8 && m68k_read_memory_32(0x1520) >= 0x400000)
+		umac_sysbeeps++;
 #if M68K_LOG_1010_1111 == OPT_ON
 	M68K_DO_LOG_EMU((M68K_LOG_FILEHANDLE "%s at %08x: called 1010 instruction %04x (%s)\n",
 					 m68ki_cpu_names[CPU_TYPE], ADDRESS_68K(REG_PPC), REG_IR,

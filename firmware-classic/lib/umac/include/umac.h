@@ -57,6 +57,8 @@ static inline unsigned int      umac_get_snd_offset(void)
 {
         return RAM_SIZE - ((umac_via_ra & 0x08) ? 0x300 : 0x5f00);
 }
+/* Tiny Mac: counts _SysBeep traps, so the firmware can play its own alert sound. */
+extern volatile unsigned umac_sysbeeps;
 static inline int               umac_snd_volume(void)
 {
         return (umac_via_rb & 0x80) ? -1 : (umac_via_ra & 7);  /* -1: off */

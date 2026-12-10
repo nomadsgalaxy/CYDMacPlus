@@ -1,0 +1,4 @@
+# generate_sounds.py output that isn't used by the firmware
+*.wav
+metrics.json
+SHA256SUMS

@@ -158,6 +158,7 @@ void exit_error(char* fmt, ...)
 
 /* Tiny Mac: the VIA's port outputs, for the platform's sound (umac.h). */
 volatile uint8_t umac_via_ra = 0, umac_via_rb = 0x80;
+volatile unsigned umac_sysbeeps;
 
 static void     via_ra_changed(uint8_t val)
 {

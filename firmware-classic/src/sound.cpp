@@ -11,6 +11,16 @@
 // middle level. A Mac beep refills the buffer every frame with the same tone,
 // so a repeat sounds like the tone held a little longer.
 //
+// On the way, the player softens the Mac's square-wave beeps for this little
+// speaker, which is loudest right where their harmonics are (1.25-2.5 kHz): a
+// low-pass at 2.2 kHz takes the edges off, and each sound fades in and out
+// over 8 ms. See Soften.
+//
+// Two of the ROM's square-wave beeps are replaced by original sounds made for
+// this speaker (sounds/, with their generator): Lantern at power-on, and Nib
+// for SysBeep, the alert. The beep's frames are dropped and the player plays
+// the sound in their place.
+//
 // When the Mac is quiet (sound off, volume 0, or a flat buffer) for half a
 // second, the task ramps the DAC down to 0 V and stops I2S, so an idle Tiny Mac
 // sends nothing to the amp at all. It ramps back up over 50 ms before the next
@@ -42,9 +52,57 @@ static Frame *shared;        // core 1 writes it, the player copies it out
 static volatile bool fresh;  // shared holds a frame the player hasn't taken
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static volatile int master = 256;  // the volume setting, 0-256
-static volatile uint32_t played, repeated, dropped, vsync_us;
+static volatile uint32_t played, repeated, dropped, vsync_us, clips;
 static volatile uint8_t span;
+struct Clip {
+    const uint8_t *start, *end;  // 22,254 Hz unsigned 8-bit, as sounds/generate_sounds.py makes them
+};
+extern const uint8_t lantern_start[] asm("_binary_sounds_lantern_raw_start");
+extern const uint8_t lantern_end[] asm("_binary_sounds_lantern_raw_end");
+extern const uint8_t nib_start[] asm("_binary_sounds_nib_raw_start");
+extern const uint8_t nib_end[] asm("_binary_sounds_nib_raw_end");
+static const Clip LANTERN = {lantern_start, lantern_end}, NIB = {nib_start, nib_end};
+
+// Core 1 only: the clip that replaces the Mac's next sound, and how many guest frames it waits for it.
+static const Clip *swap = &LANTERN;
+static int swap_frames = 600;  // the ROM's boot beep comes in the Mac's first second; 10 s is plenty
+static bool swapping;          // the Mac's sound being replaced is playing
+static volatile const Clip *clip;  // for the player: play this
 static volatile bool testing;  // sound_test() has the DAC  // the last loud frame's peak to peak, for the log
+
+// A biquad, transposed direct form II, in float (the ESP32 has an FPU).
+struct Biquad {
+    float b0, b1, b2, a1, a2, z1, z2;
+    float run(float x)
+    {
+        float y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
+// One Mac sample (0-255) to one DAC level, at gain g (0-256, under SWING). The Mac's beeps are square
+// waves around 600 Hz, and the speaker is loudest at 1.25-2.5 kHz, where their 3rd, 5th and 7th
+// harmonics land: v0.1.25 sounded like nails on a chalkboard. A 4th-order Butterworth low-pass at
+// 2.2 kHz (scipy's butter(4, 2200, fs=22200)) keeps the 3rd, which is most of what this speaker can
+// play, and takes the 5th and up down 10-17 dB, so the beep comes out round at the same loudness.
+// on: the frame has sound. The envelope follows it over 8 ms, so a sound starts and stops without
+// a click. The result is rounded, not noise-shaped: at 2% of the DAC a beep is about +-3 steps, and
+// shaped noise came out 10-17 dB under the beep, a hiss you'd hear (an inline resistor is the real
+// fix for that: docs/hardware.md).
+struct Soften {
+    Biquad lp[2] = {{0.00467789958f, 0.00935579917f, 0.00467789958f, -1.05579607f, 0.299711348f, 0, 0},
+                    {1, 2, 1, -1.32822881f, 0.635082862f, 0, 0}};
+    float env = 0;
+    int operator()(int g, uint8_t s, bool on)
+    {
+        const float step = 1.0f / (RATE * 8 / 1000);
+        env = on ? std::min(env + step, 1.0f) : std::max(env - step, 0.0f);
+        float y = lp[1].run(lp[0].run(((int)s - 128) * g * (SWING / 65536.0f))) * env;
+        return (int)(128.5f + y);  // rounds: 128 + y stays well above 0
+    }
+};
 
 static bool silent(const Frame &f)
 {
@@ -91,10 +149,41 @@ static void copy(Frame &f)
 
 static bool take(Frame &f) { return fresh && (copy(f), true); }
 
+// A clip, through the same softening as the Mac. The clips are drawn at 12-16% of full scale, so each
+// is scaled up until its peak meets the ceiling, as the ROM beep's square wave did. Their rate is
+// 22,254 Hz and the DAC's 22,200, so they play 0.2% flat, which nobody will hear. Only the `volume`
+// setting scales them, not the Mac's volume (which isn't set yet at power-on): at 2% of the DAC, Nib
+// at the Mac's volume 3 was one step on 4% of its samples, barely a sound. The Mac's volume 0 still
+// silences the alert, since the ROM then makes no beep to replace.
+static void play(const Clip &c)
+{
+    const int g = master;
+    const uint8_t *p = c.start;
+    const int n = c.end - c.start;
+    int peak = 1;
+    for (int i = 0; i < n; i++) peak = std::max(peak, abs(p[i] - 128));
+    i2s_start(PORT);
+    ramp(0, 128);
+    Soften soften;
+    for (int k = 0; k < n + UMAC_SND_SAMPLES; k += UMAC_SND_SAMPLES)  // one frame of tail for the fade
+        out([&](int i) {
+            int j = k + i;
+            return soften(g, j < n ? 128 + (p[j] - 128) * 127 / peak : 128, j < n);
+        });
+    ramp(128, 0);
+    i2s_stop(PORT);
+    clips++;
+}
+
 static void player(void *)
 {
     Frame f;
     for (;;) {
+        if (const Clip *c = (const Clip *)clip) {
+            clip = nullptr;
+            if (!testing) play(*c);
+            continue;
+        }
         // Idle: I2S is stopped and the DAC sits at 0 V until the Mac makes a sound.
         if (testing || !take(f) || silent(f)) {
             vTaskDelay(pdMS_TO_TICKS(10));
@@ -103,18 +192,16 @@ static void player(void *)
         i2s_start(PORT);
         // SWING: the speaker amp clips from about a third of the DAC's range, and the Mac's beeps use
         // most of it, which came out as a square-wave buzz. Anthony wanted it far quieter: volume 1
-        // (the default) is 2% of the range, about +-2.5 DAC steps, rounded. The DAC has no finer step to
-        // dither into, and the Mac's beeps are square waves, which a few steps carry fine.
-        auto level = [&](int g, uint8_t s) { return 128 + ((((int)s - 128) * g * SWING + 32768) >> 16); };
-        int g = f.vol * master / 7;  // 0-256
-        ramp(0, level(g, f.s[0]));
-        int quiet = 0, missed = 0, last = 128;
+        // (the default) is 2% of the range, about +-2.5 DAC steps.
+        ramp(0, 128);
+        Soften soften;  // fresh each sound: it starts from silence
+        int quiet = 0, missed = 0;
         for (;;) {
-            g = f.vol * master / 7;
-            out([&](int i) { return level(g, f.s[i]); });
-            last = level(g, f.s[UMAC_SND_SAMPLES - 1]);
+            int g = f.vol * master / 7;  // 0-256
+            bool on = !silent(f);
+            out([&](int i) { return soften(g, f.s[i], on); });
             played++;
-            if (!silent(f)) {
+            if (on) {
                 uint8_t lo = 255, hi = 0;
                 for (uint8_t v : f.s) lo = std::min(lo, v), hi = std::max(hi, v);
                 span = (hi - lo) * g * SWING >> 16;
@@ -125,7 +212,7 @@ static void player(void *)
             else if (f.vol = 0, missed > 60) break;  // then the middle; a second of nothing: stopped or paused
             if (quiet >= IDLE_FRAMES) break;
         }
-        ramp(last, 0);
+        ramp(128, 0);  // the envelope is long since at 0
         i2s_stop(PORT);
     }
 }
@@ -224,7 +311,7 @@ void sound_begin(size_t keep_free)
     i2s_zero_dma_buffer(PORT);
     i2s_stop(PORT);
     sound_reload();
-    xTaskCreatePinnedToCore(player, "sound", 1920, nullptr, 3, nullptr, 0);  // measured: 1370 used with a 148-byte chunk, now 296
+    xTaskCreatePinnedToCore(player, "sound", 2048, nullptr, 3, nullptr, 0);  // 1920 had 132 bytes to spare (v0.1.26)
     shared = (Frame *)malloc(sizeof(Frame));
     Serial.printf("[sound] on, %d Hz to the DAC on GPIO 26, volume %d/256; took %u bytes of heap\n", RATE, master,
                   (unsigned)(heap0 - heap_caps_get_free_size(MALLOC_CAP_8BIT)));
@@ -245,6 +332,15 @@ static void give_frame()
         for (int i = 0; i < UMAC_SND_SAMPLES; i++) shared->s[i] = p[i * 2];
     quiet = silent(*shared) ? quiet + 1 : 0;
     bool send = quiet <= IDLE_FRAMES;
+    // The ROM's beep is dropped, and its first frame starts the clip instead.
+    if (swap_frames) {
+        if (!quiet && !swapping) {
+            swapping = true;
+            clip = swap;
+        }
+        if (quiet && swapping) swap_frames = 0;  // the beep is over
+        send = false;
+    }
     if (send) fresh = true;
     portEXIT_CRITICAL(&lock);
     if (send && was) dropped++;
@@ -254,6 +350,11 @@ void sound_vsync()
 {
     if (!shared) return;
     uint32_t t0 = micros();
+    static unsigned beeps;
+    if (beeps != umac_sysbeeps) {  // the ROM's SysBeep: Nib in place of the beep it's about to make
+        beeps = umac_sysbeeps;
+        swap = &NIB, swap_frames = 120, swapping = false;
+    } else if (swap_frames) swap_frames--;  // no beep came (the Mac's volume is 0), or it never ended
     give_frame();
     vsync_us += micros() - t0;
 }
@@ -262,10 +363,10 @@ void sound_stats(uint32_t dt_ms)
 {
     static uint32_t lp, lr, ld, lu;
     if (!shared) return;
-    Serial.printf("[sound] per second: %u frames played (%u repeats), %u dropped, %u us of core 1; last peak to peak %u; "
+    Serial.printf("[sound] per second: %u frames played (%u repeats), %u dropped, %u us of core 1; last peak to peak %u; Lantern/Nib %u; "
                   "volume %d, mac volume %d\n",
                   (unsigned)((played - lp) * 1000 / dt_ms), (unsigned)((repeated - lr) * 1000 / dt_ms),
-                  (unsigned)((dropped - ld) * 1000 / dt_ms), (unsigned)((vsync_us - lu) * 1000 / dt_ms), span, master,
+                  (unsigned)((dropped - ld) * 1000 / dt_ms), (unsigned)((vsync_us - lu) * 1000 / dt_ms), span, (unsigned)clips, master,
                   umac_snd_volume());
     lp = played, lr = repeated, ld = dropped, lu = vsync_us;
 }
