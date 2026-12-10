@@ -80,9 +80,10 @@ preload = 0.1                                # each catch face overlaps its hous
                                              # always pull the panel onto the stops and nothing rattles
 top_back = 0.84                              # top nub back face: 1.0 over 0.84, about 50 degrees (was 60), so it prises out easier
 # USB-C cable: a plain cable with a right-angle plug at the CYD, run out through a notch in the panel's bottom corner.
-# The notch is open to the bottom edge, so the cable goes in with both plugs on. A zip tie through the saddle behind it
-# takes the pull, so a tug outside never reaches the plug.
+# The notch is open to the bottom edge, so the cable goes in sideways with both plugs on: no plug ever passes through.
+# A zip tie through the saddle behind it takes the pull, so a tug outside never reaches the plug.
 cable_d, cable_cl = 4.0, 0.4                 # cable diameter, notch clearance on the diameter
+cable_neck = cable_d - 0.4                   # neck under the seat: the cable squeezes past it and clicks in, so it stays put
 cable_x = 38.5                               # notch centre: between the stylus sleeve and the panel's edge
 sad_top = pbot + 3.2                         # saddle top (the cable sits on it): 0.9 floor, 1.4 tie tunnel, 0.9 roof
 cable_z = sad_top + cable_d / 2              # cable centre height
@@ -314,8 +315,14 @@ def cable_exit(p, body, dx):
     The gap between them lets the cable come up into the notch from below; then it lies on the saddle, and a 2.5 mm
     zip tie through the saddle's tunnel holds it down. The saddle hangs between two cheeks off the panel's inner face."""
     x, r = cable_x + dx, (cable_d + cable_cl) / 2
-    c("solid.box", length=round(2 * r, 3), width=4.4, height=round(cable_z - pbot + 1, 3), center=[x, pc, round((cable_z + pbot - 1) / 2, 3)],
-      operation="cut", targets=[body], name=f"{p}CableNotch")
+    # the plug never goes through: the cable slips in sideways from the bottom edge, past a 45-degree flare and a neck
+    # narrower than the cable, and clicks into the round seat above
+    n, fl = cable_neck / 2, cable_neck / 2 + 1.0 + 1.0   # flare: 1 mm wider a side at the edge, 45 degrees up to the neck
+    c("sketch.create", plane="XZ", offset=round(panel_front - 1, 3), name=f"{p}CableNotchSketch")   # sketch v is -Z
+    c("sketch.line", points=[[round(x - fl, 3), round(-(pbot - 1), 3)], [round(x + fl, 3), round(-(pbot - 1), 3)], [round(x + n, 3), round(-(pbot + 1.0), 3)],
+                             [round(x + n, 3), round(-cable_z, 3)], [round(x - n, 3), round(-cable_z, 3)], [round(x - n, 3), round(-(pbot + 1.0), 3)]], closed=True)
+    c("sketch.finish")
+    c("solid.extrude", sketch=f"{p}CableNotchSketch", distance=4.4, operation="cut", targets=[body], name=f"{p}CableNotch")
     c("solid.cylinder", radius=round(r, 3), height=4.4, base=[x, panel_front - 1, round(cable_z, 3)], axis="Y", operation="cut", targets=[body], name=f"{p}CableNotchTop")
     sad_x0, sad_x1 = x - r - 0.3 - rib_t, phw + dx       # -X cheek 0.3 off the notch; +X cheek out to the panel's edge
     for nm, x0, x1 in (("L", sad_x0, sad_x0 + rib_t), ("R", x + r + 0.3, sad_x1)):
