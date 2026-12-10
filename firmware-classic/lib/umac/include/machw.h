@@ -138,7 +138,9 @@ extern int overlay;
  * 68000 word/long accesses are even-aligned, so only a long at offset 0x3fe
  * (or an odd word, which a real 68000 would trap) can straddle pages.
  */
+#ifndef RAM_PAGE_SHIFT
 #define RAM_PAGE_SHIFT  10  /* 1 KB pages */
+#endif
 #define RAM_PAGE_MASK   ((1 << RAM_PAGE_SHIFT) - 1)
 #define RAM_PAGES       (RAM_SIZE >> RAM_PAGE_SHIFT)
 /* Tiny Mac: one 16-bit entry per page (4 KB for a 2 MB Mac, where two pointer
@@ -166,6 +168,16 @@ static inline uint8_t *ram_wpage(uint32_t page)
         unsigned e = umac_ram_map[page];
         return __builtin_expect((e & RAM_MAP_W) != 0, 1) ? umac_ram_frames[e & RAM_MAP_FRAME] : umac_ram_wfault(page);
 }
+/* Tiny Mac: the 68000 fetches its instruction words through a window, a host
+ * pointer to the ROM or to the RAM page under the PC, so most fetches skip the
+ * address decode and the page map (m68kcpu.h, m68ki_fetch_16). umac_pc_lim is
+ * the window's size less one, 0 when it's empty. Whatever unmaps a RAM page or
+ * moves it to another frame, or changes the memory map, empties it first. */
+extern const uint8_t *umac_pc_base;
+extern uint32_t umac_pc_lo, umac_pc_lim;
+static inline void umac_pc_flush(void) { umac_pc_lim = 0; }
+unsigned int umac_pc_fetch(unsigned int address);  /* the word there, the slow way, and the window moves to it */
+
 #define RAM_PTR(addr)   (ram_page((addr) >> RAM_PAGE_SHIFT) + ((addr) & RAM_PAGE_MASK))
 #define RAM_WPTR(addr)  (ram_wpage((addr) >> RAM_PAGE_SHIFT) + ((addr) & RAM_PAGE_MASK))
 

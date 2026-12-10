@@ -384,6 +384,29 @@ static unsigned int  cpu_read_instr_overlay(unsigned int address)
 
 unsigned int (*cpu_read_instr)(unsigned int address) = cpu_read_instr_overlay;
 
+const uint8_t *umac_pc_base;
+uint32_t umac_pc_lo, umac_pc_lim;
+
+unsigned int FAST_FUNC(umac_pc_fetch)(unsigned int a)
+{
+        unsigned int w = cpu_read_instr(a);  /* can fault the page in, which empties the window */
+        if (overlay)
+                return w;  /* only at power-on: the slow way until the ROM moves itself */
+        if ((a & 0xf00000) == ROM_ADDR) {
+                umac_pc_lo = a & ~(ROM_SIZE - 1);
+                umac_pc_base = _rom_base;
+                umac_pc_lim = ROM_SIZE - 1;
+        } else if ((a & 0xc00000) == 0 || (a & 0xe00000) == RAM_HIGH_ADDR) {
+                unsigned e = umac_ram_map[CLAMP_RAM_ADDR(a) >> RAM_PAGE_SHIFT];
+                if (e & RAM_MAP_R) {
+                        umac_pc_lo = a & ~RAM_PAGE_MASK;
+                        umac_pc_base = umac_ram_frames[e & RAM_MAP_FRAME];
+                        umac_pc_lim = RAM_PAGE_MASK;
+                }
+        }
+        return w;
+}
+
 /* Read data from RAM, ROM, or a device */
 unsigned int    FAST_FUNC(cpu_read_byte)(unsigned int address)
 {
@@ -525,6 +548,7 @@ void    FAST_FUNC(cpu_write_long)(unsigned int address, unsigned int value)
 /* Update function pointers for memory accessors based on overlay state/memory map layout */
 static void     update_overlay_layout(void)
 {
+        umac_pc_flush();
         if (overlay) {
                 cpu_read_instr = cpu_read_instr_overlay;
         } else {

@@ -1051,6 +1051,20 @@ char* m68ki_disassemble_quick(unsigned int pc, unsigned int cpu_type);
 
 extern uint pmmu_translate_addr(uint addr_in);
 
+/* Tiny Mac: an instruction word, straight from the window when it covers the
+ * address (machw.h). A 68000 has a 24-bit address bus. */
+static inline uint m68ki_fetch_16(uint address)
+{
+	address &= 0xffffff;
+	uint off = address - umac_pc_lo;
+	if(__builtin_expect(off < umac_pc_lim, 1))
+	{
+		const uint8_t *p = umac_pc_base + off;
+		return (p[0] << 8) | p[1];
+	}
+	return umac_pc_fetch(address);
+}
+
 /* Handles all immediate reads, does address error check, function code setting,
  * and prefetching if they are enabled in m68kconf.h
  */
@@ -1082,7 +1096,7 @@ static inline uint m68ki_read_imm_16(void)
 }
 #else
 	REG_PC += 2;
-	return m68k_read_immediate_16(ADDRESS_68K(REG_PC-2));
+	return m68ki_fetch_16(REG_PC-2);
 #endif /* M68K_EMULATE_PREFETCH */
 }
 
@@ -1091,7 +1105,7 @@ static inline uint m68ki_read_opcode_16(void)
 {
 	/* FIXME: fc, check addr err, check PMMU, etc. */
 	REG_PC += 2;
-	return m68k_read_instr_16(ADDRESS_68K(REG_PC-2));
+	return m68ki_fetch_16(REG_PC-2);
 }
 
 static inline uint m68ki_read_imm_8(void)
@@ -1135,7 +1149,7 @@ static inline uint m68ki_read_imm_32(void)
 	m68ki_set_fc(FLAG_S | FUNCTION_CODE_USER_PROGRAM); /* auto-disable (see m68kcpu.h) */
 	m68ki_check_address_error(REG_PC, MODE_READ, FLAG_S | FUNCTION_CODE_USER_PROGRAM); /* auto-disable (see m68kcpu.h) */
 	REG_PC += 4;
-	return m68k_read_immediate_32(ADDRESS_68K(REG_PC-4));
+	return (m68ki_fetch_16(REG_PC-4) << 16) | m68ki_fetch_16(REG_PC-2);
 #endif /* M68K_EMULATE_PREFETCH */
 }
 

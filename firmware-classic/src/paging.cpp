@@ -142,6 +142,7 @@ static void card_io(bool write, uint8_t *buf, int p)
 
 static int victim()
 {
+    umac_pc_flush();  // pages are about to be unmapped or evicted, maybe the one the 68000 runs from
     for (;;) {
         int f = hand;
         hand = (hand + 1) % nframes;
