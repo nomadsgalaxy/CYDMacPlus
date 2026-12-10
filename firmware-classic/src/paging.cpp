@@ -23,6 +23,7 @@ static uint32_t swap_lba;  // the scratch partition's first sector
 static uint8_t **frame;    // PAGE-byte frames
 static int16_t *frame_page;  // the page a frame holds, -1 for none
 static uint8_t *frame_pinned;
+static uint32_t (*frame_sum)[2];  // a frame's contents when it was first written, to skip unchanged write-backs
 static int nframes, hand;
 static uint16_t frame0;      // umac_ram_frames index of frame[0]; the rest follow
 static uint8_t *on_card;     // bit per page: the card has it (it was evicted dirty once)
@@ -35,6 +36,7 @@ static uint8_t pdrv = 0xFF;  // the card's FatFs drive, for multi-sector reads
 // command; ff_sd_read() reads a page's sectors in one (CMD18), which saves the
 // card's access time on the second. Found by its size and type: there's one card.
 DRESULT ff_sd_read(uint8_t pdrv, uint8_t *buffer, DWORD sector, UINT count);
+DRESULT ff_sd_write(uint8_t pdrv, const uint8_t *buffer, DWORD sector, UINT count);
 
 bool paging_active() { return active; }
 const PagingStats &paging_stats() { return st; }
@@ -104,12 +106,28 @@ static bool find_swap()
     return swap_lba != 0;
 }
 
+// Two independent 32-bit hashes of a page (FNV-1a and a multiply-rotate), so
+// a page that only looks unchanged is about a 2^-64 chance.
+static void page_sum(const uint8_t *m, uint32_t out[2])
+{
+    const uint32_t *w = (const uint32_t *)m;
+    uint32_t a = 2166136261u, b = 0x9E3779B9u;
+    for (int i = 0; i < PAGE / 4; i++) {
+        a = (a ^ w[i]) * 16777619u;
+        b = ((b + w[i]) * 0x85EBCA6Bu);
+        b = b << 13 | b >> 19;
+    }
+    out[0] = a, out[1] = b;
+}
+
 static void card_io(bool write, uint8_t *buf, int p)
 {
     uint32_t t0 = micros();
     bool ok = true;
-    if (!write && pdrv != 0xFF && sdcard_type(pdrv) != CARD_NONE)  // the card can be remounted under us
-        ok = ff_sd_read(pdrv, buf, swap_lba + p * SECTORS, SECTORS) == RES_OK;
+    if (pdrv != 0xFF && sdcard_type(pdrv) != CARD_NONE)  // the card can be remounted under us
+        // One command for the page's sectors (CMD18, or CMD25 for a write) saves the card's access time on the second.
+        ok = (write ? ff_sd_write(pdrv, buf, swap_lba + p * SECTORS, SECTORS)
+                    : ff_sd_read(pdrv, buf, swap_lba + p * SECTORS, SECTORS)) == RES_OK;
     else
         for (int s = 0; s < SECTORS && ok; s++)
             ok = write ? SD.writeRAW(buf + s * 512, swap_lba + p * SECTORS + s)
@@ -133,6 +151,14 @@ static int victim()
         if (umac_ram_map[p] & RAM_MAP_R) {  // touched since the hand last came by: a second chance
             unmap(p);
             continue;
+        }
+        if (has_bit(dirty_bits, p)) {  // written, but back to what it was (often, in the Finder): the card has it
+            uint32_t now[2];
+            page_sum(frame[f], now);
+            if (now[0] == frame_sum[f][0] && now[1] == frame_sum[f][1]) {
+                st.same++;
+                set_bit(dirty_bits, p, false);
+            }
         }
         if (has_bit(dirty_bits, p)) {
             card_io(true, frame[f], p);
@@ -172,6 +198,10 @@ extern "C" uint8_t *umac_ram_fault(uint32_t p)
 extern "C" uint8_t *umac_ram_wfault(uint32_t p)
 {
     uint8_t *m = ram_page(p);  // make sure it's in, and mapped for reading
+    if (!has_bit(dirty_bits, p)) {  // the first write since it came in: remember what the card has
+        int f = (umac_ram_map[p] & RAM_MAP_FRAME) - frame0;
+        if (f >= 0 && f < nframes && !frame_pinned[f]) page_sum(m, frame_sum[f]);
+    }
     set_bit(dirty_bits, p, true);
     umac_ram_map[p] |= RAM_MAP_W;
     return m;
@@ -190,9 +220,10 @@ bool paging_begin(int cache_kb, int pinned_kb, uint32_t fb_first_page, uint32_t 
     frame = (uint8_t **)calloc(nframes, sizeof(uint8_t *));
     frame_page = (int16_t *)malloc(nframes * sizeof(int16_t));
     frame_pinned = (uint8_t *)calloc(nframes, 1);
+    frame_sum = (uint32_t(*)[2])calloc(nframes, sizeof(*frame_sum));
     on_card = (uint8_t *)calloc(pages / 8 + 1, 1);
     dirty_bits = (uint8_t *)calloc(pages / 8 + 1, 1);
-    if (!frame || !frame_page || !frame_pinned || !on_card || !dirty_bits) return false;
+    if (!frame || !frame_page || !frame_pinned || !frame_sum || !on_card || !dirty_bits) return false;
     int got = 0;
     while (got < nframes) {  // frames come out of the heap in as few blocks as it allows
         size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);

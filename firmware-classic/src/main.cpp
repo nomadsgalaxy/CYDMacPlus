@@ -345,7 +345,7 @@ static bool alloc_guest_ram()
     // Bluetooth needs heap after the Mac starts, and Wi-Fi needs ~17 KB free or its sends stall (no buffers
     // for the ACKs): with Bluetooth, the cache gets what is left above 30 KB (docs/flash-and-ram.md).
     uint32_t reserve = HEAP_RESERVE + (bt ? 18 * 1024 : 0);
-    if (cache_kb > 0 && (uint32_t)cache_kb < RAM_SIZE / 1024 && paging_begin(cache_kb, 8, fb_first, reserve))
+    if (cache_kb > 0 && (uint32_t)cache_kb < RAM_SIZE / 1024 && paging_begin(cache_kb, 4, fb_first, reserve))
         return true;
     if (RAM_SIZE > 128 * 1024) return false;  // only a 128K Mac fits in SRAM
 
@@ -1065,9 +1065,10 @@ void classic_print_stats()
     if (paging_active()) {
         static PagingStats last;
         const PagingStats &p = paging_stats();
-        Serial.printf("[ram] per second: %u faults (%u card reads, %u writes), %u from SRAM; card time %u ms/s\n",
+        Serial.printf("[ram] per second: %u faults (%u card reads, %u writes, %u unchanged), %u from SRAM; card time %u ms/s\n",
                       (unsigned)((p.faults - last.faults) * 1000 / dt), (unsigned)((p.reads - last.reads) * 1000 / dt),
-                      (unsigned)((p.writes - last.writes) * 1000 / dt), (unsigned)((p.soft - last.soft) * 1000 / dt),
+                      (unsigned)((p.writes - last.writes) * 1000 / dt), (unsigned)((p.same - last.same) * 1000 / dt),
+                      (unsigned)((p.soft - last.soft) * 1000 / dt),
                       (unsigned)((p.io_us - last.io_us) / dt));
         last = p;
     }

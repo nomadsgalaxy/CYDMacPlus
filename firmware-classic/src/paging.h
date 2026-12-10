@@ -4,6 +4,7 @@
 
 struct PagingStats {
     uint32_t faults, soft, reads, writes;  // faults: pairs brought in; soft: remapped from SRAM
+    uint32_t same;                         // dirty pages not written back: their contents were unchanged
     uint32_t io_us;                        // time spent reading and writing the card
 };
 
