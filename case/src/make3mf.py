@@ -75,10 +75,9 @@ plate("accents-dark.3mf", [("Screen mask", [("Screen mask", "screen-mask.stl", 1
 # Two colours, toolchanger: T1 beige, T2 dark accent. Badge sits in the housing's first five layers.
 plate("housing-2color.3mf", [("Housing", [("Housing", "housing.stl", 1), ("Badge", "badge-accent.stl", 2)], FRONT_DOWN, (62, 102)),
                              ("Screen mask", [("Screen mask", "screen-mask.stl", 2)], FRONT_DOWN, (170, 102))])
-# Test-fit coupon: one hook (printed flat, like the panel) and its catch (printed upright, like the housing)
-plate("coupon.3mf", [("Coupon hook", [("Coupon hook", "coupon-hook.stl", 1)], BACK_DOWN, (60, 70)),
-                     ("Coupon catch", [("Coupon catch", "coupon-catch.stl", 1)], FRONT_DOWN, (95, 70)),
-                     ("Coupon jack", [("Coupon jack", "coupon-jack.stl", 1)], BACK_DOWN, (135, 70)),
+# Test-fit coupon: the corner test (panel scrap printed flat like the panel, its catch upright like the housing) and the rest
+plate("coupon.3mf", [("Corner test", [("Corner test", "corner-test.stl", 1)], BACK_DOWN, (75, 70)),
+                     ("Corner test catch", [("Corner test catch", "corner-test-catch.stl", 1)], FRONT_DOWN, (125, 70)),
                      ("Coupon buttons", [("Coupon buttons", "coupon-buttons.stl", 1)], BACK_DOWN, (180, 70)),
                      ("Stylus holder test", [("Stylus holder test", "holder-test.stl", 1)], BACK_DOWN, (155, 130)),
                      ("Coupon SD mount", [("Coupon SD mount", "coupon-sd.stl", 1)], FRONT_DOWN, (60, 170)),
@@ -93,3 +92,7 @@ plate("button-holder-test.3mf", [("Button test", [("Button test", "button-test.s
 plate("holder-test.3mf", [("Stylus holder test", [("Stylus holder test", "holder-test.stl", 1)], BACK_DOWN, (125, 100))])
 # microSD mount test: the front-plate scrap with the floppy recess, card mouth and the full rail mount, front face down like the housing
 plate("sd-mount-test.3mf", [("SD mount test", [("SD mount test", "coupon-sd.stl", 1)], FRONT_DOWN, (125, 100))])
+# Corner test: the panel's cable corner (notch, zip-tie saddle, one bottom hook, a locating pin) and its catch (floor
+# scrap with the hook's groove, a stop and the pin's socket), each printed the way its full-size part prints
+plate("corner-test.3mf", [("Corner test", [("Corner test", "corner-test.stl", 1)], BACK_DOWN, (125, 85)),
+                          ("Corner test catch", [("Corner test catch", "corner-test-catch.stl", 1)], FRONT_DOWN, (125, 125))])

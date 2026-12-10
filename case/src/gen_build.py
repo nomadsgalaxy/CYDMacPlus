@@ -29,7 +29,7 @@ arm_len, arm_t, bore_d = 13.0, 1.0, 4.0     # hinge arm length and thickness (5 
 # own split tine (a bump 0.8 mm proud, 6.5-8.5 mm under the top) grips the sleeve's bore.
 stock_d = 5.2                              # shaft diameter
 bore_cl = 0.3                              # bore over the shaft (diameter)
-sty_x, sty_z = 34.1, 14.0                  # hole centre: straight below the USB-C jack, in the lower corner
+sty_x, sty_z = 34.1, 14.0                  # hole centre, in the lower corner, just inboard of the cable notch
 sleeve_len, sleeve_wall = 16.0, 1.35       # sleeve inward from the panel's inner face; wall 3 lines
 # microSD extension (UCTRONICS-style), sizes read off a photo of the real board against a steel rule, scale checked
 # on the card's 11.0 mm width (about +/-0.3). The listing says 28 x 28; the photo says it's a little smaller.
@@ -67,6 +67,26 @@ sd_catch_cl = 1.4                            # wedge face behind the board's bac
 sd_catch_tail = 1.5                          # tongue past the foot of the ramp: the bit you press
 sd_lead = 0.8                                # 45-degree lead-in on the rails' and shelf's back (entry) ends
 bx, bz = -(W / 2) + 13.5, 13.5                              # badge centre
+# Back panel size. The panel goes in through the back rim, which the 5 mm rear corner rounds and the 3 mm top round narrow
+# to (hw_D - 5) x (rear_top(D) - 3). So the panel is sized to that lip with 0.3 mm a side, not to the wider seat behind it.
+hw_D = W / 2 - step - (D - bez) * a
+lip_hw, lip_top = hw_D - 5, rear_top(D) - 3
+phw, ptop, pbot = round(lip_hw - 0.3, 2), round(lip_top - 0.3, 3), t + 0.3
+# Panel locating (v2, after the first fit wobbled). Two pins near the top corners go into holes in the top stops: the
+# +X hole is round, the -X one a slot along X, so the pair pins X and Z without fighting the spacing. 0.1 mm a side.
+pin_d, pin_cl, pin_len = 3.0, 0.1, 2.6       # pin diameter, radial clearance, length off the panel's inner face
+pin_x, pin_z = 37.75, round(ptop - 2.8, 3)   # pins at +/-pin_x
+preload = 0.1                                # each catch face overlaps its housing edge by this much, so the hooks
+                                             # always pull the panel onto the stops and nothing rattles
+top_back = 0.84                              # top nub back face: 1.0 over 0.84, about 50 degrees (was 60), so it prises out easier
+# USB-C cable: a plain cable with a right-angle plug at the CYD, run out through a notch in the panel's bottom corner.
+# The notch is open to the bottom edge, so the cable goes in with both plugs on. A zip tie through the saddle behind it
+# takes the pull, so a tug outside never reaches the plug.
+cable_d, cable_cl = 4.0, 0.4                 # cable diameter, notch clearance on the diameter
+cable_x = 38.5                               # notch centre: between the stylus sleeve and the panel's edge
+sad_top = pbot + 3.2                         # saddle top (the cable sits on it): 0.9 floor, 1.4 tie tunnel, 0.9 roof
+cable_z = sad_top + cable_d / 2              # cable centre height
+rib_t, rib_d = 1.35, 4.0                     # stiffening ribs on the panel's inner face: 3 lines wide, 20 layers deep
 
 C = []
 def c(cmd, **p): C.append({"command": cmd, "params": p})
@@ -159,12 +179,36 @@ pf = panel_front
 top_in = rear_top(pf) - t
 for sx in (-1, 1):
     gusset(f"StopLow{'LR'[sx>0]}", [[pf - 6.5, 1.5], [pf, 1.5], [pf, 6.0], [pf - 2.0, 6.0]], sx * 26 - 3, 6)
-    gusset(f"StopTop{'LR'[sx>0]}", [[pf - 6.5, top_in + 0.5], [pf, top_in + 0.5], [pf, top_in - 4.0], [pf - 2.0, top_in - 4.0]], sx * 34 - 3, 6)
+    # top stops, taller than v1, each with a socket for the panel's locating pin (45-degree underside: no support)
+    gusset(f"StopTop{'LR'[sx>0]}", [[pf - 11.0, top_in + 0.5], [pf, top_in + 0.5], [pf, top_in - 8.5], [pf - 2.0, top_in - 8.5]], sx * pin_x - 2.75, 5.5)
+def socket(body, name, x, z, slot=False):
+    """Hole for a locating pin, straight in along Y (straight up in the housing's print), pin_cl a side, 0.3 mm mouth chamfer."""
+    hd, depth = pin_d + 2 * pin_cl, 3.2
+    if slot:   # the -X one is long in X, so the two pins never fight over their spacing
+        c("solid.box", length=hd + 1.2, width=depth + 1, height=hd, center=[x, round(pf - depth + (depth + 1) / 2, 3), z], operation="cut", targets=[body], name=name)
+    else:
+        c("solid.cylinder", diameter=hd, height=depth + 1, base=[x, round(pf - depth, 3), z], axis="Y", operation="cut", targets=[body], name=name)
+        c("solid.chamfer", body=body, edges=[[round(x + hd / 2, 3), round(pf, 3), z]], distance=0.3, name=name + "Mouth")
+socket("Housing", "PinSocketR", pin_x, pin_z)
+socket("Housing", "PinSocketL", -pin_x, pin_z, slot=True)
 
-# Catch grooves for the panel hooks, and a pry notch at the top of the back rim
+# Catches for the panel hooks. Each one is set so the nub's back face overlaps its edge by `preload` with the panel on
+# the stops: the arm stays sprung a little and holds the panel forward, so there's no play front to back (v1 had 0.6).
+def nub_back_y(z_edge, down, h, back, z):
+    """Y of a nub's back face at height z (the face runs from (panel_back, edge -/+ 0.1) to (panel_back - back, edge +/- h))."""
+    d = -1 if down else 1
+    z0, z1 = z_edge - d * 0.1, z_edge + d * h
+    return panel_back - back * (z - z0) / (z1 - z0)
+low_catch_y = nub_back_y(pbot, True, 0.8, 0.8, t) - preload               # groove's back wall
+top_catch_y = nub_back_y(ptop, False, 1.0, top_back, lip_top) - preload    # ledge's front face
 for sx in (-1, 1):
-    c("solid.box", length=5, width=2.8, height=0.9, center=[sx * 15.5, pf - 0.2 + 1.4, round(t - 0.45, 3)], operation="cut", targets=["Housing"], name=f"GrooveLow{'LR'[sx>0]}")
-    c("solid.box", length=5, width=2.8, height=1.1, center=[sx * 15.5, pf - 0.2 + 1.4, round(top_in + 0.35, 3)], operation="cut", targets=["Housing"], name=f"GrooveTop{'LR'[sx>0]}")
+    # floor grooves: 0.15 a side round the 3 mm nub in X (v1 was 5 mm long, 1 mm of side play)
+    c("solid.box", length=3.3, width=round(low_catch_y - (pf - 0.2), 3), height=0.9, center=[sx * 15.5, round((low_catch_y + pf - 0.2) / 2, 3), round(t - 0.45, 3)],
+      operation="cut", targets=["Housing"], name=f"GrooveLow{'LR'[sx>0]}")
+    # top ledges: fill the inside of the top round behind each top nub, down to the lip's height, so the nub bears on it
+    # as soon as the panel is home (v1's nubs met the lip only after 0.65 mm). 1.4 mm overhang in print, no support.
+    c("solid.box", length=5, width=round(114.6 - top_catch_y, 3), height=round(137.0 - lip_top, 3), center=[sx * 15.5, round((114.6 + top_catch_y) / 2, 3), round((137.0 + lip_top) / 2, 3)],
+      operation="join", targets=["Housing"], name=f"CatchTop{'LR'[sx>0]}")
 c("solid.box", length=10, width=3, height=5, center=[0, panel_back + 0.2 + 1.5, round(top_in + 1.5, 3)], operation="cut", targets=["Housing"], name="PryNotch")
 
 # Low plinth: a 2 mm ring inset 3 mm, following the draft
@@ -231,12 +275,7 @@ tf_x = bc + 3.65                             # TF socket centre (board x about +
 for sx in (-1, 1):
     c("solid.box", length=1.35, width=18, height=13, center=[round(tf_x + sx * 7.0, 3), t + 9, 48.5], operation="join", targets=["Housing"], name=f"SdFfcGuide{'LR'[sx > 0]}")
 
-# Back panel (recessed 2.7 mm)
-hw_D = W / 2 - step - (D - bez) * a
-# The panel goes in through the back rim, which the 5 mm rear corner rounds and the 3 mm top round narrow to
-# (hw_D - 5) x (rear_top(D) - 3). So the panel is sized to that lip with 0.3 mm a side, not to the wider seat behind it.
-lip_hw, lip_top = hw_D - 5, rear_top(D) - 3
-phw, ptop, pbot = round(lip_hw - 0.3, 2), round(lip_top - 0.3, 3), t + 0.3
+# Back panel (recessed 2.7 mm), sized to the rim lip (top of the file)
 c("solid.box", length=2 * phw, width=2.4, height=round(ptop - pbot, 3), center=[0, round((panel_front + panel_back) / 2, 3), round((ptop + pbot) / 2, 3)],
   operation="new", body_name="BackPanel", name="PanelPlate")
 pc = (panel_front + panel_back) / 2
@@ -262,53 +301,48 @@ def hook(prefix, body, xs, z_edge, down, y0, y1, h=0.8, back=0.8):
         c("solid.extrude", sketch=f"{prefix}NubSketch{sx:+d}", distance=3, operation="join", targets=[body], name=f"{prefix}Nub{sx:+d}")
 xs_off = lambda sx: 0
 hook("HookLow", "BackPanel", (-1, 1), pbot, True, panel_front, panel_back)
-# top nubs: 1.0 tall, 45-degree lead-in, 60-degree back face that catches behind the top lip (still pries out)
-hook("HookTop", "BackPanel", (-1, 1), ptop, False, panel_front, panel_back, h=1.0, back=0.58)
+# top nubs: 1.0 tall, 45-degree lead-in, 50-degree back face that bears on the top ledge (CatchTop) with the preload
+hook("HookTop", "BackPanel", (-1, 1), ptop, False, panel_front, panel_back, h=1.0, back=top_back)
 c("solid.box", length=2, width=6, height=34, center=[-37.5, pc, 87], operation="cut", targets=["BackPanel"], name="VentSlit")
 c("solid.pattern.rectangular", features=["VentSlit"], dir1=[1, 0, 0], count1=13, spacing1=5, name="Vents")
 c("solid.cylinder", radius=16.0, height=4.4, base=[-20, panel_front - 4, 36], axis="Y", operation="join", targets=["BackPanel"], name="SpeakerRing")
 c("solid.cylinder", diameter=28.4, height=4.4, base=[-20, panel_front - 4.4, 36], axis="Y", operation="cut", targets=["BackPanel"], name="SpeakerBore")
 c("solid.box", length=20, width=6, height=1.8, center=[-20, pc, 28], operation="cut", targets=["BackPanel"], name="GrilleSlot")
 c("solid.pattern.rectangular", features=["GrilleSlot"], dir1=[0, 0, 1], count1=5, spacing1=4, name="Grille")
-# USB-C panel jack for the flat cable's female end.
-# Overmould size is estimated from the listing photo: measure the real cable and change these four, then reprint the panel.
-jack_w, jack_t, jack_l, shoulder = 12.0, 4.6, 20.0, 1.5   # overmould width, thickness, length; metal shell sticking out in front of it
-shell_w, shell_t = 8.94, 3.26                            # USB-C receptacle shell (standard size)
-cl = 0.15
-def slot_cut(body, name, xc, zc, length, width, y0, depth):
-    c("sketch.create", plane="XZ", offset=round(y0, 3), name=name + "Sketch")
-    c("sketch.slot.overall", p0=[round(xc - length / 2, 3), round(-zc, 3)], p1=[round(xc + length / 2, 3), round(-zc, 3)], width=round(width, 3))
-    c("sketch.finish")
-    c("solid.extrude", sketch=name + "Sketch", distance=round(depth, 3), operation="cut", targets=[body], name=name)
-def jack(p, body, JX, JZ, y_back, y_front):
-    iw, it = jack_w + 2 * cl, jack_t + 2 * cl
-    face_y = y_back - shoulder                 # overmould's front shoulder bears on this wall
-    rear_y = face_y - jack_l
-    tube_end = rear_y - 1.25
-    c("solid.box", length=iw + 3.6, width=round(y_front + 0.4 - tube_end, 3), height=it + 3.6, center=[JX, round((y_front + 0.4 + tube_end) / 2, 3), JZ],
-      operation="join", targets=[body], name=p + "Tube")
-    slot_cut(body, p + "Pocket", JX, JZ, iw, it, tube_end - 1, face_y - tube_end + 1)
-    slot_cut(body, p + "ShellHole", JX, JZ, shell_w + 2 * cl, shell_t + 2 * cl, face_y - 0.5, shoulder + 1.5)
-    for sx in (-1, 1):                         # crush ribs: r 0.5, 0.2 mm into the pocket, 0.8 wide where they meet it
-        for sz in (-1, 1):
-            c("solid.cylinder", radius=0.5, height=round(jack_l - 3, 3), base=[JX + sx * 4.6, round(rear_y + 1.5, 3), round(JZ + sz * (it / 2 + 0.3), 3)], axis="Y",
-              operation="join", targets=[body], name=f"{p}Rib{sx:+d}{sz:+d}")
-        c("solid.cylinder", radius=0.5, height=round(jack_l - 3, 3), base=[round(JX + sx * (iw / 2 + 0.3), 3), round(rear_y + 1.5, 3), JZ], axis="Y",
-          operation="join", targets=[body], name=f"{p}EndRib{sx:+d}")
-    for sz in (-1, 1):                         # two latch tongues that click over the overmould's back
-        wall_c = JZ + sz * (it / 2 + 0.9)
-        for sx in (-1, 1):
-            c("solid.box", length=0.8, width=round(y_front - 3 - tube_end + 1, 3), height=2.0, center=[JX + sx * 3.4, round((y_front - 3 + tube_end - 1) / 2, 3), round(wall_c, 3)],
-              operation="cut", targets=[body], name=f"{p}Slit{sx:+d}{sz:+d}")
-        zw = JZ + sz * it / 2
-        c("sketch.create", plane="YZ", offset=JX - 3.0, name=f"{p}LatchSketch{sz:+d}")
-        c("sketch.line", points=[[round(rear_y - 0.15, 3), round(zw + sz * 0.1, 3)], [round(rear_y - 0.15, 3), round(zw - sz * 1.0, 3)],
-                                 [round(tube_end, 3), round(zw, 3)], [round(tube_end, 3), round(zw + sz * 0.1, 3)]], closed=True)
-        c("sketch.finish")
-        c("solid.extrude", sketch=f"{p}LatchSketch{sz:+d}", distance=6.0, operation="join", targets=[body], name=f"{p}Latch{sz:+d}")
-    return rear_y
-JX, JZ = 34.1, round(zs - 1.8, 3)   # tube's outer edge 0.37 inside the rim lip, so it passes when the panel goes in
-rear_y = jack("Jack", "BackPanel", JX, JZ, panel_back, panel_front)
+def cable_exit(p, body, dx):
+    """The cable notch in the bottom corner, open to the bottom edge, and the zip-tie saddle 4.5 mm in front of it.
+    The gap between them lets the cable come up into the notch from below; then it lies on the saddle, and a 2.5 mm
+    zip tie through the saddle's tunnel holds it down. The saddle hangs between two cheeks off the panel's inner face."""
+    x, r = cable_x + dx, (cable_d + cable_cl) / 2
+    c("solid.box", length=round(2 * r, 3), width=4.4, height=round(cable_z - pbot + 1, 3), center=[x, pc, round((cable_z + pbot - 1) / 2, 3)],
+      operation="cut", targets=[body], name=f"{p}CableNotch")
+    c("solid.cylinder", radius=round(r, 3), height=4.4, base=[x, panel_front - 1, round(cable_z, 3)], axis="Y", operation="cut", targets=[body], name=f"{p}CableNotchTop")
+    sad_x0, sad_x1 = x - r - 0.3 - rib_t, phw + dx       # -X cheek 0.3 off the notch; +X cheek out to the panel's edge
+    for nm, x0, x1 in (("L", sad_x0, sad_x0 + rib_t), ("R", x + r + 0.3, sad_x1)):
+        c("solid.box", length=round(x1 - x0, 3), width=4.8, height=round(sad_top - pbot, 3), center=[round((x0 + x1) / 2, 3), panel_front - 2.3, round((sad_top + pbot) / 2, 3)],
+          operation="join", targets=[body], name=f"{p}SaddleCheek{nm}")
+    c("solid.box", length=round(sad_x1 - sad_x0, 3), width=6.0, height=round(sad_top - pbot, 3), center=[round((sad_x0 + sad_x1) / 2, 3), panel_front - 7.5, round((sad_top + pbot) / 2, 3)],
+      operation="join", targets=[body], name=f"{p}Saddle")
+    c("solid.box", length=round(sad_x1 - sad_x0 + 2, 3), width=3.0, height=1.4, center=[round((sad_x0 + sad_x1) / 2, 3), panel_front - 7.5, round(pbot + 0.9 + 0.7, 3)],
+      operation="cut", targets=[body], name=f"{p}TieTunnel")
+cable_exit("", "BackPanel", 0)
+def pin(body, name, x, z):
+    """Locating pin off the panel's inner face, straight up in the panel's print, with a 0.4 mm chamfer on its tip."""
+    c("solid.cylinder", diameter=pin_d, height=pin_len + 0.4, base=[x, round(panel_front - pin_len, 3), z], axis="Y", operation="join", targets=[body], name=name)
+    c("solid.chamfer", body=body, edges=[[round(x + pin_d / 2, 3), round(panel_front - pin_len, 3), z]], distance=0.4, name=name + "Tip")
+pin("BackPanel", "PinR", pin_x, pin_z)
+pin("BackPanel", "PinL", -pin_x, pin_z)
+# Stiffening: a flange down each side and two ribs across, all 1.35 x 4 mm on the inner face. They stop short of the hook
+# arms, the cable saddle and the top stops; the ribs pass under the vents (z 62) and between the vents and the buttons (z 106).
+for sx in (-1, 1):
+    c("solid.box", length=rib_t, width=rib_d + 0.2, height=115.0, center=[round(sx * (phw - rib_t / 2), 3), round(panel_front - rib_d / 2 + 0.1, 3), 68.5],
+      operation="join", targets=["BackPanel"], name=f"SideFlange{'LR'[sx > 0]}")
+for i, rz in enumerate((62.0, 106.0)):
+    c("solid.box", length=round(2 * phw - 2 * rib_t + 0.2, 3), width=rib_d + 0.2, height=rib_t, center=[0, round(panel_front - rib_d / 2 + 0.1, 3), rz],
+      operation="join", targets=["BackPanel"], name=f"CrossRib{i + 1}")
+# Pull slot at the top centre: push a small flat screwdriver straight in, turn it a quarter turn so it hooks behind the
+# panel, and pull. Both top hooks let go together, then the panel tips out at the top and lifts off the bottom hooks.
+c("solid.box", length=4.5, width=4.4, height=1.2, center=[0, pc, round(ptop - 3.6, 3)], operation="cut", targets=["BackPanel"], name="PullSlot")
 def stylus_holder(p, body, x, z, y_back, y_front):
     """Hole through the panel for the stylus, a sleeve off the inner face, and a 0.4 mm lead-in at the outside mouth. It runs
     along Y, which is straight up in the panel's print (outside face down), so the bore is truly round: no teardrop."""
@@ -380,20 +414,27 @@ c("solid.pattern.rectangular", features=["MaskBossHole"], dir1=[1, 0, 0], count1
 # Badge accent body: the same outline, filling the 0.6 mm pocket
 c("solid.extrude", sketch="BadgeSketch", distance=0.6, operation="new", touching="one_body", body_name="BadgeAccent", name="BadgeAccentFill")
 
-# Test-fit coupon: one hook on a strip of panel, and its catch (a piece of floor with the groove and a stop)
-CX = 150
-c("solid.box", length=26, width=2.4, height=12, center=[CX + 13, pc, pbot + 6], operation="new", body_name="CouponHook", name="CouponStrip")
-xs_off = lambda sx: CX + 1
-hook("CpHook", "CouponHook", (1,), pbot, True, panel_front, panel_back)
-c("solid.box", length=30, width=14.6, height=t, center=[CX + 13, D - 7.3, t / 2], operation="new", body_name="CouponCatch", name="CouponFloor")
-c("solid.box", length=5, width=2.8, height=0.9, center=[CX + 1 + 15.5, pf - 0.2 + 1.4, round(t - 0.45, 3)], operation="cut", targets=["CouponCatch"], name="CouponGroove")
-c("sketch.create", plane="YZ", offset=CX + 1, name="CouponStopSketch")
-c("sketch.line", points=[[pf - 6.5, 1.5], [pf, 1.5], [pf, 6.0], [pf - 2.0, 6.0]], closed=True)
-c("sketch.finish")
-c("solid.extrude", sketch="CouponStopSketch", distance=6, operation="join", targets=["CouponCatch"], name="CouponStop")
-
-c("solid.box", length=30, width=2.4, height=22, center=[200, pc, JZ], operation="new", body_name="CouponJack", name="CouponJackPlate")
-jack("CpJack", "CouponJack", 200.0, JZ, panel_back, panel_front)
+# Corner test: the panel's +X bottom corner (bottom left as you face the back) with the cable notch, the saddle and
+# one bottom hook, plus a test locating pin; and its catch, a scrap of floor with the hook's groove, a bottom stop and a
+# socket for the pin. Push the panel scrap onto the catch: it should click, sit with no play, and hold the cable.
+KX = 700
+c("solid.box", length=round(phw - 3, 3), width=2.4, height=12, center=[round(KX + (phw + 3) / 2, 3), pc, pbot + 6], operation="new", body_name="CornerTest", name="CornerTestPlate")
+c("solid.fillet", body="CornerTest", edges=[[KX + phw, pc, pbot]], radius=1, name="CornerTestCorner")
+xs_off = lambda sx: KX
+hook("CtHook", "CornerTest", (1,), pbot, True, panel_front, panel_back)
+cable_exit("Ct", "CornerTest", KX)
+tp_x, tp_z = 31.5, 6.5                       # the test pin: same pin and socket as the top corners, put where the scrap has room
+pin("CornerTest", "CtPin", KX + tp_x, tp_z)
+c("solid.box", length=round(phw - 3, 3), width=round(D - (pf - 12.5), 3), height=t, center=[round(KX + (phw + 3) / 2, 3), round((D + pf - 12.5) / 2, 3), t / 2], operation="new", body_name="CornerTestCatch", name="CornerTestFloor")
+c("solid.box", length=3.3, width=round(low_catch_y - (pf - 0.2), 3), height=0.9, center=[KX + 15.5, round((low_catch_y + pf - 0.2) / 2, 3), round(t - 0.45, 3)],
+  operation="cut", targets=["CornerTestCatch"], name="CornerTestGroove")
+for nm, pts, x0, w in (("Stop", [[pf - 6.5, 1.5], [pf, 1.5], [pf, 6.0], [pf - 2.0, 6.0]], KX + 23, 6),
+                       ("SocketPost", [[pf - 12.0, 1.5], [pf, 1.5], [pf, tp_z + 2.6], [pf - 4.6, tp_z + 2.6]], KX + tp_x - 2.6, 5.2)):
+    c("sketch.create", plane="YZ", offset=x0, name=f"CornerTest{nm}Sketch")
+    c("sketch.line", points=[[round(y, 3), round(z, 3)] for y, z in pts], closed=True)
+    c("sketch.finish")
+    c("solid.extrude", sketch=f"CornerTest{nm}Sketch", distance=w, operation="join", targets=["CornerTestCatch"], name=f"CornerTest{nm}")
+socket("CornerTestCatch", "CornerTestSocket", KX + tp_x, tp_z)
 
 # Button test: a scrap of back panel with both hinge pads, short stalks and 15 mm of guide, printed in place
 BX = 270
@@ -427,4 +468,4 @@ for i in range(2):
     board_boss(f"Test{i + 1}", "ScrewBossTest", RX - 7.5 + 15 * i, round(zs, 3))
 
 json.dump({"commands": C}, open(sys.argv[1], "w"), indent=1)
-print(f"phw={phw} JX={JX} JZ={JZ} rear_y={rear_y:.2f} zs={zs:.3f} pcb_y={pcb_y} panel y {panel_front:.2f}..{panel_back:.2f} top {ptop:.3f} btn_z={btn_z:.3f} steps={len(C)}")
+print(f"phw={phw} pin_z={pin_z} low_catch_y={low_catch_y:.3f} top_catch_y={top_catch_y:.3f} cable_z={cable_z} zs={zs:.3f} pcb_y={pcb_y} panel y {panel_front:.2f}..{panel_back:.2f} top {ptop:.3f} btn_z={btn_z:.3f} steps={len(C)}")

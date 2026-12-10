@@ -12,14 +12,15 @@ Outside size: 103 W × 145 H × 116 D mm, plinth included. That's the original c
 | File | What it is |
 |---|---|
 | `3mf/housing.3mf` | Body: bezel, CRT well, chin, drafted sides, handle groove, plinth. Single colour |
-| `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, USB-C jack mount, the RESET/BOOT buttons printed in place, and the hole and sleeve the stylus rests in |
+| `3mf/back-panel.3mf` | Recessed back panel with vents, speaker grille, cable notch and zip-tie saddle for the USB-C cable, two locating pins, stiffening ribs, the RESET/BOOT buttons printed in place, and the hole and sleeve the stylus rests in |
 | `3mf/screw-boss-test.3mf` | Quick test, about 9 minutes: a scrap of front plate with two board bosses, printed front face down like the housing. Drive an M3 screw into one before you print the whole housing |
 | `3mf/sd-mount-test.3mf` | Quick test, about 25 minutes: a scrap of front plate with the floppy slot, plus the whole microSD rail mount, printed front face down like the housing. Slide the real board in with a card before you print the whole housing |
 | `3mf/button-holder-test.3mf` | Quick test, about 13 minutes: the button frame on its own (both pads, hinge arms, the funnel behind them and stalk stubs), and the stylus holder scrap |
 | `3mf/holder-test.3mf` | Quick test, about 7 minutes: a 16 mm square of back panel with the stylus hole, lead-in and sleeve, printed like the panel. Push the CYD's stylus in and check it stops on its fin, holds, and pulls out easily |
 | `3mf/accents-dark.3mf` | Screen mask and badge, for a dark accent colour |
 | `3mf/housing-2color.3mf` | Two-colour version: body on tool 1, badge and screen mask on tool 2 |
-| `3mf/coupon.3mf` | Test-fit coupon: one panel hook and its catch, the USB-C jack mount, a scrap of panel with both buttons printed in place on short stalks, the stylus holder scrap, the microSD mount (the same scrap as `sd-mount-test.3mf`, plus a dummy card), and the two screw bosses |
+| `3mf/corner-test.3mf` | Quick test, about 14 minutes: the panel's cable corner (notch, zip-tie saddle, one bottom hook and a locating pin) and its catch (a scrap of floor with the hook's groove, a stop and the pin's socket). Push them together before you print the whole panel |
+| `3mf/coupon.3mf` | Test-fit coupon: the corner test, a scrap of panel with both buttons printed in place on short stalks, the stylus holder scrap, the microSD mount (the same scrap as `sd-mount-test.3mf`, plus a dummy card), and the two screw bosses |
 | `stl/*.stl` | The same parts in assembled orientation (Z up = top of the Mac) |
 | `tiny-mac-cyd.sc`, `tiny-mac-cyd.step` | SolidCraft design, and STEP for other CAD tools |
 | `src/gen_build.py` | Writes the SolidCraft build script. Every dimension lives at the top of this file |
@@ -33,12 +34,13 @@ Prusa CORE One, 0.4 nozzle, Prusament PLA, 0.20mm SPEED profile, default perimet
 
 | Plate | Orientation | Time | Filament |
 |---|---|---|---|
-| Housing | Front face down | 3h 20m | 152.4 g |
-| Back panel | Outside face down, buttons, stalks and stylus sleeve included | 1h 51m | 37.1 g |
+| Housing | Front face down | 3h 23m | 152.8 g |
+| Back panel | Outside face down, buttons, stalks, stylus sleeve, ribs and cable saddle included | 1h 53m | 38.2 g |
+| Corner test | Panel scrap outside face down; catch front face down, like the housing | 14m | 3.1 g |
 | Screw boss test | Front face down, like the housing | 9m | 1.7 g |
 | microSD mount test | Front face down, like the housing | 25m | 3.3 g |
 | Accents (mask + badge) | Flat | 6m | 2.5 g |
-| Test coupon | Hook, jack, button and holder plates flat; catch, SD mount and screw bosses upright | 47m | 14.5 g |
+| Test coupon | Corner panel scrap, button and holder plates flat; corner catch, SD mount and screw bosses upright | 43m | 12.7 g |
 | Button and holder quick test | Both outside face down | 13m | 3.3 g |
 | Stylus holder test | Outside face down, like the panel | 7m | 1.2 g |
 
@@ -48,7 +50,7 @@ The slicer gives three warnings, and all three were there before this revision:
 
 - **Bridging (housing):** the slicer flags "long bridging" on the housing. That's the side and top of the badge pocket and the panel grooves, all under 15 mm, and PLA handles them fine.
 - **Low bed adhesion (back panel):** this is the panel's own thin rim. It has always printed fine without a brim.
-- **Low bed adhesion (coupon and quick test):** the small parts on the coupon (the catch and the button scrap) and the button test. Add a brim to those if your plate's adhesion is marginal, but not round the button pads (below).
+- **Low bed adhesion (coupon and quick test):** the small parts on the coupon and the corner test (the corner catch and the button scrap) and the button test. Add a brim to those if your plate's adhesion is marginal, but not round the button pads (below).
 - **No brim round the button pads.** Each pad is an island inside the panel, held by its hinge arm, and a brim there would weld it to the panel. PrusaSlicer's default outer-only brim leaves the pads alone.
 
 ### Designed for a 0.4 mm nozzle
@@ -69,7 +71,7 @@ Every part is sized for a 0.4 mm nozzle at 0.2 mm layers, which is what the prof
 | Back panel | Outside face down | Flat on the bed; the hooks and hinge arms lie in the layers, so they bend along the lines |
 | Screen mask, badge | Flat | 0.8 mm and 0.6 mm plates |
 | Button test | Outside face down | Same as the back panel |
-| Coupon catch, screw boss test | Front face down, like the housing | They test the housing's real layer direction, so they print the way the housing does, not the way the script would pick |
+| Corner test catch, screw boss test | Front face down, like the housing | They test the housing's real layer direction, so they print the way the housing does, not the way the script would pick |
 | Other coupon parts | As their full-size parts | |
 
 ### Accent colour, single extruder
@@ -105,26 +107,35 @@ The badge is the exact shape of its pocket, so in PrusaSlicer set XY size compen
 
 ### USB-C cable
 
-This is set up for the 100 mm flat cable: a 90° USB-C male plug on one end and a USB-C female socket on the other.
+There's no panel jack any more. The first fit showed the flat extension's socket slid in and out of its pocket, so now an ordinary USB-C cable runs straight out through the back panel. It needs a right-angle USB-C plug at the CYD end, a round cable about 4 mm thick, and enough length to reach your computer.
 
-1. **Plug in the 90° end.** Plug the right-angle end into the board's USB-C port with the metal flange flat against the board edge. The ribbon has to leave the flange heading toward the back of the case, away from the screen. If it points toward the screen, unplug it, turn the plug over (USB-C is reversible) and plug it back in.
-2. **Run the ribbon.** It runs straight back, lying flat against the inside of the right wall (right as you face the screen). Tuck it under the two small lips just behind the bezel. From there it angles in toward the jack and twists a quarter turn so the socket sits horizontal.
-3. **Fit the socket.** Push the female end into the jack pocket on the back panel from the inside until both latches click behind it. The metal shell pokes through to sit flush with the outside, and the black overmould's shoulder bears on the wall. That wall takes the pull when a cable comes out. The two latches take the push when a cable goes in, and they bear on the overmould, not the ribbon.
-4. **Taking it out.** Lift both latch tongues with a small flat screwdriver through their slits and slide the socket back out.
+1. **Plug in the right-angle end.** Plug it into the board's USB-C port with the cable heading toward the back of the case, away from the screen. If it points toward the screen, unplug it, turn the plug over (USB-C is reversible) and plug it back in.
+2. **Run it back.** It runs back along the inside of the right wall (right as you face the screen), then down to the floor at the back corner. Leave a little slack between the plug and the panel.
+3. **Lay it in the notch.** With the panel off, slip the cable up into the notch in the panel's bottom corner (bottom left as you face the back). The notch is open to the bottom edge, so the cable goes in from below with both plugs on. Inside the panel it lies across the saddle just in front of the notch.
+4. **Tie it down.** Put a 2.5 mm zip tie through the tunnel in the saddle, round the cable and pull it tight, then trim the tail. Now a tug outside pulls on the panel, not on the plug in the CYD.
+5. **Fit the panel.** The cable comes out low in the back corner, over the floor. When you take the panel off, it stays tied to the cable and hangs on that slack. Cut the tie if you need them apart.
 
-**Socket position:** the jack is on the back, right of centre at the port's height, not centred down low like the original's ports. With 100 mm of cable the ribbon only reaches about 12 mm off the straight line from the port to the back panel. A 150-200 mm version of the same cable would let the jack move to the bottom centre, and that's a two-number change in `src/gen_build.py` (`JX`, `JZ`).
+**Sizes:** the notch is 4.4 mm wide with a round top: `cable_d` (4.0) plus `cable_cl` (0.4) at the top of `src/gen_build.py`. For a thicker cable, raise `cable_d`. The notch sits between the stylus sleeve and the panel's edge, so there's room for about 1 mm more before it gets close to the sleeve.
 
-**Overmould size:** my numbers come from the listing photo: 12.0 W × 4.6 T × 20.0 L, with 1.5 mm of metal shell in front of the overmould. Measure the real one and change `jack_w`, `jack_t`, `jack_l` and `shoulder` at the top of `src/gen_build.py`. Then reprint the coupon (20 minutes) before the back panel. The pocket has 0.15 mm clearance and six 0.2 mm crush ribs.
+**The flat-cable rails** on the right wall are still there from the old jack. They don't get in the way, and a round cable can lie beside them or tuck between them.
 
 ### Back panel
 
-- **Putting it on:** the panel snaps in with four cantilever hooks, two on the top edge and two on the bottom. Push it straight in through the back rim until all four click. The bottom hooks catch a groove in the floor. The top hooks catch behind the lip that the rounded top edge makes.
-- **Why it's sized to the rim:** the housing's rounded back corners (5 mm at the sides, 3 mm along the top) make the back rim narrower than the seat behind it. The panel has to pass through that rim, so it's sized to the rim with 0.3 mm a side. Earlier panels were sized to the seat, so they were about 2 mm too wide a side to get in.
+- **Putting it on:** hook the bottom edge in first, then push the top in until both top hooks click. The two bottom hooks catch grooves in the floor. The top ones catch ledges inside the top round of the back rim. Two pins near the top corners go into holes in the top stops.
+- **Why it's sized to the rim:** the housing's rounded back corners (5 mm at the sides, 3 mm along the top) make the back rim narrower than the seat behind it. The panel has to pass through that rim, so it's sized to the rim with 0.3 mm a side.
+- **Why the first one wobbled, and what changed:**
+  - Front to back, the hooks never touched anything with the panel home. The top nubs had about 0.65 mm to travel before they met the rim's lip, and the bottom ones about 0.55 mm before they met the back of their grooves.
+  - Side to side, nothing located it. The panel's edges have 2.5 mm of air to the walls, and the bottom nubs sat in 5 mm grooves with 1 mm of play either way.
+  - Now each catch face is placed so it already overlaps its housing edge by 0.1 mm when the panel sits on its stops. The arm stays sprung a little and keeps pulling the panel forward onto the stops, so there's no play front to back. The bottom grooves are now 3.3 mm long round a 3 mm nub (0.15 mm a side), and the top ledges fill the inside of the top round just behind the top nubs.
+  - Two 3 mm pins on the panel's inner face, near the top corners, go 2.6 mm into holes in the top stops with 0.1 mm a side. The right-hand hole (as you face the screen) is round. The left one is a slot along X, so the two pins locate up-down and side to side without fighting over their spacing. They're at the top because the panel tips out from the top. Pins at the bottom would bind as it tips.
+  - The pins print straight up on the panel and the holes print straight up in the housing, so both are truly round.
+- **Stiffer:** a flange down each side and two ribs across (one under the vents, one between the vents and the buttons), all 1.35 mm wide (3 lines) and 4 mm deep. They stop short of the hook arms, the cable saddle, the stops and the speaker ring, and the inside of the housing is clear of them.
 - **Hook design for PLA:**
-  - Each arm is 13.5 mm long and 1.8 mm thick (4 lines). The bottom catches are 0.8 mm. The top ones are 1.0 mm, with a 60° back face so they hold behind the lip.
+  - Each arm is 13.5 mm long and 1.8 mm thick (4 lines). The bottom nubs are 0.8 mm. The top ones are 1.0 mm, with a 50° back face (it was 60°), so they hold firmly but don't fight you coming out.
   - The arms lie flat in the print layers, so bending runs along the extrusions, not across them.
-  - Snapping in strains the plastic about 0.7–1.1%, well under PLA's 2–3%.
-- **Opening it:** for reflashing or service, put a flat screwdriver in the notch at the top centre of the back rim and lever the panel's top edge out. The catches have 45° lead-ins and 45° or 60° back faces, so it releases without breaking anything.
+  - Snapping in strains the plastic about 0.7–1.1%, well under PLA's 2–3%. The 0.1 mm preload adds almost nothing.
+- **Opening it:** there's a pull slot at the top centre, just under the edge. Push a small flat screwdriver straight in, turn it a quarter turn so the blade hooks behind the panel, and pull. Both top hooks let go together and the top tips out. Then lift the panel up off the bottom hooks. The old notch at the top centre of the rim is still there if you'd rather lever the edge.
+- **Testing it:** print `3mf/corner-test.3mf` (14 minutes). Push the panel scrap onto the catch: it should click, sit with no play at all, and come off with a firm pull. The test pin should go into its hole without forcing. Then tie a cable to the saddle and tug it. If the fit's off, everything is at the top of `src/gen_build.py`: `preload` (how hard the hooks pull the panel onto the stops), `pin_cl` (pin clearance), `top_back` (how easily the top hooks let go), `cable_d` and `cable_cl`.
 
 ### Reset and boot
 
@@ -194,17 +205,17 @@ A UCTRONICS-style microSD extension puts the card where the floppy went. The con
 1. Slide the remote board into its rails from behind, socket first and components up, until the socket stops on the front plate and the catch clicks up behind it.
 2. Plug the ribbon into the remote board, then the plug into the CYD's TF slot.
 3. Lay the CYD face-down on its four bosses and screw it down with the four M3 screws.
-4. Route the ribbon down the guide channel, then fit the USB-C cable and the back panel.
+4. Route the ribbon down the guide channel, then run the USB-C cable, tie it to the panel and fit the panel.
 
 ### Stylus
 
-There's no printed stylus: the case holds the one that comes with the CYD, a New 3DS XL stylus. It goes in through a hole in the back panel, in the lower corner straight below the USB-C jack, and rests there with its fin and a little of the shaft sticking out the back. The top of the case stays closed.
+There's no printed stylus: the case holds the one that comes with the CYD, a New 3DS XL stylus. It goes in through a hole in the back panel, in the lower corner, just inboard of the cable notch, and rests there with its fin and a little of the shaft sticking out the back. The top of the case stays closed.
 
 The sizes come from a reference model of that stylus (not in the repo): a 5.2 mm shaft, 76 mm long, and a curved fin on top, 6.8 mm wide, that sweeps over the end and about 6 mm down one side. It holds itself in, like it does in a 3DS: a thin split tine just under the fin has a bump that stands 0.8 mm proud and presses on the bore.
 
 - **Hole and sleeve:** a 5.5 mm bore (0.3 over the shaft) through the panel and on through a 16 mm sleeve off the panel's inside face, with a 0.4 mm lead-in at the outside mouth. It runs straight up in the panel's print (outside face down), so it's a truly round hole and needs no support. The sleeve keeps the stylus straight; past it, the rest of the stylus reaches about 70 mm into the case, low down along the floor.
 - **Where it stops:** push it in tip first until the fin meets the panel. The top then stands about 6 mm proud of the back face, and the tine's bump sits in the bore just inside the panel and grips it. Pull it out by the fin.
-- **Clear of everything:** it sits 14 mm above the floor, 34 mm off centre: below the jack, outside the panel stops and the snap hooks, and well under the board, the microSD mount and the ribbon. With the reference stylus pushed in, the only overlap with the panel is the tine's bump (0.7 mm, which the tine flexes into its slot), and there's no overlap with the housing.
+- **Clear of everything:** it sits 14 mm above the floor, 34 mm off centre: just inboard of and above the cable notch, outside the panel stops and the snap hooks, and well under the board, the microSD mount and the ribbon. With the reference stylus pushed in, the only overlap with the panel is the tine's bump (0.7 mm, which the tine flexes into its slot), and there's no overlap with the housing.
 
 **Testing it:** print `3mf/holder-test.3mf` (7 minutes). Push the stylus in, check that it stops on its fin, stays put when you turn the test upside down, and pulls out without a fight. If it's loose, lower `bore_cl` at the top of `src/gen_build.py`; if it's tight, raise it.
 
@@ -215,7 +226,8 @@ A 28 mm round speaker press-fits into the ring behind the lower-left grille, as 
 ## What to buy
 
 - ESP32-2432S028R, 2USB revision (USB-C plus micro-USB)
-- Flat USB-C extension, 100 mm: 90° male to female, 5.6 × 0.6 mm ribbon
+- USB-C cable with a right-angle (90°) plug at one end, about 4 mm thick, long enough to reach your computer. It runs straight out through the back panel
+- One 2.5 mm zip tie (100 mm is plenty) to hold the cable to the panel
 - Optional: a 28 mm round speaker with a 1.25 mm JST plug
 - microSD extension, UCTRONICS-style: microSD plug, about 100 mm FFC, push-push socket board (listed as 28 x 28 mm; the real one is about 27.6 x 27.2)
 - 4 x M3x6 thread-forming screws for plastic, pan or button head (plain M3 machine screws work too; M3x8 is the longest that fits)
@@ -258,7 +270,10 @@ Designed for a 0.4 nozzle at 0.2 mm:
 | Button stalks in the guide bore | 0.5 mm per side |
 | CYD stylus in the back panel | 0.3 mm on the shaft's diameter; the stylus's own spring bump grips |
 | microSD board in its rails | 0.2 mm per side, 0.35 mm under the lips, 0.45 mm detents |
-| Jack pocket | 0.15 mm, plus 0.2 mm crush ribs |
+| Panel locating pins | 0.1 mm per side (the left one in a slot along X) |
+| Panel hooks on their catches | 0.1 mm preload, so no play |
+| Bottom hook nubs in their grooves | 0.15 mm per side along X |
+| USB-C cable in the notch | 0.4 mm on a 4 mm cable |
 | Badge (single colour) | 0.1 mm per side via XY size compensation (press fit) |
 
 ## Changed in this revision
@@ -267,7 +282,8 @@ Designed for a 0.4 nozzle at 0.2 mm:
 - **USB-C mounting holes:** the board ledges now use the 78.4 mm hole spacing of the USB-C board.
 - **Four screws, no more:** four snap hooks hold the back panel. The board is screwed to four bosses with M3 screws. The flex clips broke in the first test print, and the first push-on caps fell off, so both are gone.
 - **Screen mask:** it's a new separate part. It gives the screen its dark border and presses the glass tight.
-- **USB:** USB now leaves through a panel jack on the back, fed by the flat cable, instead of a cable straight out of the board.
+- **USB:** the panel jack and the flat extension are gone. An ordinary USB-C cable with a right-angle plug runs out through a notch in the back panel's bottom corner, held by a zip tie.
+- **Back panel fit:** it shouldn't wobble now. The hooks are preloaded against their catches, two pins at the top locate it, the bottom grooves fit the nubs, and ribs stiffen it. A pull slot at the top centre makes it easier to get off. See "Back panel" above.
 - **Print in place:** the RESET/BOOT buttons print as part of the back panel on living hinges, and the microSD board slides into rails with detents. The plungers, their clips and the two SD U-clips are gone.
 - **0.4 mm nozzle pass:** every wall, rib, gap and label is now sized to whole 0.45 mm lines and 0.2 mm layers (see "Designed for a 0.4 mm nozzle"). The housing shell went from 2.0 to 1.8 mm. The outside size didn't change.
 - **Looser for PETG:** after the HT90 PETG test the buttons got softer hinges, more stalk clearance and more travel, and the stylus silo lost its friction ribs for 0.5 mm clearance, a light detent and a finger scoop. After the second PETG test, the gap behind the pads became a 45-degree funnel (no bridge to sag onto them), the stalks are whole again, the rest gap is 0.3 mm, and there's a 16-minute quick test.
@@ -278,8 +294,8 @@ Designed for a 0.4 nozzle at 0.2 mm:
 - USB-C port position along the short edge, and whether the receptacle sticks out past the PCB edge. The flange has about 1.2 mm to spare before the wall.
 - That an M3 screw bites and holds in the bosses. Print the screw boss test (`screw-boss-test.3mf`) and try one.
 - That the button stalks land on the RESET and BOOT actuators, and the switch height (`sw_h`). Print the quick test first, and check both pads print free.
-- The female overmould's real width, thickness, length and shoulder. Print the coupon first.
+- That the panel clicks on with no play and comes off with the pull slot. Print the corner test (`corner-test.3mf`) first.
+- That your USB-C cable fits the notch (`cable_d`).
 - That the CYD's stylus stops on its fin and holds in the holder test (`bore_cl` at the top of `src/gen_build.py`).
 - The microSD mount's fit and alignment, which come from a photo: print `sd-mount-test.3mf` with the real board and a card. The PCB thickness and the card's height above the board (`sd_pcb_t`, `sd_card_h`) weren't measured at all.
-- That the 100 mm ribbon reaches the jack with a little slack.
 - That the screen window frames the picture with an even dark border. If it's off, change `margin` in `src/gen_build.py`.
