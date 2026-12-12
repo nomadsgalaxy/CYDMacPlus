@@ -6,6 +6,7 @@
 // spec's threat model).
 #include <Preferences.h>
 #include <WiFi.h>
+#include <esp_ota_ops.h>
 #include <esp_random.h>
 #include <mbedtls/base64.h>
 #include <mbedtls/sha1.h>
@@ -206,6 +207,9 @@ static String status_json()
     JsonDocument d;
     d["name"] = bridge_device_name();
     d["fw"] = TINYMAC_FW_VERSION;
+    char elf[17];  // tells two builds of the same version apart, e.g. after a test push
+    esp_ota_get_app_elf_sha256(elf, sizeof elf);
+    d["build"] = elf;
     d["proto"] = 1;
     d["id"] = bridge_device_id();
     d["uptime"] = millis() / 1000;

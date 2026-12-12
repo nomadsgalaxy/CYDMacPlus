@@ -63,6 +63,22 @@ SOUNDS = [
          voices=[dict(start=0, duration=.480, hz=1405, attack=.070, decay=.155, fm=85, index=.17),
                  dict(start=.370, duration=.560, hz=1115, attack=.080, decay=.185, gain=.86),
                  dict(start=.015, duration=.350, hz=1690, attack=.075, decay=.100, gain=.10)]),
+    # Retuned for the speaker as measured (sweeps at 5% and 7% of the DAC, laptop mic): it plays
+    # 1.3-1.9 kHz best, has a sharp resonance at 1.44 kHz, and little under 800 Hz. Same shapes as
+    # Lantern and Nib, with the notes moved up into that band and off 1.44 kHz, a little longer
+    # so they ring instead of click, and a faint detuned twin on Lantern's notes for warmth.
+    dict(name="LanternTuned", kind="Startup", length=1.150, peak=.120,
+         description="Lantern moved up into the speaker's best band: up a fourth, then home a step.",
+         voices=[dict(start=0, duration=.430, hz=1319, attack=.030, decay=.160),
+                 dict(start=0, duration=.430, hz=1322, attack=.030, decay=.160, gain=.30),
+                 dict(start=.320, duration=.450, hz=1760, attack=.030, decay=.170, gain=.85),
+                 dict(start=.660, duration=.480, hz=1568, attack=.035, decay=.180, gain=.80),
+                 dict(start=.660, duration=.480, hz=1571, attack=.035, decay=.180, gain=.25)]),
+    dict(name="NibTuned", kind="Alert", length=.200, peak=.155,
+         description="Nib's woody tock, its three resonances moved up to 1.3-2 kHz.",
+         voices=[dict(start=0, duration=.195, hz=1320, attack=.006, decay=.040),
+                 dict(start=0, duration=.165, hz=1720, attack=.007, decay=.028, gain=.36),
+                 dict(start=0, duration=.140, hz=1950, attack=.009, decay=.020, gain=.12)]),
 ]
 
 # Approximation from sparse close-mic observations, not a measured impulse response.
@@ -204,7 +220,7 @@ The speaker model uses the supplied observations: almost no output below 800 Hz,
 
 Run `python generate_sounds.py` with Python 3, NumPy and FFmpeg available. Use `--out /path/to/folder` for another destination. All pitches, envelopes, gains, durations and voice start times live together in `SOUNDS`. The generator uses four-times oversampling and a smooth 1.85-2.15 kHz roll-off before decimation, then quantizes with no dither to keep the 8-bit noise floor down. WAV previews are resampled from the actual raw playback, not a higher-resolution substitute.
 
-The generator checks formats, duration bounds, centered endpoints, peaks below 16% full scale, and less than 0.5% of playback energy in 2-4 kHz. `SHA256SUMS` records the audio outputs. Anthony picked **Lantern** for power-on and **Nib** for the alert. The firmware embeds `lantern.raw` and `nib.raw` from this folder and plays them in place of the ROM's boot beep and SysBeep; the other candidates aren't in the repo, but this script rebuilds them.
+The generator checks formats, duration bounds, centered endpoints, peaks below 16% full scale, and less than 0.5% of playback energy in 2-4 kHz. `SHA256SUMS` records the audio outputs. Anthony picked **Lantern** for power-on and **Nib** for the alert. The firmware embeds `lantern.raw` and `nib.raw` from this folder and plays them in place of the ROM's boot beep and SysBeep; `lanterntuned.raw` and `nibtuned.raw` are retuned versions for the measured speaker, waiting for a listen on the board before they replace them. The other candidates aren't in the repo, but this script rebuilds them.
 """
     (out / "sounds.md").write_text(intro + "\n".join(rows) + notes)
     print(f"Built {len(SOUNDS)} candidates, {len(checksums)} audio files in {out}")

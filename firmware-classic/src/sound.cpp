@@ -164,6 +164,8 @@ static bool take(Frame &f) { return fresh && (copy(f), true); }
 // setting scales them, not the Mac's volume (which isn't set yet at power-on): at 2% of the DAC, Nib
 // at the Mac's volume 3 was one step on 4% of its samples, barely a sound. The Mac's volume 0 still
 // silences the alert, since the ROM then makes no beep to replace.
+static int play_lo, play_hi;  // the last clip's lowest and highest DAC level, for _tone's reply
+
 static void play(const Clip &c)
 {
     const int g = master;
@@ -174,10 +176,13 @@ static void play(const Clip &c)
     i2s_start(PORT);
     ramp(0, 128);
     Soften soften;
+    play_lo = 255, play_hi = 0;
     for (int k = 0; k < n + UMAC_SND_SAMPLES; k += UMAC_SND_SAMPLES)  // one frame of tail for the fade
         out([&](int i) {
             int j = k + i;
-            return soften(g, j < n ? 128 + (p[j] - 128) * 127 / peak : 128, j < n);
+            int v = soften(g, j < n ? 128 + (p[j] - 128) * 127 / peak : 128, j < n);
+            play_lo = std::min(play_lo, v), play_hi = std::max(play_hi, v);
+            return v;
         });
     ramp(128, 0);
     i2s_stop(PORT);
@@ -230,7 +235,8 @@ static void player(void *)
 // path as the Mac, with the Mac paused, to tell the board's speaker path from
 // the Mac's own (simple, buzzy) beeps. "sine": hz (440 by default) for 2 s. "sweep": a
 // sine from 50 Hz to 10.5 kHz over 12 s (the DAC's 22,200 Hz can't go past 11.1 kHz). "clip": raw 8-bit unsigned samples at 22,200
-// Hz from a file on the card. level (0-1) scales it, and so does the `volume` setting. Not under
+// Hz from a file on the card. "sound": path is lantern, nib or a .raw on the card, played the way
+// the board plays its own sounds (low-pass, fades, at volume_max), for tuning them. level (0-1) scales it, and so does the `volume` setting. Not under
 // swing: level 1 is the DAC's whole range, for testing the speaker itself.
 void sound_test(const char *what, const char *path, float level, float hz)
 {
@@ -240,6 +246,29 @@ void sound_test(const char *what, const char *path, float level, float hz)
     delay(1200);  // the player hears nothing for a second, ramps down and stops I2S
     float a = 127 * constrain(level, 0.0f, 1.0f) * master / 256;  // level 1: the DAC's whole range
     auto lvl = [&](float x) { return 128 + (int)lroundf(x * a); };  // x in -1..1
+    if (!strcmp(what, "sound")) {  // the way the board plays its sounds, at volume_max: path is lantern, nib or a .raw on the card
+        Clip c = {nullptr, nullptr};
+        uint8_t *buf = nullptr;
+        if (!strcmp(path, "lantern")) c = LANTERN;
+        else if (!strcmp(path, "nib")) c = NIB;
+        else if (card) {
+            card_disk_suspend();
+            File f = card->open(path);
+            size_t n = f ? f.size() : 0;
+            if (n && n <= 32768 && (buf = (uint8_t *)malloc(n)) && f.read(buf, n) == (int)n) c = {buf, buf + n};
+            f.close();
+            card_disk_resume();
+        }
+        if (c.start) play(c);
+        free(buf);
+        char msg[128];
+        snprintf(msg, sizeof msg, "{\"type\":\"_tone\",\"path\":\"%.40s\",\"samples\":%d,\"dac\":[%d,%d],\"swing\":%.2f}", path,
+                 (int)(c.end - c.start), play_lo, play_hi, swing);
+        bridge_send_line(msg);
+        testing = false;
+        classic_pause(false);
+        return;
+    }
     i2s_start(PORT);
     ramp(0, 128);
     float ph = 0;

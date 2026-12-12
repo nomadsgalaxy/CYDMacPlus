@@ -626,7 +626,7 @@ static void handle_line(char *line, size_t len)
     else if (!strcmp(type, "_tone") && (reply_link == LINK_USB || reply_link == LINK_WS)) sound_test(doc["what"] | "sine", doc["path"] | "", doc["level"] | 0.5f, doc["hz"] | 440.0f);  // WS is paired
     else if (!strcmp(type, "_card") && reply_link == LINK_USB) card_test_set_out(doc["out"] | false);
     else if (!strcmp(type, "_ota") && reply_link == LINK_USB) tmu_request_update();  // check GitHub at the next boot
-    else if (!strcmp(type, "_sdput") && reply_link == LINK_USB) sd_put(doc);
+    else if (!strcmp(type, "_sdput") && (reply_link == LINK_USB || reply_link == LINK_WS)) sd_put(doc);  // WS is paired
     else if (!strcmp(type, "_sdsum") && reply_link == LINK_USB) sd_sum(doc["path"] | "");
     else if (!strcmp(type, "_sdread") && reply_link == LINK_USB) sd_read(doc["path"] | "", doc["off"] | 0, doc["len"] | 512);
     else if (!strcmp(type, "_sdrm") && reply_link == LINK_USB) {  // USB only: delete a file on the card
