@@ -623,7 +623,7 @@ static void handle_line(char *line, size_t len)
         for (JsonVariant v : a) if (n < 32) b[n++] = v.as<uint8_t>();
         classic_type_keys(b, n);
     }
-    else if (!strcmp(type, "_tone") && reply_link == LINK_USB) sound_test(doc["what"] | "sine", doc["path"] | "", doc["level"] | 0.5f);
+    else if (!strcmp(type, "_tone") && (reply_link == LINK_USB || reply_link == LINK_WS)) sound_test(doc["what"] | "sine", doc["path"] | "", doc["level"] | 0.5f, doc["hz"] | 440.0f);  // WS is paired
     else if (!strcmp(type, "_card") && reply_link == LINK_USB) card_test_set_out(doc["out"] | false);
     else if (!strcmp(type, "_ota") && reply_link == LINK_USB) tmu_request_update();  // check GitHub at the next boot
     else if (!strcmp(type, "_sdput") && reply_link == LINK_USB) sd_put(doc);

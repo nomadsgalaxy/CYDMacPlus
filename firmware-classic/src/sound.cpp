@@ -41,6 +41,10 @@ static const i2s_port_t PORT = I2S_NUM_0;  // only I2S0 drives the built-in DAC
 static const int RATE = UMAC_SND_SAMPLES * 60;  // the guest's vsync is exactly 60 Hz (main.cpp)
 static const int IDLE_FRAMES = 30;              // quiet this long, and the DAC is switched off
 static const int RAMP_FRAMES = 3;
+// The most the speaker ever gets: 7% of the DAC's range, peak to peak. Anthony's loudest acceptable level
+// (5-7%). Measured with the medium speaker, the amp starts to compress at about 15%, and at 100% on a
+// laptop's USB port the board dropped off USB. LIMIT is in DAC steps either side of the middle.
+static const float MAX_SHARE = 0.07f, LIMIT = MAX_SHARE * 128, KNEE = 0.7f;
 static volatile float swing = 2.56f;  // of 256: the most of the DAC's range the sound gets, peak to peak (volume_max, 1% by default)
 static const int CHUNK = UMAC_SND_SAMPLES / 5;  // samples converted at a time, to keep the stack small
 
@@ -100,7 +104,12 @@ struct Soften {
         const float step = 1.0f / (RATE * 8 / 1000);
         env = on ? std::min(env + step, 1.0f) : std::max(env - step, 0.0f);
         float y = lp[1].run(lp[0].run(((int)s - 128) * g * (swing / 65536.0f))) * env;
-        return (int)(128.5f + y);  // rounds: 128 + y stays well above 0
+        // Loud settings: past the knee, peaks bend smoothly toward LIMIT instead of clipping flat in
+        // the amp (or wrapping around the DAC's 8 bits, which the low-pass's overshoot did at full
+        // scale). Quiet settings never get near it.
+        float m = fabsf(y);
+        if (m > KNEE * LIMIT) y = copysignf(KNEE * LIMIT + (1 - KNEE) * LIMIT * tanhf((m - KNEE * LIMIT) / ((1 - KNEE) * LIMIT)), y);
+        return (int)(128.5f + y);  // rounds; 128 +- LIMIT stays inside 0-255
     }
 };
 
@@ -219,11 +228,11 @@ static void player(void *)
 
 // USB test hook (_tone): plays a test signal through the same I2S and DAC
 // path as the Mac, with the Mac paused, to tell the board's speaker path from
-// the Mac's own (simple, buzzy) beeps. "sine": 440 Hz for 2 s. "sweep": a sine
-// from 200 Hz to 4 kHz over 6 s. "clip": raw 8-bit unsigned samples at 22,200
+// the Mac's own (simple, buzzy) beeps. "sine": hz (440 by default) for 2 s. "sweep": a
+// sine from 50 Hz to 10.5 kHz over 12 s (the DAC's 22,200 Hz can't go past 11.1 kHz). "clip": raw 8-bit unsigned samples at 22,200
 // Hz from a file on the card. level (0-1) scales it, and so does the `volume` setting. Not under
 // swing: level 1 is the DAC's whole range, for testing the speaker itself.
-void sound_test(const char *what, const char *path, float level)
+void sound_test(const char *what, const char *path, float level, float hz)
 {
     if (!shared) return;
     classic_pause(true);
@@ -236,11 +245,11 @@ void sound_test(const char *what, const char *path, float level)
     float ph = 0;
     if (!strcmp(what, "sine") || !strcmp(what, "sweep")) {
         bool sweep = what[1] == 'w';
-        int frames = sweep ? 6 * 60 : 2 * 60;
+        int frames = sweep ? 12 * 60 : 2 * 60;
         for (int k = 0; k < frames; k++)
             out([&](int i) {
                 float t = (k * UMAC_SND_SAMPLES + i) / (float)RATE;
-                float f = sweep ? 200.0f * powf(20.0f, t / 6.0f) : 440.0f;
+                float f = sweep ? 50.0f * powf(210.0f, t / 12.0f) : hz;
                 ph += 2 * PI * f / RATE;
                 if (ph > 2 * PI) ph -= 2 * PI;
                 return lvl(sinf(ph));
@@ -271,7 +280,7 @@ void sound_reload()
     float x = v.length() ? v.toFloat() : 1.0f;  // the ceiling is volume_max, so the default is all of it
     master = (int)(constrain(x, 0.0f, 1.0f) * 256 + 0.5f);
     v = config_get("volume_max");
-    swing = constrain(v.length() ? v.toFloat() : 0.01f, 0.0f, 0.25f) * 256;  // the amp clips from about 25%
+    swing = constrain(v.length() ? v.toFloat() : 0.01f, 0.0f, MAX_SHARE) * 256;
 }
 
 // Sound off: GPIO 26 held at 0 V. Left floating, the amp picked up a hum (about 600 Hz on a mic)

@@ -188,7 +188,7 @@ One table of keys (`src/config.cpp`) shared by `tinymac.cfg`, NVS and the `confi
 | `brightness`, `brightness_offset`, `brightness_min` | 0-1, -1-1, 0-1: the fixed level and the most host/auto go to, an offset, the floor | 0.6, 0, 0.05 |
 | `night_dim` | `on` or `off`: half brightness 22:00-7:00 when no host says otherwise | `on` |
 | `sound` | `on` or `off`: the Mac's sound on the speaker. Takes effect at the next start | `on` |
-| `volume_max` | 0-0.25: the ceiling, the share of the DAC's range the loudest sound gets, peak to peak. The amp starts to clip from about 0.25. With the optional 56 ohm resistor in the speaker lead (`../docs/hardware.md`), 0.08 is as loud as the default | 0.01 |
+| `volume_max` | 0-0.07: the ceiling, the share of the DAC's range the loudest sound gets, peak to peak. 0.07 is as far as it goes: it's the loudest Anthony finds comfortable, and with the medium speaker the amp starts to compress at about 0.15. A soft limiter at 0.07 also catches the low-pass's overshoot. With the optional 47 ohm resistor in the speaker lead (`../docs/hardware.md`), 0.07 is as loud as the default | 0.01 |
 | `volume` | 0-1: the loudest the speaker goes, at the Mac's volume 7, as a share of `volume_max`: 1 is the whole ceiling. `sound=off` turns the speaker off completely, the startup beep included. The Sound control panel's setting scales it, and 0 is silent | 1 |
 
 ```

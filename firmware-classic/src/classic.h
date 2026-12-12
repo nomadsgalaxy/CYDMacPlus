@@ -107,7 +107,7 @@ void sound_begin(size_t keep_free);  // the DMA buffers and the player task, if 
 void sound_reload();  // the volume setting changed
 void sound_vsync();   // core 1, once a guest frame: hand the frame's 370 samples over
 void sound_stats(uint32_t dt_ms);
-void sound_test(const char *what, const char *path, float level);  // USB test hook: sine, sweep or an 8-bit clip on the card
+void sound_test(const char *what, const char *path, float level, float hz);  // USB test hook: sine, sweep or an 8-bit clip on the card
 int bridge_local_hour();  // -1 until the time is known
 // Keys for the Mac: the keyboard's own bytes, (key << 1) | 1, plus 0x80 to release.
 void classic_type_keys(const uint8_t *k, int n);

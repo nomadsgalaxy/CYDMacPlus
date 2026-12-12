@@ -78,7 +78,7 @@ The numbers, treating the speaker as 8 ohms:
 
 The amp starts to clip at about a quarter of the DAC's range, so there's lots of headroom at these levels. 68 ohm works too with less headroom. 1/2 W is for the worst case: a full-scale `_tone` test into a clipping amp puts about 0.3 W into it, and normal use is microwatts. The speaker's impedance rises at its resonance and a little with frequency, so the real attenuation is a dB or two less than the table; I'd measure and set the ceiling from that.
 
-With the resistor in, set `volume_max` to match (0.08 for 56 ohm) in `tinymac.cfg`. Without that, the speaker is about 18 dB quieter than the default.
+`volume_max` stops at 0.07 (v0.1.28), so with the cap in place 47 ohm is the size to buy: set `volume_max=0.07` in `tinymac.cfg` and it's about as loud as the default. 56 ohm at 0.07 comes out about 1 dB quieter. Without raising `volume_max`, the speaker is 17-18 dB quieter than the default.
 
 Why not a faster bitstream instead: the ESP32 can send 1-bit PDM out of GPIO 26 at a few MHz. With a full 3.3 V swing and only the amp's input coupling capacitor in the way (no RC low-pass on this board's amp input that I know of), the carrier would hit the amp at many times the level where it clips, and it would turn some of that into hiss. Oversampling the 8-bit DAC 4 times with noise shaping still left noise only about 30 dB under a beep in simulation, and it needs 4 times the DMA memory, which comes out of the Mac's page cache. The resistor is cheaper and better.
 
