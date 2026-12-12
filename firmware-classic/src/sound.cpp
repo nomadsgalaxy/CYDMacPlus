@@ -145,11 +145,13 @@ static bool silent(const Frame &f)
 // 2 kHz, and +12 dB at the top, at most +-2 steps more swing.
 enum { Q_ROUND, Q_TPDF, Q_SHAPE, Q_SHAPE_TPDF };
 static int q_mode = Q_SHAPE, os = 1;  // os: DAC updates per sample (2: 44.4 kHz, linearly interpolated; set_output)
-// Between sounds: 0 hold the center with I2S running (the default), 1 ramp to 0 V and stop I2S, 2 stop
-// I2S at the center. Measured at 7% (2026-12-12): 1 was 7 dB quieter inside the case at idle, but its
-// ramp back up ticked through the 300 ms before every sound (a step a time); 2 clicked as I2S restarted;
-// a metre away, idle noise was the same for all three. So 0, and sounds start clean.
-static int park_idle = 0;
+// Between sounds: 0 hold the center with I2S running, 1 ramp to 0 V and stop I2S, 2 stop I2S at the
+// center, 3 (the default) hold, then park like 1 after PARK_AFTER_MS of quiet. Holding, the board's own
+// noise leaks into the speaker as a few quiet clicks a second; parked at 0 V with I2S stopped there were
+// almost none (0.3/s against 3.8/s inside the case at 1%, none at 1 m). But the ramp back up before a
+// sound is a soft tick (about 25 dB under the sound), so it only parks after a long quiet, and the
+// first sound after one pays for it. 2 clicked as I2S restarted. (Measured 2026-12-12, audio-bench.)
+static int park_idle = 3;
 struct Quant {
     float e1, e2, a, prev;
     uint32_t rng = 22222;
@@ -180,8 +182,15 @@ template <typename F> static void out(F sample, bool shaped = true)
         for (int k = 0; k < CHUNK; k++) {
             float x = sample(i + k);
             if (!shaped) {
-                uint32_t y = (uint32_t)constrain((int)lroundf(x), 0, 255) * 0x01000100u;
-                for (int r = 0; r < os; r++) buf[n++] = y;
+                // Quarter steps for ramps: a fixed 4-update pattern between two neighbouring steps (k of
+                // them one higher) puts the in-between levels at 11.1 kHz and up at 44.4 kHz, where this
+                // speaker barely plays, so each tick of a ramp is a quarter of a whole step's.
+                static uint8_t phase;
+                int lo = (int)floorf(x), k = (int)lroundf((x - lo) * 4);
+                for (int r = 0; r < os; r++) {
+                    int y = constrain(lo + (k > (phase++ & 3) ? 1 : 0), 0, 255);
+                    buf[n++] = (uint32_t)y * 0x01000100u;
+                }
                 quant.e1 = quant.e2 = 0, quant.prev = x;  // the next sound's shaping starts clean
                 continue;
             }
@@ -210,13 +219,13 @@ static void set_output(int mode, int factor)
 
 // From one DAC level to another over RAMP_FRAMES, along a raised cosine. Going to 0 it then plays
 // two more frames of 0, so every DMA buffer holds 0 V before I2S stops.
-static void ramp(int from, int to)
+static void ramp(int from, int to, int frames = RAMP_FRAMES)
 {
-    const int len = RAMP_FRAMES * UMAC_SND_SAMPLES;
-    for (int k = 0; k < RAMP_FRAMES + (to ? 0 : 2); k++)
+    const int len = frames * UMAC_SND_SAMPLES;
+    for (int k = 0; k < frames + (to ? 0 : 2); k++)
         out([&](int i) {
             int t = k * UMAC_SND_SAMPLES + i;
-            return t < len ? from + (int)lroundf((to - from) * 0.5f * (1 - cosf(PI * t / len))) : to;
+            return t < len ? from + (to - from) * 0.5f * (1 - cosf(PI * t / len)) : (float)to;
         }, false);
 }
 
@@ -230,9 +239,9 @@ static void copy(Frame &f)
 
 static bool take(Frame &f) { return fresh && (copy(f), true); }
 
-// The DAC rises from 0 V to its center once, slowly, before the Mac powers on, and holds it between
-// sounds (park_idle). When volume_max or the volume changes, the next sound moves the center just as
-// slowly first. want: at least this.
+// The DAC rises from 0 V to its center slowly, before the Mac powers on and after a park, and holds it
+// between sounds (park_idle). When volume_max or the volume changes, the next sound moves the center
+// just as slowly first. Ramps go in quarter steps (out()). want: at least this.
 static bool awake;
 static void wake(int want = 0)
 {
@@ -250,13 +259,23 @@ static void settle()
 }
 
 // After a sound: hold the center (the default), or stop (park_idle).
+static uint32_t last_sound_ms;
+static const uint32_t PARK_AFTER_MS = 30000;  // park_idle 3: this long after the last sound
+
+static void park()
+{
+    ramp(center, 0, 60), center = 0;  // 1 s: nobody's waiting on it
+    i2s_stop(PORT);
+    awake = false;
+}
+
 static void rest()
 {
     settle();
-    if (!park_idle) return;
-    if (park_idle == 1) ramp(center, 0), center = 0;
-    i2s_stop(PORT);
-    awake = false;
+    last_sound_ms = millis();
+    if (!park_idle || park_idle == 3) return;
+    if (park_idle == 1) park();
+    else i2s_stop(PORT), awake = false;
 }
 
 // A clip, through the same softening as the Mac. The clips are drawn at 12-16% of full scale, so each
@@ -331,6 +350,7 @@ static void player(void *)
         }
         // Idle: the DAC holds its center until the Mac makes a sound.
         if (testing || !take(f) || silent(f)) {
+            if (park_idle == 3 && awake && !testing && millis() - last_sound_ms > PARK_AFTER_MS) park();
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }
@@ -370,6 +390,12 @@ static void player(void *)
 void sound_test(const char *what, const char *path, float level, float hz, int ms)
 {
     if (!shared) return;
+    if (!strcmp(what, "gpio4")) {  // test: is GPIO 4 the amp's enable on this board? path: high, low or input
+        if (!strcmp(path, "input")) pinMode(4, INPUT);
+        else pinMode(4, OUTPUT), digitalWrite(4, !strcmp(path, "high"));
+        bridge_send_line("{\"type\":\"_tone\",\"gpio4\":\"set\"}");
+        return;
+    }
     if (!strcmp(what, "mode")) {  // test: how levels become DAC steps. path: round, tpdf, shape or shape+tpdf; level: 1 or 2 (x the rate); hz: idle mode 0-2 (park_idle)
         static const char *names[] = {"round", "tpdf", "shape", "shape+tpdf"};
         int m = q_mode;
@@ -378,7 +404,7 @@ void sound_test(const char *what, const char *path, float level, float hz, int m
         testing = true;
         delay(100);
         set_output(m, (int)level);
-        park_idle = constrain((int)hz, 0, 2);
+        park_idle = constrain((int)hz, 0, 3);
         testing = false;
         char msg[96];
         snprintf(msg, sizeof msg, "{\"type\":\"_tone\",\"mode\":\"%s\",\"os\":%d,\"park\":%d}", names[q_mode], os, park_idle);
