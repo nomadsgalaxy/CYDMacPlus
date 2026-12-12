@@ -21,7 +21,7 @@
 // for SysBeep, the alert. The beep's frames are dropped and the player plays
 // the sound in their place.
 //
-// The DAC rises from 0 V to CENTER (0.14 V, just above the loudest swing) once,
+// The DAC rises from 0 V to its center (0.14 V at 7%, just above the loudest swing) once,
 // over 300 ms, before the Mac powers on, and stays there. Up to v0.1.28 it went down to 0 V after every sound and back
 // up in 50 ms before the next, which thumped, and with a bigger speaker on a
 // laptop's USB port the one at power-on reset the board. Centering on 1.65 V at
@@ -44,12 +44,19 @@ static const int IDLE_FRAMES = 30;              // quiet this long, and the play
 static const int RAMP_FRAMES = 18;  // 300 ms
 // The most the speaker ever gets: 7% of the DAC's range, peak to peak. Anthony's loudest acceptable level
 // (5-7%). Measured with the medium speaker, the amp starts to compress at about 15%, and at 100% on a
-// laptop's USB port the board dropped off USB. LIMIT is in DAC steps either side of the middle.
-static const float MAX_SHARE = 0.07f, LIMIT = MAX_SHARE * 128, KNEE = 0.7f;
-// The DAC level sound is centered on: just above the loudest swing, not the middle of the range. The
-// amp passes the DAC's DC shift: going from 0 V to the middle (1.65 V) reset the board on a laptop's
-// USB port even over 300 ms, and thumped at every sound before that. 11 steps is 0.14 V.
-static const int CENTER = (int)LIMIT + 2;
+// laptop's USB port the board dropped off USB.
+#ifdef TINYMAC_SOUND_TEST
+static const float MAX_SHARE = 1.0f;  // stress-test builds only: volume_max goes to 1
+#else
+static const float MAX_SHARE = 0.07f;
+#endif
+static const float KNEE = 0.85f;  // the soft limiter starts this far towards the DAC's end
+// The DAC level sound is centered on: just above the loudest swing volume_max allows, not the middle of
+// the range. The amp passes the DAC's DC shift: going from 0 V to the middle (1.65 V) reset the board on
+// a laptop's USB port even over 300 ms, and thumped at every sound before that. At 7% it's 11 steps
+// (0.14 V). center_want follows volume_max; center is where the DAC is (the player moves it, slowly).
+static volatile int center_want = 4;
+static int center;
 static volatile float swing = 2.56f;  // of 256: the most of the DAC's range the sound gets, peak to peak (volume_max, 1% by default)
 static const int CHUNK = UMAC_SND_SAMPLES / 5;  // samples converted at a time, to keep the stack small
 
@@ -112,12 +119,11 @@ struct Soften {
         const float step = 1.0f / (RATE * 8 / 1000);
         env = on ? std::min(env + step, 1.0f) : std::max(env - step, 0.0f);
         float y = lp[1].run(lp[0].run(hp.run(((int)s - 128) * g * (swing / 65536.0f)))) * env;
-        // Loud settings: past the knee, peaks bend smoothly toward LIMIT instead of clipping flat in
-        // the amp (or wrapping around the DAC's 8 bits, which the low-pass's overshoot did at full
-        // scale). Quiet settings never get near it.
-        float m = fabsf(y);
-        if (m > KNEE * LIMIT) y = copysignf(KNEE * LIMIT + (1 - KNEE) * LIMIT * tanhf((m - KNEE * LIMIT) / ((1 - KNEE) * LIMIT)), y);
-        return (int)(CENTER + 0.5f + y);  // rounds; CENTER +- LIMIT stays inside 0-255
+        // Only what goes past the ceiling (the low-pass overshoots a square wave) bends, smoothly, toward
+        // the end of the DAC's room either side of center, so it never clips flat or wraps.
+        float m = fabsf(y), room = std::min(center, 255 - center) - 0.5f, knee = std::min(swing * 0.5f, KNEE * room);
+        if (m > knee) y = copysignf(knee + (room - knee) * tanhf((m - knee) / (room - knee)), y);
+        return (int)(center + 0.5f + y);  // rounds; center +- room stays inside 0-255
     }
 };
 
@@ -166,19 +172,24 @@ static void copy(Frame &f)
 
 static bool take(Frame &f) { return fresh && (copy(f), true); }
 
-// The DAC rises from 0 V to CENTER once, slowly, and stays there: I2S keeps repeating its last
-// buffers (tx_desc_auto_clear is off), so between sounds the amp gets the same steady level.
+// The DAC rises from 0 V to its center once, slowly, and stays there: I2S keeps repeating its last
+// buffers (tx_desc_auto_clear is off), so between sounds the amp gets the same steady level. When
+// volume_max changes, the next sound first moves the center, just as slowly. want: at least this.
 static bool awake;
-static void wake()
+static void wake(int want = 0)
 {
-    if (awake) return;
-    i2s_start(PORT);
-    ramp(0, CENTER);
-    awake = true;
+    if (!awake) i2s_start(PORT), awake = true;
+    want = std::min(128, std::max(want, (int)center_want));
+    if (center != want) ramp(center, want), center = want;
 }
 
-// Fills every DMA buffer with CENTER, so that's what I2S repeats once nothing is written.
-static void settle() { out([](int) { return CENTER; }); }
+// Fills every DMA buffer with the center, so that's what I2S repeats once nothing is written. Two
+// frames: one (370 samples) is less than the DMA ring (384), and the last 14 samples of whatever played
+// before kept looping, a buzz after every test tone.
+static void settle()
+{
+    for (int k = 0; k < 2; k++) out([](int) { return center; });
+}
 
 // A clip, through the same softening as the Mac. The clips are drawn at 12-16% of full scale, so each
 // is scaled up until its peak meets the ceiling, as the ROM beep's square wave did. Their rate is
@@ -188,13 +199,13 @@ static void settle() { out([](int) { return CENTER; }); }
 // silences the alert, since the ROM then makes no beep to replace.
 static int play_lo, play_hi;  // the last clip's lowest and highest DAC level, for _tone's reply
 
-static void play(const Clip &c)
+static void play(const Clip &c, bool normalize = true)
 {
     const int g = master;
     const uint8_t *p = c.start;
     const int n = c.end - c.start;
-    int peak = 1;
-    for (int i = 0; i < n; i++) peak = std::max(peak, abs(p[i] - 128));
+    int peak = normalize ? 1 : 127;  // not normalized: the file's own level counts (a test)
+    for (int i = 0; normalize && i < n; i++) peak = std::max(peak, abs(p[i] - 128));
     wake();
     Soften soften;
     play_lo = 255, play_hi = 0;
@@ -219,11 +230,12 @@ static void player(void *)
             if (!testing) play(*c);
             continue;
         }
-        // Idle: the DAC holds CENTER until the Mac makes a sound.
+        // Idle: the DAC holds its center until the Mac makes a sound.
         if (testing || !take(f) || silent(f)) {
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }
+        wake();  // the center, if volume_max moved it
         // swing: the speaker amp clips from about a quarter of the DAC's range, and the Mac's beeps use
         // most of it, which came out as a square-wave buzz. Anthony wanted it far quieter: by default
         // the loudest is 1% of the range, about +-1.3 DAC steps.
@@ -256,15 +268,16 @@ static void player(void *)
 // Hz from a file on the card. "sound": path is lantern, nib or a .raw on the card, played the way
 // the board plays its own sounds (low-pass, fades, at volume_max), for tuning them. level (0-1) scales it, and so does the `volume` setting. Not under
 // volume_max, but capped at 7% like everything else (0.07 is the most).
-void sound_test(const char *what, const char *path, float level, float hz)
+void sound_test(const char *what, const char *path, float level, float hz, int ms)
 {
     if (!shared) return;
     classic_pause(true);
     testing = true;
     delay(1200);  // the player hears nothing for a second, ramps down and stops I2S
     float a = 128 * constrain(level, 0.0f, MAX_SHARE) * master / 256;  // capped like the sounds: 0.07 is 7% of the DAC
-    auto lvl = [&](float x) { return CENTER + (int)lroundf(x * a); };  // x in -1..1
-    if (!strcmp(what, "sound")) {  // the way the board plays its sounds, at volume_max: path is lantern, nib or a .raw on the card
+    auto lvl = [&](float x) { return constrain(center + (int)lroundf(x * a), 0, 255); };  // x in -1..1
+    bool raw = !strcmp(what, "soundraw");  // as "sound", but at the file's own level, not normalized
+    if (!strcmp(what, "sound") || raw) {  // the way the board plays its sounds, at volume_max: path is lantern, nib or a .raw on the card
         Clip c = {nullptr, nullptr};
         uint8_t *buf = nullptr;
         if (!strcmp(path, "lantern")) c = LANTERN;
@@ -277,7 +290,7 @@ void sound_test(const char *what, const char *path, float level, float hz)
             f.close();
             card_disk_resume();
         }
-        if (c.start) play(c);
+        if (c.start) play(c, !raw);
         free(buf);
         char msg[128];
         snprintf(msg, sizeof msg, "{\"type\":\"_tone\",\"path\":\"%.40s\",\"samples\":%d,\"dac\":[%d,%d],\"swing\":%.2f}", path,
@@ -287,11 +300,11 @@ void sound_test(const char *what, const char *path, float level, float hz)
         classic_pause(false);
         return;
     }
-    wake();
+    wake((int)ceilf(a) + 2);  // room for the tone either side of center
     float ph = 0;
     if (!strcmp(what, "sine") || !strcmp(what, "sweep")) {
         bool sweep = what[1] == 'w';
-        int frames = sweep ? 12 * 60 : 2 * 60;
+        int frames = sweep ? 12 * 60 : constrain(ms, 100, 30000) * 60 / 1000;
         for (int k = 0; k < frames; k++)
             out([&](int i) {
                 float t = (k * UMAC_SND_SAMPLES + i) / (float)RATE;
@@ -315,6 +328,9 @@ void sound_test(const char *what, const char *path, float level, float hz)
     }
     settle();
     Serial.printf("[sound] test %s done\n", what);
+    char done[64];
+    snprintf(done, sizeof done, "{\"type\":\"_tone\",\"done\":\"%.16s\"}", what);
+    bridge_send_line(done);
     testing = false;
     classic_pause(false);
 }
@@ -326,6 +342,7 @@ void sound_reload()
     master = (int)(constrain(x, 0.0f, 1.0f) * 256 + 0.5f);
     v = config_get("volume_max");
     swing = constrain(v.length() ? v.toFloat() : 0.01f, 0.0f, MAX_SHARE) * 256;
+    center_want = std::min(128, (int)ceilf(swing * 0.5f) + 2);
 }
 
 // Sound off: GPIO 26 held at 0 V. Left floating, the amp picked up a hum (about 600 Hz on a mic)

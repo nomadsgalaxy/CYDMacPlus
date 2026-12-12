@@ -17,6 +17,12 @@ struct Key {
 };
 
 // docs/protocol.md, Config. Defaults are applied by the readers.
+#ifdef TINYMAC_SOUND_TEST
+#define VOLUME_MAX_RANGE "0|1"  // stress-test builds only
+#else
+#define VOLUME_MAX_RANGE "0|0.07"
+#endif
+
 static const Key KEYS[] = {
     {"name", "net", "name", TEXT, nullptr, "shown in mDNS and to hosts (default Tiny Mac)", "Tiny Mac"},
     {"wifi", "net", "wifi", CHOICE, "on|off", "off: no Wi-Fi at all, and no setup wizard", "on"},
@@ -53,7 +59,7 @@ static const Key KEYS[] = {
     {"brightness_min", "disp", "bmin", NUMBER, "0|1", "floor; 0 lets it turn the backlight off (default 0.05)", "0.05"},
     {"sound", "tmclassic", "sound", CHOICE, "on|off", "the Mac's sound on the speaker (takes effect at the next start)", "on"},
     {"volume", "tmclassic", "vol", NUMBER, "0|1", "the loudest the speaker goes, as a share of volume_max; the Mac's own volume scales it, 0 is silent (default 1)", "1"},
-    {"volume_max", "tmclassic", "volmax", NUMBER, "0|0.07", "the ceiling: the share of the DAC's range the loudest sound gets, peak to peak (default 0.01, at most 0.07)", "0.01"},
+    {"volume_max", "tmclassic", "volmax", NUMBER, VOLUME_MAX_RANGE, "the ceiling: the share of the DAC's range the loudest sound gets, peak to peak (default 0.01, at most 0.07)", "0.01"},
     {"night_dim", "disp", "night", CHOICE, "on|off", "halve the backlight 22:00-7:00 with no host (default on)", "on"},
 };
 
