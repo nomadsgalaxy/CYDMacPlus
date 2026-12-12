@@ -8,17 +8,17 @@ There are eight alerts and three power-on tones. Start with **Bobbin** for a sim
 | --- | --- | --- | ---: | ---: | ---: | ---: |
 | Pebble | Alert | A small rounded droplet with a falling pitch. | 240.0 ms | -16.57 dBFS | 1434 Hz | 0.072% |
 | Dewlet | Alert | A soft FM bell with a faint, close halo. | 390.0 ms | -17.04 dBFS | 1241 Hz | 0.057% |
-| Nib | Alert | A woody, muted tock made from three rounded resonances. | 180.0 ms | -16.12 dBFS | 1096 Hz | 0.088% |
+| NibOriginal | Alert | A woody, muted tock made from three rounded resonances. | 180.0 ms | -16.12 dBFS | 1096 Hz | 0.088% |
 | Wisp | Alert | One airy sine note, bending gently upward. | 450.0 ms | -17.04 dBFS | 1085 Hz | 0.051% |
 | Bobbin | Alert | A friendly boop with a little pitch settling. | 340.0 ms | -16.57 dBFS | 1116 Hz | 0.045% |
 | Sprig | Alert | Two light, rising notes with a little space between them. | 490.0 ms | -17.04 dBFS | 1291 Hz | 0.050% |
 | Thimble | Alert | A soft descending pair of bell-like notes. | 570.0 ms | -17.04 dBFS | 1354 Hz | 0.050% |
 | Velvet | Alert | A slow, warm pulse with a quiet upper companion. | 530.0 ms | -17.54 dBFS | 1036 Hz | 0.060% |
-| Lantern | Startup | Three unhurried single-note lights: up, then gently home. | 1050.0 ms | -18.62 dBFS | 1102 Hz | 0.067% |
+| LanternOriginal | Startup | Three unhurried single-note lights: up, then gently home. | 1050.0 ms | -18.62 dBFS | 1102 Hz | 0.067% |
 | Daybreak | Startup | One bowed sine swell that slowly opens in pitch. | 1140.0 ms | -18.62 dBFS | 1006 Hz | 0.072% |
 | Unfurl | Startup | Two soft descending notes, with a small halo on the first. | 940.0 ms | -18.06 dBFS | 1283 Hz | 0.056% |
-| LanternTuned | Startup | Lantern moved up into the speaker's best band: up a fourth, then back down a little. | 1150.0 ms | -18.62 dBFS | 1575 Hz | 0.090% |
-| NibTuned | Alert | Nib's woody tock, its three resonances moved up to 1.3-2 kHz. | 200.0 ms | -16.12 dBFS | 1369 Hz | 0.100% |
+| Lantern | Startup | Three warm bell notes, up and gently home, heard an octave below where they sound. | 1190.0 ms | -1.01 dBFS | 1326 Hz | 0.012% |
+| Nib | Alert | A short woody tock around F4, made of its 3rd to 5th harmonics (1.05, 1.4, 1.75 kHz), slightly out of tune with each other. | 200.0 ms | -1.01 dBFS | 1215 Hz | 0.009% |
 
 ## Files and playback
 
@@ -36,4 +36,4 @@ The speaker model uses the supplied observations: almost no output below 800 Hz,
 
 Run `python generate_sounds.py` with Python 3, NumPy and FFmpeg available. Use `--out /path/to/folder` for another destination. All pitches, envelopes, gains, durations and voice start times live together in `SOUNDS`. The generator uses four-times oversampling and a smooth 1.85-2.15 kHz roll-off before decimation, then quantizes with no dither to keep the 8-bit noise floor down. WAV previews are resampled from the actual raw playback, not a higher-resolution substitute.
 
-The generator checks formats, duration bounds, centered endpoints, peaks below 16% full scale, and less than 0.5% of playback energy in 2-4 kHz. `SHA256SUMS` records the audio outputs. Anthony picked **Lantern** for power-on and **Nib** for the alert. The firmware embeds `lantern.raw` and `nib.raw` from this folder and plays them in place of the ROM's boot beep and SysBeep; `lanterntuned.raw` and `nibtuned.raw` are retuned versions for the measured speaker, waiting for a listen on the board before they replace them. The other candidates aren't in the repo, but this script rebuilds them.
+The generator checks formats, duration bounds, centered endpoints, peaks (below 16% full scale unless a sound is mastered hot), and less than 0.5% of playback energy in 2-4 kHz. `SHA256SUMS` records the audio outputs. The firmware embeds `lantern.raw` and `nib.raw` from this folder and plays them in place of the ROM's boot beep and SysBeep. Since 2026-12-12 they're rebuilt for the speaker as measured (it only plays 1-2 kHz): every note is two or three harmonics of a lower fundamental, mastered hot with a look-ahead compressor and limiter to peak at -1 dBFS. On the board, through the same path at the same peak, the new Lantern came out 5-10 dB louder than the original and the new Nib 0-3.5 dB. LanternOriginal and NibOriginal are the ones Anthony first picked; this script rebuilds them and the other candidates, which aren't in the repo.

@@ -58,7 +58,7 @@ static const Key KEYS[] = {
     {"brightness_offset", "disp", "boff", NUMBER, "-1|1", "added to the host's level (default 0)", "0"},
     {"brightness_min", "disp", "bmin", NUMBER, "0|1", "floor; 0 lets it turn the backlight off (default 0.05)", "0.05"},
     {"sound", "tmclassic", "sound", CHOICE, "on|off", "the Mac's sound on the speaker (takes effect at the next start)", "on"},
-    {"volume", "tmclassic", "vol", NUMBER, "0|1", "the loudest the speaker goes, as a share of volume_max; the Mac's own volume scales it, 0 is silent (default 1)", "1"},
+    {"volume", "tmclassic", "vol", NUMBER, "0|1", "the loudest the speaker goes, under volume_max, on a log curve (0.5 is 15 dB down); the Mac's own volume scales it, 0 is silent (default 1)", "1"},
     {"volume_max", "tmclassic", "volmax", NUMBER, VOLUME_MAX_RANGE, "the ceiling: the share of the DAC's range the loudest sound gets, peak to peak (default 0.01, at most 0.07)", "0.01"},
     {"night_dim", "disp", "night", CHOICE, "on|off", "halve the backlight 22:00-7:00 with no host (default on)", "on"},
 };

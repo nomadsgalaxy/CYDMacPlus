@@ -25,7 +25,7 @@ SOUNDS = [
          description="A soft FM bell with a faint, close halo.",
          voices=[dict(start=0, duration=.380, hz=1220, attack=.018, decay=.105, fm=115, index=.48),
                  dict(start=.012, duration=.330, hz=1690, attack=.025, decay=.080, gain=.16)]),
-    dict(name="Nib", kind="Alert", length=.180, peak=.155,
+    dict(name="NibOriginal", kind="Alert", length=.180, peak=.155,
          description="A woody, muted tock made from three rounded resonances.",
          voices=[dict(start=0, duration=.175, hz=1040, attack=.008, decay=.030),
                  dict(start=0, duration=.150, hz=1465, attack=.009, decay=.023, gain=.36),
@@ -49,7 +49,7 @@ SOUNDS = [
          description="A slow, warm pulse with a quiet upper companion.",
          voices=[dict(start=0, duration=.520, hz=1010, attack=.055, decay=.155),
                  dict(start=.025, duration=.460, hz=1355, attack=.065, decay=.125, gain=.22)]),
-    dict(name="Lantern", kind="Startup", length=1.050, peak=.120,
+    dict(name="LanternOriginal", kind="Startup", length=1.050, peak=.120,
          description="Three unhurried single-note lights: up, then gently home.",
          voices=[dict(start=0, duration=.410, hz=960, attack=.045, decay=.135),
                  dict(start=.300, duration=.430, hz=1225, attack=.045, decay=.145, gain=.90),
@@ -63,23 +63,19 @@ SOUNDS = [
          voices=[dict(start=0, duration=.480, hz=1405, attack=.070, decay=.155, fm=85, index=.17),
                  dict(start=.370, duration=.560, hz=1115, attack=.080, decay=.185, gain=.86),
                  dict(start=.015, duration=.350, hz=1690, attack=.075, decay=.100, gain=.10)]),
-    # Retuned for the speaker as measured (sweeps at 5% and 7% of the DAC, laptop mic): it plays
-    # 1.3-1.9 kHz best, has a sharp resonance at 1.44 kHz, and little under 800 Hz. Same shapes as
-    # Lantern and Nib, with the notes moved up into that band and off 1.44 kHz, a little longer
-    # so they ring instead of click, and a faint detuned twin on Lantern's notes for warmth. Its last
-    # note is 1.7 kHz, off a notch at 1.55 kHz that a later full sweep found.
-    dict(name="LanternTuned", kind="Startup", length=1.150, peak=.120,
-         description="Lantern moved up into the speaker's best band: up a fourth, then back down a little.",
-         voices=[dict(start=0, duration=.430, hz=1319, attack=.030, decay=.160),
-                 dict(start=0, duration=.430, hz=1322, attack=.030, decay=.160, gain=.30),
-                 dict(start=.320, duration=.450, hz=1760, attack=.030, decay=.170, gain=.85),
-                 dict(start=.660, duration=.480, hz=1700, attack=.035, decay=.180, gain=.80),
-                 dict(start=.660, duration=.480, hz=1703, attack=.035, decay=.180, gain=.25)]),
-    dict(name="NibTuned", kind="Alert", length=.200, peak=.155,
-         description="Nib's woody tock, its three resonances moved up to 1.3-2 kHz.",
-         voices=[dict(start=0, duration=.195, hz=1320, attack=.006, decay=.040),
-                 dict(start=0, duration=.165, hz=1720, attack=.007, decay=.028, gain=.36),
-                 dict(start=0, duration=.140, hz=1950, attack=.009, decay=.020, gain=.12)]),
+    # Rebuilt for this speaker, which only plays 1-2 kHz: every note is two or three harmonics of a lower
+    # fundamental (the ear fills it in), so the melody sits around G4-C5 while all the sound is in the
+    # band, and no note leans on one frequency that a placement notch (1.2, 1.55, 2.2 kHz) could swallow.
+    # Mastered hot: compressed, limited and peaking at -1 dBFS, so the 8-bit file keeps its resolution.
+    dict(name="Lantern", kind="Startup", length=1.190, peak=.89, master=True, comp_db=-16, ratio=2.5,
+         description="Three warm bell notes, up and gently home, heard an octave below where they sound.",
+         voices=[dict(start=0, duration=.46, hz=392, attack=.025, decay=.20, harmonics=[(3, 1), (4, .8), (5, .45)]),
+                 dict(start=.34, duration=.48, hz=523.25, attack=.025, decay=.21, gain=.95, harmonics=[(2, 1), (3, .8), (4, .35)]),
+                 dict(start=.70, duration=.50, hz=440, attack=.03, decay=.23, gain=.9, harmonics=[(3, 1), (4, .75)])]),
+    dict(name="Nib", kind="Alert", length=.200, peak=.89, master=True, comp_db=-20, ratio=3,
+         description="A short woody tock around F4, made of its 3rd to 5th harmonics (1.05, 1.4, 1.75 kHz), slightly out of tune with each other.",
+         voices=[dict(start=0, duration=.195, hz=349.2, attack=.004, decay=.065, stretch=.005,
+                      harmonics=[(3, 1), (4, .8), (5, .45)])]),
 ]
 
 # Approximation from sparse close-mic observations, not a measured impulse response.
@@ -110,7 +106,19 @@ def render(spec):
         delta = v.get("end_hz", v["hz"]) - v["hz"]
         phase = 2 * np.pi * (v["hz"] * u + delta * (u / 2 - d * np.sin(np.pi * u / d) / (2 * np.pi)))
         modulation = v.get("index", 0) * np.exp(-u / .090) * np.sin(2 * np.pi * v.get("fm", 0) * u)
-        x[active] += v.get("gain", 1) * np.sin(phase + modulation) * taper(u, d, v["attack"], v["decay"])
+        if "harmonics" in v:
+            # A note built from the harmonics of f0 that this speaker can play (1-2.1 kHz). With two or
+            # three neighbouring harmonics the ear hears f0, an octave or two lower than any of them
+            # (the missing fundamental). Higher harmonics fade a little faster, like a struck string.
+            k0 = min(k for k, _ in v["harmonics"])
+            for j, (k, g) in enumerate(v["harmonics"]):
+                stretch = 1 + v.get("stretch", 0) * (k - 1)  # >0: slightly inharmonic, woody
+                # Spread starting phases: harmonics that all start in step add up to a tall first peak,
+                # and normalizing to that peak leaves less of the sound. (Fixed, so the file is repeatable.)
+                ph0 = (0, 2.1, 4.4, 1.3, 3.6)[j % 5]
+                x[active] += v.get("gain", 1) * g * np.sin(k * stretch * phase + ph0) * taper(u, d, v["attack"], v["decay"] / (1 + .35 * (k - k0)))
+        else:
+            x[active] += v.get("gain", 1) * np.sin(phase + modulation) * taper(u, d, v["attack"], v["decay"])
     # Remove upper sidebands before downsampling. The smooth transition avoids a
     # hard spectral edge; there is no musical content above 2.15 kHz.
     pad = MASTER_RATE // 2
@@ -123,7 +131,39 @@ def render(spec):
     fade = np.sin(np.linspace(0, np.pi / 2, edge)) ** 2
     x[:edge] *= fade
     x[-edge:] *= fade[::-1]
+    if spec.get("master"):
+        x = master(x, spec.get("comp_db", -14), spec.get("ratio", 2))
     return x * spec["peak"] / np.max(np.abs(x))
+
+
+def smooth(env, attack, release):
+    """One-pole envelope follower: fast up, slow down (times in seconds)."""
+    a, r = np.exp(-1 / (attack * RATE)), np.exp(-1 / (release * RATE))
+    out, y = np.empty_like(env), 0.0
+    for i, e in enumerate(env):
+        c = a if e > y else r
+        y = c * y + (1 - c) * e
+        out[i] = y
+    return out
+
+
+def master(x, comp_db=-14, ratio=2):
+    """Gentle look-ahead compression, then a look-ahead peak limiter, so the sound sits near the
+    ceiling without a hard edge: the DAC only has about +-10 steps at 7%, so the quiet tail of a sound
+    is what gets grainy first. By default 2:1 above -14 dB of the peak, 5 ms look-ahead, 5 ms attack, 120 ms
+    release; then the limiter holds every peak under the same ceiling."""
+    x = x / np.max(np.abs(x))
+    look = round(.005 * RATE)
+    peak = np.array([np.max(np.abs(x[i:i + look])) for i in range(len(x))])  # what's coming in the next 5 ms
+    thr = 10 ** (comp_db / 20)
+    gain = np.where(peak > thr, (peak / thr) ** (1 / ratio - 1), 1.0)
+    x = x * (1 - smooth(1 - gain, .005, .120))
+    x = x / np.max(np.abs(x))
+    peak = np.array([np.max(np.abs(x[i:i + look])) for i in range(len(x))])
+    ceiling = .9
+    lim = np.minimum(1, ceiling / np.maximum(peak, 1e-9))
+    x = x * (1 - smooth(1 - lim, .001, .050))
+    return x
 
 
 def speaker_filter(x):
@@ -183,7 +223,7 @@ def main():
                             speaker_metrics=metrics(sim)))
         rows.append(f"| {spec['name']} | {spec['kind']} | {spec['description']} | {ms:.1f} ms | {m['peak_dbfs']:.2f} dBFS | {m['centroid_hz']:.0f} Hz | {m['presence_percent']:.3f}% |")
         assert raw[0] == raw[-1] == 128
-        assert np.max(np.abs(decoded)) <= .160
+        assert np.max(np.abs(decoded)) <= max(.160, spec["peak"] + .01)
         assert m["presence_percent"] < .5
         assert .150 <= len(raw) / RATE <= 1.200
         for suffix in (".wav", "-speaker-sim.wav"):
@@ -221,7 +261,7 @@ The speaker model uses the supplied observations: almost no output below 800 Hz,
 
 Run `python generate_sounds.py` with Python 3, NumPy and FFmpeg available. Use `--out /path/to/folder` for another destination. All pitches, envelopes, gains, durations and voice start times live together in `SOUNDS`. The generator uses four-times oversampling and a smooth 1.85-2.15 kHz roll-off before decimation, then quantizes with no dither to keep the 8-bit noise floor down. WAV previews are resampled from the actual raw playback, not a higher-resolution substitute.
 
-The generator checks formats, duration bounds, centered endpoints, peaks below 16% full scale, and less than 0.5% of playback energy in 2-4 kHz. `SHA256SUMS` records the audio outputs. Anthony picked **Lantern** for power-on and **Nib** for the alert. The firmware embeds `lantern.raw` and `nib.raw` from this folder and plays them in place of the ROM's boot beep and SysBeep; `lanterntuned.raw` and `nibtuned.raw` are retuned versions for the measured speaker, waiting for a listen on the board before they replace them. The other candidates aren't in the repo, but this script rebuilds them.
+The generator checks formats, duration bounds, centered endpoints, peaks (below 16% full scale unless a sound is mastered hot), and less than 0.5% of playback energy in 2-4 kHz. `SHA256SUMS` records the audio outputs. The firmware embeds `lantern.raw` and `nib.raw` from this folder and plays them in place of the ROM's boot beep and SysBeep. Since 2026-12-12 they're rebuilt for the speaker as measured (it only plays 1-2 kHz): every note is two or three harmonics of a lower fundamental, mastered hot with a look-ahead compressor and limiter to peak at -1 dBFS. On the board, through the same path at the same peak, the new Lantern came out 5-10 dB louder than the original and the new Nib 0-3.5 dB. LanternOriginal and NibOriginal are the ones Anthony first picked; this script rebuilds them and the other candidates, which aren't in the repo.
 """
     (out / "sounds.md").write_text(intro + "\n".join(rows) + notes)
     print(f"Built {len(SOUNDS)} candidates, {len(checksums)} audio files in {out}")

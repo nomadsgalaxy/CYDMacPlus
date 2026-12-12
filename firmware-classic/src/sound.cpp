@@ -21,11 +21,13 @@
 // for SysBeep, the alert. The beep's frames are dropped and the player plays
 // the sound in their place.
 //
-// The DAC rises from 0 V to its center (0.14 V at 7%, just above the loudest swing) once,
-// over 300 ms, before the Mac powers on, and stays there. Up to v0.1.28 it went down to 0 V after every sound and back
-// up in 50 ms before the next, which thumped, and with a bigger speaker on a
-// laptop's USB port the one at power-on reset the board. Centering on 1.65 V at
-// all was the problem: the amp passes that DC shift.
+// Sound sits on a low center (a few DAC steps, just above the loudest swing
+// volume_max and the volume setting allow), not the middle of the range: the
+// amp passes the DAC's DC level, and centering on 1.65 V thumped at every sound
+// and, with a bigger speaker on a laptop's USB port, reset the board at power-on
+// (v0.1.28 and older). Each sound ramps up to the center over 300 ms and parks
+// at 0 V after. Levels become DAC steps through a noise shaper at 44.4 kHz,
+// which keeps the rounding noise out of 1-2 kHz, the band this speaker plays.
 //
 // RAM: about 3.5 KB with the I2S driver's own (measured at boot, in the log).
 // On the Bluetooth build that comes out of the Mac's page cache.
@@ -114,7 +116,7 @@ struct Soften {
     Biquad lp[2] = {{0.00467789958f, 0.00935579917f, 0.00467789958f, -1.05579607f, 0.299711348f, 0, 0},
                     {1, 2, 1, -1.32822881f, 0.635082862f, 0, 0}};
     float env = 0;
-    int operator()(int g, uint8_t s, bool on)
+    float operator()(int g, uint8_t s, bool on)
     {
         const float step = 1.0f / (RATE * 8 / 1000);
         env = on ? std::min(env + step, 1.0f) : std::max(env - step, 0.0f);
@@ -123,7 +125,7 @@ struct Soften {
         // the end of the DAC's room either side of center, so it never clips flat or wraps.
         float m = fabsf(y), room = std::min(center, 255 - center) - 0.5f, knee = std::min(swing * 0.5f, KNEE * room);
         if (m > knee) y = copysignf(knee + (room - knee) * tanhf((m - knee) / (room - knee)), y);
-        return (int)(center + 0.5f + y);  // rounds; center +- room stays inside 0-255
+        return center + y;  // out() rounds it; center +- room stays inside 0-255
     }
 };
 
@@ -135,19 +137,63 @@ static bool silent(const Frame &f)
     return true;
 }
 
-// One frame to the DAC. sample(i) gives each DAC level (0-255). Blocks until
-// the DMA takes it, which is what paces the player.
+// How a level (a float, in DAC steps) becomes one of the DAC's 256 steps. At 7% a sound only spans
+// about +-10 steps, so the rounding error is a big share of it. Plain rounding turns it into
+// harmonics; TPDF dither turns it into steady hiss; noise shaping pushes that hiss out of 1-2 kHz,
+// where this speaker plays, into the bands it can't (under 800 Hz, over 3 kHz). The shaper's noise
+// transfer function is 1 - 2cos(w0) z^-1 + z^-2: a notch at 1.5 kHz, about -17 to -20 dB from 1 to
+// 2 kHz, and +12 dB at the top, at most +-2 steps more swing.
+enum { Q_ROUND, Q_TPDF, Q_SHAPE, Q_SHAPE_TPDF };
+static int q_mode = Q_SHAPE, os = 1;  // os: DAC updates per sample (2: 44.4 kHz, linearly interpolated; set_output)
+static bool park_idle = true;         // 0 V and I2S stopped between sounds, instead of holding the center
+struct Quant {
+    float e1, e2, a, prev;
+    uint32_t rng = 22222;
+    float rnd() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) * (1.0f / 16777216.0f); }
+    int operator()(float x)
+    {
+        float u = x;
+        if (q_mode >= Q_SHAPE) u += e2 - a * e1;  // y = x + e(n) - a e(n-1) + e(n-2)
+        float d = (q_mode == Q_TPDF || q_mode == Q_SHAPE_TPDF) ? rnd() + rnd() - 1.0f : 0;
+        int y = constrain((int)floorf(u + d + 0.5f), 0, 255);
+        float e = constrain(y - u, -1.5f, 1.5f);  // the DAC's ends: don't let a clamped error ring
+        e2 = e1, e1 = e;
+        return y;
+    }
+};
+static Quant quant;
+
+// One frame to the DAC. sample(i) gives each level (DAC steps, 0-255, may be fractional). Blocks until
+// the DMA takes it, which is what paces the player. Only one task writes at a time (the player, or a
+// test with the player idle), so the buffer is static rather than on either stack.
 template <typename F> static void out(F sample)
 {
-    uint32_t buf[CHUNK];
+    static uint32_t buf[CHUNK * 2];
     for (int i = 0; i < UMAC_SND_SAMPLES; i += CHUNK) {
-        // The same sample in both halves of the stereo frame: with a mono stream every other DAC update
-        // held a stale value, which put a copy of the sound around 11 kHz (a whine as loud as the sound).
-        // The DAC takes the high byte of each half; only DAC 2 is on.
-        for (int k = 0; k < CHUNK; k++) buf[k] = (uint32_t)sample(i + k) * 0x01000100u;
+        int n = 0;
+        for (int k = 0; k < CHUNK; k++) {
+            float x = sample(i + k);
+            // The same sample in both halves of the stereo frame: with a mono stream every other DAC update
+            // held a stale value, which put a copy of the sound around 11 kHz (a whine as loud as the sound).
+            // The DAC takes the high byte of each half; only DAC 2 is on.
+            if (os == 2) buf[n++] = (uint32_t)quant(0.5f * (quant.prev + x)) * 0x01000100u;
+            buf[n++] = (uint32_t)quant(x) * 0x01000100u;
+            quant.prev = x;
+        }
         size_t w;
-        i2s_write(PORT, buf, sizeof buf, &w, portMAX_DELAY);
+        i2s_write(PORT, buf, n * sizeof buf[0], &w, portMAX_DELAY);
     }
+}
+
+// Applies q_mode and os: the shaper's notch frequency depends on the DAC's rate.
+static void set_output(int mode, int factor)
+{
+    q_mode = constrain(mode, 0, 3);
+    if (factor != os) {
+        os = factor == 2 ? 2 : 1;
+        i2s_set_sample_rates(PORT, RATE * os);
+    }
+    quant.a = 2 * cosf(2 * PI * 1500 / (RATE * os));
 }
 
 // From one DAC level to another over RAMP_FRAMES, along a raised cosine. Going to 0 it then plays
@@ -172,9 +218,10 @@ static void copy(Frame &f)
 
 static bool take(Frame &f) { return fresh && (copy(f), true); }
 
-// The DAC rises from 0 V to its center once, slowly, and stays there: I2S keeps repeating its last
-// buffers (tx_desc_auto_clear is off), so between sounds the amp gets the same steady level. When
-// volume_max changes, the next sound first moves the center, just as slowly. want: at least this.
+// Before a sound the DAC rises from 0 V to its center, slowly; after it, it parks at 0 V and I2S stops
+// (park_idle). The center is only a few steps at the shipped levels, so the ramp is silent, and with
+// I2S stopped the speaker picked up 4 dB less of the board's noise between sounds and none of its
+// clicks. When volume_max changes, the next sound moves the center just as slowly. want: at least this.
 static bool awake;
 static void wake(int want = 0)
 {
@@ -188,7 +235,18 @@ static void wake(int want = 0)
 // before kept looping, a buzz after every test tone.
 static void settle()
 {
-    for (int k = 0; k < 2; k++) out([](int) { return center; });
+    quant.e1 = quant.e2 = 0;  // a leftover shaping error could otherwise keep cycling on a steady level: an idle whine
+    for (int k = 0; k < 2; k++) out([](int) { return (float)center; });
+}
+
+// After a sound: hold the center (the default), or park at 0 V with I2S stopped (park_idle).
+static void rest()
+{
+    settle();
+    if (!park_idle) return;
+    ramp(center, 0);
+    i2s_stop(PORT);
+    center = 0, awake = false;
 }
 
 // A clip, through the same softening as the Mac. The clips are drawn at 12-16% of full scale, so each
@@ -199,25 +257,56 @@ static void settle()
 // silences the alert, since the ROM then makes no beep to replace.
 static int play_lo, play_hi;  // the last clip's lowest and highest DAC level, for _tone's reply
 
-static void play(const Clip &c, bool normalize = true)
+// frame(k, buf) fills buf with the clip's samples from k on (n of them in all), at most one frame.
+template <typename F> static void play_frames(int n, int peak, F frame)
 {
     const int g = master;
+    static uint8_t buf[UMAC_SND_SAMPLES];
+    wake();
+    Soften soften;
+    play_lo = 255, play_hi = 0;
+    for (int k = 0; k < n + UMAC_SND_SAMPLES; k += UMAC_SND_SAMPLES) {  // one frame of tail for the fade
+        int m = k < n ? frame(k, buf) : 0;
+        out([&](int i) {
+            float v = soften(g, i < m ? 128 + (buf[i] - 128) * 127 / peak : 128, i < m);
+            play_lo = std::min(play_lo, (int)lroundf(v)), play_hi = std::max(play_hi, (int)lroundf(v));
+            return v;
+        });
+    }
+    rest();
+    clips++;
+}
+
+static void play(const Clip &c, bool normalize = true)
+{
     const uint8_t *p = c.start;
     const int n = c.end - c.start;
     int peak = normalize ? 1 : 127;  // not normalized: the file's own level counts (a test)
     for (int i = 0; normalize && i < n; i++) peak = std::max(peak, abs(p[i] - 128));
-    wake();
-    Soften soften;
-    play_lo = 255, play_hi = 0;
-    for (int k = 0; k < n + UMAC_SND_SAMPLES; k += UMAC_SND_SAMPLES)  // one frame of tail for the fade
-        out([&](int i) {
-            int j = k + i;
-            int v = soften(g, j < n ? 128 + (p[j] - 128) * 127 / peak : 128, j < n);
-            play_lo = std::min(play_lo, v), play_hi = std::max(play_hi, v);
-            return v;
-        });
-    settle();
-    clips++;
+    play_frames(n, peak, [&](int k, uint8_t *b) {
+        int m = std::min(UMAC_SND_SAMPLES, n - k);
+        memcpy(b, p + k, m);
+        return m;
+    });
+}
+
+// A .raw on the card, streamed a frame at a time (a whole file needs more heap than the Mac leaves):
+// one pass for the peak, one to play. Tests only; the card is the Mac's disk, so it's suspended.
+static int play_file(const char *path, bool normalize)
+{
+    card_disk_suspend();
+    File f = card->open(path);
+    int n = f ? f.size() : 0, peak = normalize ? 1 : 127;
+    static uint8_t b[512];
+    for (int r; normalize && f && (r = f.read(b, sizeof b)) > 0;)
+        for (int i = 0; i < r; i++) peak = std::max(peak, abs(b[i] - 128));
+    if (n) {
+        f.seek(0);
+        play_frames(n, peak, [&](int, uint8_t *buf) { return std::max(0, (int)f.read(buf, UMAC_SND_SAMPLES)); });
+    }
+    f.close();
+    card_disk_resume();
+    return n;
 }
 
 static void player(void *)
@@ -257,7 +346,7 @@ static void player(void *)
             else if (f.vol = 0, missed > 60) break;  // then the middle; a second of nothing: stopped or paused
             if (quiet >= IDLE_FRAMES) break;
         }
-        settle();  // the envelope is long since at 0
+        rest();  // the envelope is long since at 0
     }
 }
 
@@ -271,6 +360,21 @@ static void player(void *)
 void sound_test(const char *what, const char *path, float level, float hz, int ms)
 {
     if (!shared) return;
+    if (!strcmp(what, "mode")) {  // test: how levels become DAC steps. path: round, tpdf, shape or shape+tpdf; level: 1 or 2 (x the rate); hz > 0: park when idle
+        static const char *names[] = {"round", "tpdf", "shape", "shape+tpdf"};
+        int m = q_mode;
+        for (int i = 0; i < 4; i++)
+            if (!strcmp(path, names[i])) m = i;
+        testing = true;
+        delay(100);
+        set_output(m, (int)level);
+        park_idle = hz > 0;
+        testing = false;
+        char msg[96];
+        snprintf(msg, sizeof msg, "{\"type\":\"_tone\",\"mode\":\"%s\",\"os\":%d,\"park\":%d}", names[q_mode], os, park_idle);
+        bridge_send_line(msg);
+        return;
+    }
     classic_pause(true);
     testing = true;
     delay(1200);  // the player hears nothing for a second, ramps down and stops I2S
@@ -279,22 +383,14 @@ void sound_test(const char *what, const char *path, float level, float hz, int m
     bool raw = !strcmp(what, "soundraw");  // as "sound", but at the file's own level, not normalized
     if (!strcmp(what, "sound") || raw) {  // the way the board plays its sounds, at volume_max: path is lantern, nib or a .raw on the card
         Clip c = {nullptr, nullptr};
-        uint8_t *buf = nullptr;
+        int n = 0;
         if (!strcmp(path, "lantern")) c = LANTERN;
         else if (!strcmp(path, "nib")) c = NIB;
-        else if (card) {
-            card_disk_suspend();
-            File f = card->open(path);
-            size_t n = f ? f.size() : 0;
-            if (n && n <= 32768 && (buf = (uint8_t *)malloc(n)) && f.read(buf, n) == (int)n) c = {buf, buf + n};
-            f.close();
-            card_disk_resume();
-        }
-        if (c.start) play(c, !raw);
-        free(buf);
+        else if (card) n = play_file(path, !raw);
+        if (c.start) play(c, !raw), n = c.end - c.start;
         char msg[128];
         snprintf(msg, sizeof msg, "{\"type\":\"_tone\",\"path\":\"%.40s\",\"samples\":%d,\"dac\":[%d,%d],\"swing\":%.2f}", path,
-                 (int)(c.end - c.start), play_lo, play_hi, swing);
+                 n, play_lo, play_hi, swing);
         bridge_send_line(msg);
         testing = false;
         classic_pause(false);
@@ -326,7 +422,7 @@ void sound_test(const char *what, const char *path, float level, float hz, int m
         f.close();
         card_disk_resume();
     }
-    settle();
+    rest();
     Serial.printf("[sound] test %s done\n", what);
     char done[64];
     snprintf(done, sizeof done, "{\"type\":\"_tone\",\"done\":\"%.16s\"}", what);
@@ -339,10 +435,16 @@ void sound_reload()
 {
     String v = config_get("volume");
     float x = v.length() ? v.toFloat() : 1.0f;  // the ceiling is volume_max, so the default is all of it
-    master = (int)(constrain(x, 0.0f, 1.0f) * 256 + 0.5f);
+    // A log curve: 1 is the ceiling, each step down the slider takes off the same number of dB, down to
+    // -30 dB just above 0, and 0 is silent. Linear, the bottom half of the slider was nearly all of the
+    // range you can hear.
+    x = constrain(x, 0.0f, 1.0f);
+    master = x <= 0 ? 0 : (int)(256 * powf(10, -30 * (1 - x) / 20) + 0.5f);
     v = config_get("volume_max");
     swing = constrain(v.length() ? v.toFloat() : 0.01f, 0.0f, MAX_SHARE) * 256;
-    center_want = std::min(128, (int)ceilf(swing * 0.5f) + 2);
+    // The center follows the loudest the sound can actually swing (volume_max and the volume setting),
+    // plus 4 steps for noise shaping: the lower the DC, the less of the board's noise the amp picks up.
+    center_want = std::min(128, (int)ceilf(swing * master / 256 * 0.5f) + 4);
 }
 
 // Sound off: GPIO 26 held at 0 V. Left floating, the amp picked up a hum (about 600 Hz on a mic)
@@ -370,8 +472,8 @@ void sound_begin(size_t keep_free)
     c.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
     c.channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT;
     c.communication_format = I2S_COMM_FORMAT_STAND_MSB;
-    c.dma_buf_count = 3;
-    c.dma_buf_len = 128;           // 17 ms in all: the player refills a buffer every 5.8 ms
+    c.dma_buf_count = 4;  // 23 ms at 22.2 kHz, 11.5 ms at 44.4 kHz
+    c.dma_buf_len = 128;  // the player refills a buffer every 5.8 ms
     c.tx_desc_auto_clear = false;  // an underrun repeats old samples rather than dropping to 0 V
     esp_err_t e = i2s_driver_install(PORT, &c, 0, nullptr);
     // DAC 2 only, GPIO 26. Not i2s_set_pin(nullptr): that turns on DAC 1 too,
@@ -382,6 +484,10 @@ void sound_begin(size_t keep_free)
         return;
     }
     i2s_zero_dma_buffer(PORT);
+    // Measured on the speaker (stand mic, 2026-12-12): shaping at 44.4 kHz left 4-8 dB less noise in 1-2 kHz
+    // than rounding at 22.2 kHz, with no more above 3 kHz. Shaping at 22.2 kHz pushed 3-11 dB more hiss
+    // into 3-9 kHz, and TPDF dither only added hiss, 17 dB of it even at idle.
+    set_output(Q_SHAPE, 2);
     i2s_stop(PORT);
     sound_reload();
     xTaskCreatePinnedToCore(player, "sound", 3072, nullptr, 3, nullptr, 0);  // 2048 overflowed in i2s_write under play() (v0.1.28)
