@@ -54,7 +54,7 @@ esptool() {
 echo "$builds" | while read -r proj env target; do
     if [ ! -d "$proj" ]; then echo "skipping $proj: not in this checkout"; continue; fi
     echo "== $proj -e $env ($target $version)"
-    PLATFORMIO_BUILD_FLAGS="-DTINYMAC_FW_VERSION=\\\"$version\\\" -DTINYMAC_FW_TARGET=\\\"$target\\\"" \
+    PLATFORMIO_BUILD_FLAGS="-DTINYMAC_FW_VERSION=\\\"$version\\\" -DTINYMAC_FW_TARGET=\\\"$target\\\" -DTINYMAC_GIT=\\\"$(git rev-parse --short HEAD)\\\"" \
         pio run -d "$proj" -e "$env" >"$tmp/build-$env.log" 2>&1 || { tail -40 "$tmp/build-$env.log"; exit 1; }
     grep -E "^(RAM|Flash):" "$tmp/build-$env.log" || true
     b="$proj/.pio/build/$env"

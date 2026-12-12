@@ -210,6 +210,9 @@ static String status_json()
     char elf[17];  // tells two builds of the same version apart, e.g. after a test push
     esp_ota_get_app_elf_sha256(elf, sizeof elf);
     d["build"] = elf;
+#ifdef TINYMAC_GIT
+    d["commit"] = TINYMAC_GIT;  // set by the build: -DTINYMAC_GIT=\"<short hash>\"
+#endif
     d["proto"] = 1;
     d["id"] = bridge_device_id();
     d["uptime"] = millis() / 1000;

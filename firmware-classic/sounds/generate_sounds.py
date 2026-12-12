@@ -66,14 +66,15 @@ SOUNDS = [
     # Retuned for the speaker as measured (sweeps at 5% and 7% of the DAC, laptop mic): it plays
     # 1.3-1.9 kHz best, has a sharp resonance at 1.44 kHz, and little under 800 Hz. Same shapes as
     # Lantern and Nib, with the notes moved up into that band and off 1.44 kHz, a little longer
-    # so they ring instead of click, and a faint detuned twin on Lantern's notes for warmth.
+    # so they ring instead of click, and a faint detuned twin on Lantern's notes for warmth. Its last
+    # note is 1.7 kHz, off a notch at 1.55 kHz that a later full sweep found.
     dict(name="LanternTuned", kind="Startup", length=1.150, peak=.120,
-         description="Lantern moved up into the speaker's best band: up a fourth, then home a step.",
+         description="Lantern moved up into the speaker's best band: up a fourth, then back down a little.",
          voices=[dict(start=0, duration=.430, hz=1319, attack=.030, decay=.160),
                  dict(start=0, duration=.430, hz=1322, attack=.030, decay=.160, gain=.30),
                  dict(start=.320, duration=.450, hz=1760, attack=.030, decay=.170, gain=.85),
-                 dict(start=.660, duration=.480, hz=1568, attack=.035, decay=.180, gain=.80),
-                 dict(start=.660, duration=.480, hz=1571, attack=.035, decay=.180, gain=.25)]),
+                 dict(start=.660, duration=.480, hz=1700, attack=.035, decay=.180, gain=.80),
+                 dict(start=.660, duration=.480, hz=1703, attack=.035, decay=.180, gain=.25)]),
     dict(name="NibTuned", kind="Alert", length=.200, peak=.155,
          description="Nib's woody tock, its three resonances moved up to 1.3-2 kHz.",
          voices=[dict(start=0, duration=.195, hz=1320, attack=.006, decay=.040),

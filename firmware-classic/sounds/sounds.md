@@ -17,7 +17,7 @@ There are eight alerts and three power-on tones. Start with **Bobbin** for a sim
 | Lantern | Startup | Three unhurried single-note lights: up, then gently home. | 1050.0 ms | -18.62 dBFS | 1102 Hz | 0.067% |
 | Daybreak | Startup | One bowed sine swell that slowly opens in pitch. | 1140.0 ms | -18.62 dBFS | 1006 Hz | 0.072% |
 | Unfurl | Startup | Two soft descending notes, with a small halo on the first. | 940.0 ms | -18.06 dBFS | 1283 Hz | 0.056% |
-| LanternTuned | Startup | Lantern moved up into the speaker's best band: up a fourth, then home a step. | 1150.0 ms | -18.62 dBFS | 1536 Hz | 0.070% |
+| LanternTuned | Startup | Lantern moved up into the speaker's best band: up a fourth, then back down a little. | 1150.0 ms | -18.62 dBFS | 1575 Hz | 0.090% |
 | NibTuned | Alert | Nib's woody tock, its three resonances moved up to 1.3-2 kHz. | 200.0 ms | -16.12 dBFS | 1369 Hz | 0.100% |
 
 ## Files and playback

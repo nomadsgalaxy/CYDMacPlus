@@ -21,10 +21,11 @@
 // for SysBeep, the alert. The beep's frames are dropped and the player plays
 // the sound in their place.
 //
-// When the Mac is quiet (sound off, volume 0, or a flat buffer) for half a
-// second, the task ramps the DAC down to 0 V and stops I2S, so an idle Tiny Mac
-// sends nothing to the amp at all. It ramps back up over 50 ms before the next
-// sound, which keeps the clicks out.
+// The DAC rises from 0 V to CENTER (0.14 V, just above the loudest swing) once,
+// over 300 ms, before the Mac powers on, and stays there. Up to v0.1.28 it went down to 0 V after every sound and back
+// up in 50 ms before the next, which thumped, and with a bigger speaker on a
+// laptop's USB port the one at power-on reset the board. Centering on 1.65 V at
+// all was the problem: the amp passes that DC shift.
 //
 // RAM: about 3.5 KB with the I2S driver's own (measured at boot, in the log).
 // On the Bluetooth build that comes out of the Mac's page cache.
@@ -39,12 +40,16 @@ extern "C" {
 
 static const i2s_port_t PORT = I2S_NUM_0;  // only I2S0 drives the built-in DAC
 static const int RATE = UMAC_SND_SAMPLES * 60;  // the guest's vsync is exactly 60 Hz (main.cpp)
-static const int IDLE_FRAMES = 30;              // quiet this long, and the DAC is switched off
-static const int RAMP_FRAMES = 3;
+static const int IDLE_FRAMES = 30;              // quiet this long, and the player goes idle
+static const int RAMP_FRAMES = 18;  // 300 ms
 // The most the speaker ever gets: 7% of the DAC's range, peak to peak. Anthony's loudest acceptable level
 // (5-7%). Measured with the medium speaker, the amp starts to compress at about 15%, and at 100% on a
 // laptop's USB port the board dropped off USB. LIMIT is in DAC steps either side of the middle.
 static const float MAX_SHARE = 0.07f, LIMIT = MAX_SHARE * 128, KNEE = 0.7f;
+// The DAC level sound is centered on: just above the loudest swing, not the middle of the range. The
+// amp passes the DAC's DC shift: going from 0 V to the middle (1.65 V) reset the board on a laptop's
+// USB port even over 300 ms, and thumped at every sound before that. 11 steps is 0.14 V.
+static const int CENTER = (int)LIMIT + 2;
 static volatile float swing = 2.56f;  // of 256: the most of the DAC's range the sound gets, peak to peak (volume_max, 1% by default)
 static const int CHUNK = UMAC_SND_SAMPLES / 5;  // samples converted at a time, to keep the stack small
 
@@ -96,6 +101,9 @@ struct Biquad {
 // shaped noise came out 10-17 dB under the beep, a hiss you'd hear (an inline resistor is the real
 // fix for that: docs/hardware.md).
 struct Soften {
+    // 2nd-order Butterworth high-pass at 400 Hz (butter(2, 400, 'high', fs=22200)): the speaker plays
+    // almost nothing under 500 Hz, and low content at a few DAC steps came out as ticking instead.
+    Biquad hp = {0.923063942f, -1.84612788f, 0.923063942f, -1.84019994f, 0.852055827f, 0, 0};
     Biquad lp[2] = {{0.00467789958f, 0.00935579917f, 0.00467789958f, -1.05579607f, 0.299711348f, 0, 0},
                     {1, 2, 1, -1.32822881f, 0.635082862f, 0, 0}};
     float env = 0;
@@ -103,13 +111,13 @@ struct Soften {
     {
         const float step = 1.0f / (RATE * 8 / 1000);
         env = on ? std::min(env + step, 1.0f) : std::max(env - step, 0.0f);
-        float y = lp[1].run(lp[0].run(((int)s - 128) * g * (swing / 65536.0f))) * env;
+        float y = lp[1].run(lp[0].run(hp.run(((int)s - 128) * g * (swing / 65536.0f)))) * env;
         // Loud settings: past the knee, peaks bend smoothly toward LIMIT instead of clipping flat in
         // the amp (or wrapping around the DAC's 8 bits, which the low-pass's overshoot did at full
         // scale). Quiet settings never get near it.
         float m = fabsf(y);
         if (m > KNEE * LIMIT) y = copysignf(KNEE * LIMIT + (1 - KNEE) * LIMIT * tanhf((m - KNEE * LIMIT) / ((1 - KNEE) * LIMIT)), y);
-        return (int)(128.5f + y);  // rounds; 128 +- LIMIT stays inside 0-255
+        return (int)(CENTER + 0.5f + y);  // rounds; CENTER +- LIMIT stays inside 0-255
     }
 };
 
@@ -136,7 +144,7 @@ template <typename F> static void out(F sample)
     }
 }
 
-// From one DAC level to another over RAMP_FRAMES. Going to 0 it then plays
+// From one DAC level to another over RAMP_FRAMES, along a raised cosine. Going to 0 it then plays
 // two more frames of 0, so every DMA buffer holds 0 V before I2S stops.
 static void ramp(int from, int to)
 {
@@ -144,7 +152,7 @@ static void ramp(int from, int to)
     for (int k = 0; k < RAMP_FRAMES + (to ? 0 : 2); k++)
         out([&](int i) {
             int t = k * UMAC_SND_SAMPLES + i;
-            return t < len ? from + (to - from) * t / len : to;
+            return t < len ? from + (int)lroundf((to - from) * 0.5f * (1 - cosf(PI * t / len))) : to;
         });
 }
 
@@ -157,6 +165,20 @@ static void copy(Frame &f)
 }
 
 static bool take(Frame &f) { return fresh && (copy(f), true); }
+
+// The DAC rises from 0 V to CENTER once, slowly, and stays there: I2S keeps repeating its last
+// buffers (tx_desc_auto_clear is off), so between sounds the amp gets the same steady level.
+static bool awake;
+static void wake()
+{
+    if (awake) return;
+    i2s_start(PORT);
+    ramp(0, CENTER);
+    awake = true;
+}
+
+// Fills every DMA buffer with CENTER, so that's what I2S repeats once nothing is written.
+static void settle() { out([](int) { return CENTER; }); }
 
 // A clip, through the same softening as the Mac. The clips are drawn at 12-16% of full scale, so each
 // is scaled up until its peak meets the ceiling, as the ROM beep's square wave did. Their rate is
@@ -173,8 +195,7 @@ static void play(const Clip &c)
     const int n = c.end - c.start;
     int peak = 1;
     for (int i = 0; i < n; i++) peak = std::max(peak, abs(p[i] - 128));
-    i2s_start(PORT);
-    ramp(0, 128);
+    wake();
     Soften soften;
     play_lo = 255, play_hi = 0;
     for (int k = 0; k < n + UMAC_SND_SAMPLES; k += UMAC_SND_SAMPLES)  // one frame of tail for the fade
@@ -184,30 +205,28 @@ static void play(const Clip &c)
             play_lo = std::min(play_lo, v), play_hi = std::max(play_hi, v);
             return v;
         });
-    ramp(128, 0);
-    i2s_stop(PORT);
+    settle();
     clips++;
 }
 
 static void player(void *)
 {
     Frame f;
+    wake();  // now, before the Mac powers on and the boot sound starts
     for (;;) {
         if (const Clip *c = (const Clip *)clip) {
             clip = nullptr;
             if (!testing) play(*c);
             continue;
         }
-        // Idle: I2S is stopped and the DAC sits at 0 V until the Mac makes a sound.
+        // Idle: the DAC holds CENTER until the Mac makes a sound.
         if (testing || !take(f) || silent(f)) {
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }
-        i2s_start(PORT);
         // swing: the speaker amp clips from about a quarter of the DAC's range, and the Mac's beeps use
         // most of it, which came out as a square-wave buzz. Anthony wanted it far quieter: by default
         // the loudest is 1% of the range, about +-1.3 DAC steps.
-        ramp(0, 128);
         Soften soften;  // fresh each sound: it starts from silence
         int quiet = 0, missed = 0;
         for (;;) {
@@ -226,26 +245,25 @@ static void player(void *)
             else if (f.vol = 0, missed > 60) break;  // then the middle; a second of nothing: stopped or paused
             if (quiet >= IDLE_FRAMES) break;
         }
-        ramp(128, 0);  // the envelope is long since at 0
-        i2s_stop(PORT);
+        settle();  // the envelope is long since at 0
     }
 }
 
 // USB test hook (_tone): plays a test signal through the same I2S and DAC
 // path as the Mac, with the Mac paused, to tell the board's speaker path from
 // the Mac's own (simple, buzzy) beeps. "sine": hz (440 by default) for 2 s. "sweep": a
-// sine from 50 Hz to 10.5 kHz over 12 s (the DAC's 22,200 Hz can't go past 11.1 kHz). "clip": raw 8-bit unsigned samples at 22,200
+// sine from 300 Hz to 10.5 kHz over 12 s (under 300 Hz this speaker only ticks) (the DAC's 22,200 Hz can't go past 11.1 kHz). "clip": raw 8-bit unsigned samples at 22,200
 // Hz from a file on the card. "sound": path is lantern, nib or a .raw on the card, played the way
 // the board plays its own sounds (low-pass, fades, at volume_max), for tuning them. level (0-1) scales it, and so does the `volume` setting. Not under
-// swing: level 1 is the DAC's whole range, for testing the speaker itself.
+// volume_max, but capped at 7% like everything else (0.07 is the most).
 void sound_test(const char *what, const char *path, float level, float hz)
 {
     if (!shared) return;
     classic_pause(true);
     testing = true;
     delay(1200);  // the player hears nothing for a second, ramps down and stops I2S
-    float a = 127 * constrain(level, 0.0f, 1.0f) * master / 256;  // level 1: the DAC's whole range
-    auto lvl = [&](float x) { return 128 + (int)lroundf(x * a); };  // x in -1..1
+    float a = 128 * constrain(level, 0.0f, MAX_SHARE) * master / 256;  // capped like the sounds: 0.07 is 7% of the DAC
+    auto lvl = [&](float x) { return CENTER + (int)lroundf(x * a); };  // x in -1..1
     if (!strcmp(what, "sound")) {  // the way the board plays its sounds, at volume_max: path is lantern, nib or a .raw on the card
         Clip c = {nullptr, nullptr};
         uint8_t *buf = nullptr;
@@ -269,8 +287,7 @@ void sound_test(const char *what, const char *path, float level, float hz)
         classic_pause(false);
         return;
     }
-    i2s_start(PORT);
-    ramp(0, 128);
+    wake();
     float ph = 0;
     if (!strcmp(what, "sine") || !strcmp(what, "sweep")) {
         bool sweep = what[1] == 'w';
@@ -278,7 +295,7 @@ void sound_test(const char *what, const char *path, float level, float hz)
         for (int k = 0; k < frames; k++)
             out([&](int i) {
                 float t = (k * UMAC_SND_SAMPLES + i) / (float)RATE;
-                float f = sweep ? 50.0f * powf(210.0f, t / 12.0f) : hz;
+                float f = sweep ? 300.0f * powf(35.0f, t / 12.0f) : hz;
                 ph += 2 * PI * f / RATE;
                 if (ph > 2 * PI) ph -= 2 * PI;
                 return lvl(sinf(ph));
@@ -296,8 +313,7 @@ void sound_test(const char *what, const char *path, float level, float hz)
         f.close();
         card_disk_resume();
     }
-    ramp(128, 0);
-    i2s_stop(PORT);
+    settle();
     Serial.printf("[sound] test %s done\n", what);
     testing = false;
     classic_pause(false);
@@ -351,7 +367,7 @@ void sound_begin(size_t keep_free)
     i2s_zero_dma_buffer(PORT);
     i2s_stop(PORT);
     sound_reload();
-    xTaskCreatePinnedToCore(player, "sound", 2048, nullptr, 3, nullptr, 0);  // 1920 had 132 bytes to spare (v0.1.26)
+    xTaskCreatePinnedToCore(player, "sound", 3072, nullptr, 3, nullptr, 0);  // 2048 overflowed in i2s_write under play() (v0.1.28)
     shared = (Frame *)malloc(sizeof(Frame));
     Serial.printf("[sound] on, %d Hz to the DAC on GPIO 26, volume %d/256 of a %.1f%% ceiling; took %u bytes of heap\n", RATE, master, swing * 100 / 256,
                   (unsigned)(heap0 - heap_caps_get_free_size(MALLOC_CAP_8BIT)));
