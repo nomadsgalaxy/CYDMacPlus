@@ -25,8 +25,8 @@
 // volume_max and the volume setting allow), not the middle of the range: the
 // amp passes the DAC's DC level, and centering on 1.65 V thumped at every sound
 // and, with a bigger speaker on a laptop's USB port, reset the board at power-on
-// (v0.1.28 and older). Each sound ramps up to the center over 300 ms and parks
-// at 0 V after. Levels become DAC steps through a noise shaper at 44.4 kHz,
+// (v0.1.28 and older). The DAC ramps up to the center once and holds it between
+// sounds. Levels become DAC steps through a noise shaper at 44.4 kHz,
 // which keeps the rounding noise out of 1-2 kHz, the band this speaker plays.
 //
 // RAM: about 3.5 KB with the I2S driver's own (measured at boot, in the log).
@@ -145,7 +145,11 @@ static bool silent(const Frame &f)
 // 2 kHz, and +12 dB at the top, at most +-2 steps more swing.
 enum { Q_ROUND, Q_TPDF, Q_SHAPE, Q_SHAPE_TPDF };
 static int q_mode = Q_SHAPE, os = 1;  // os: DAC updates per sample (2: 44.4 kHz, linearly interpolated; set_output)
-static bool park_idle = true;         // 0 V and I2S stopped between sounds, instead of holding the center
+// Between sounds: 0 hold the center with I2S running (the default), 1 ramp to 0 V and stop I2S, 2 stop
+// I2S at the center. Measured at 7% (2026-12-12): 1 was 7 dB quieter inside the case at idle, but its
+// ramp back up ticked through the 300 ms before every sound (a step a time); 2 clicked as I2S restarted;
+// a metre away, idle noise was the same for all three. So 0, and sounds start clean.
+static int park_idle = 0;
 struct Quant {
     float e1, e2, a, prev;
     uint32_t rng = 22222;
@@ -166,13 +170,21 @@ static Quant quant;
 // One frame to the DAC. sample(i) gives each level (DAC steps, 0-255, may be fractional). Blocks until
 // the DMA takes it, which is what paces the player. Only one task writes at a time (the player, or a
 // test with the player idle), so the buffer is static rather than on either stack.
-template <typename F> static void out(F sample)
+// shaped: false for ramps and the idle level, which are whole steps already: run through the shaper, a
+// slowly changing level came out as 300 ms of hiss before every sound.
+template <typename F> static void out(F sample, bool shaped = true)
 {
     static uint32_t buf[CHUNK * 2];
     for (int i = 0; i < UMAC_SND_SAMPLES; i += CHUNK) {
         int n = 0;
         for (int k = 0; k < CHUNK; k++) {
             float x = sample(i + k);
+            if (!shaped) {
+                uint32_t y = (uint32_t)constrain((int)lroundf(x), 0, 255) * 0x01000100u;
+                for (int r = 0; r < os; r++) buf[n++] = y;
+                quant.e1 = quant.e2 = 0, quant.prev = x;  // the next sound's shaping starts clean
+                continue;
+            }
             // The same sample in both halves of the stereo frame: with a mono stream every other DAC update
             // held a stale value, which put a copy of the sound around 11 kHz (a whine as loud as the sound).
             // The DAC takes the high byte of each half; only DAC 2 is on.
@@ -205,7 +217,7 @@ static void ramp(int from, int to)
         out([&](int i) {
             int t = k * UMAC_SND_SAMPLES + i;
             return t < len ? from + (int)lroundf((to - from) * 0.5f * (1 - cosf(PI * t / len))) : to;
-        });
+        }, false);
 }
 
 static void copy(Frame &f)
@@ -218,10 +230,9 @@ static void copy(Frame &f)
 
 static bool take(Frame &f) { return fresh && (copy(f), true); }
 
-// Before a sound the DAC rises from 0 V to its center, slowly; after it, it parks at 0 V and I2S stops
-// (park_idle). The center is only a few steps at the shipped levels, so the ramp is silent, and with
-// I2S stopped the speaker picked up 4 dB less of the board's noise between sounds and none of its
-// clicks. When volume_max changes, the next sound moves the center just as slowly. want: at least this.
+// The DAC rises from 0 V to its center once, slowly, before the Mac powers on, and holds it between
+// sounds (park_idle). When volume_max or the volume changes, the next sound moves the center just as
+// slowly first. want: at least this.
 static bool awake;
 static void wake(int want = 0)
 {
@@ -235,18 +246,17 @@ static void wake(int want = 0)
 // before kept looping, a buzz after every test tone.
 static void settle()
 {
-    quant.e1 = quant.e2 = 0;  // a leftover shaping error could otherwise keep cycling on a steady level: an idle whine
-    for (int k = 0; k < 2; k++) out([](int) { return (float)center; });
+    for (int k = 0; k < 2; k++) out([](int) { return (float)center; }, false);  // also clears the shaper: no idle whine
 }
 
-// After a sound: hold the center (the default), or park at 0 V with I2S stopped (park_idle).
+// After a sound: hold the center (the default), or stop (park_idle).
 static void rest()
 {
     settle();
     if (!park_idle) return;
-    ramp(center, 0);
+    if (park_idle == 1) ramp(center, 0), center = 0;
     i2s_stop(PORT);
-    center = 0, awake = false;
+    awake = false;
 }
 
 // A clip, through the same softening as the Mac. The clips are drawn at 12-16% of full scale, so each
@@ -360,7 +370,7 @@ static void player(void *)
 void sound_test(const char *what, const char *path, float level, float hz, int ms)
 {
     if (!shared) return;
-    if (!strcmp(what, "mode")) {  // test: how levels become DAC steps. path: round, tpdf, shape or shape+tpdf; level: 1 or 2 (x the rate); hz > 0: park when idle
+    if (!strcmp(what, "mode")) {  // test: how levels become DAC steps. path: round, tpdf, shape or shape+tpdf; level: 1 or 2 (x the rate); hz: idle mode 0-2 (park_idle)
         static const char *names[] = {"round", "tpdf", "shape", "shape+tpdf"};
         int m = q_mode;
         for (int i = 0; i < 4; i++)
@@ -368,7 +378,7 @@ void sound_test(const char *what, const char *path, float level, float hz, int m
         testing = true;
         delay(100);
         set_output(m, (int)level);
-        park_idle = hz > 0;
+        park_idle = constrain((int)hz, 0, 2);
         testing = false;
         char msg[96];
         snprintf(msg, sizeof msg, "{\"type\":\"_tone\",\"mode\":\"%s\",\"os\":%d,\"park\":%d}", names[q_mode], os, park_idle);
